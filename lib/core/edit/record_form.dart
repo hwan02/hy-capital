@@ -318,9 +318,13 @@ class _RecordFormState extends State<_RecordForm> {
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(child: _buildField(g[0])),
-                              const Gap(12),
-                              Expanded(child: _buildField(g[1])),
+                              for (var i = 0; i < g.length; i++) ...[
+                                if (i > 0) const Gap(12),
+                                // 예/아니오는 좁게, 선택·날짜는 넓게.
+                                Expanded(
+                                    flex: g[i].type == FieldType.boolean ? 2 : 3,
+                                    child: _buildField(g[i])),
+                              ],
                             ],
                           ),
                         const Gap(18),
@@ -367,18 +371,18 @@ class _RecordFormState extends State<_RecordForm> {
 
   static const _short = {FieldType.select, FieldType.date, FieldType.boolean};
 
-  /// 칸을 줄 단위로 묶는다 — 이웃한 짧은 칸 둘은 한 줄, 나머지는 한 칸씩.
-  /// 좁은 시트(폰)는 드롭다운 둘이 나란히 들어가기 빠듯해서 한 칸씩 둔다.
+  /// 칸을 줄 단위로 묶는다 — 이웃한 짧은 칸은 한 줄(넓은 창은 셋, 시트는 둘),
+  /// 나머지는 한 칸씩. 폰처럼 좁으면 드롭다운 둘도 빠듯해서 한 칸씩 둔다.
   List<List<FieldSpec>> _groups() {
-    final wide = widget.inDialog || MediaQuery.sizeOf(context).width >= 420;
+    final w = MediaQuery.sizeOf(context).width;
+    final perRow = widget.inDialog ? 3 : (w >= 420 ? 2 : 1);
     final out = <List<FieldSpec>>[];
     for (final f in widget.fields) {
       final last = out.isEmpty ? null : out.last;
-      if (wide &&
-          _short.contains(f.type) &&
+      if (_short.contains(f.type) &&
           last != null &&
-          last.length == 1 &&
-          _short.contains(last.first.type)) {
+          last.length < perRow &&
+          last.every((x) => _short.contains(x.type))) {
         last.add(f);
       } else {
         out.add([f]);
