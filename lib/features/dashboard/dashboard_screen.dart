@@ -906,7 +906,7 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
       ));
   }
 
-  /// 할 일 크게 보기 — 메모 카드의 크게 보기와 같은 모양. 여기서 수정·완료·삭제.
+  /// 할 일 크게 보기 — 보여 주기만 하고, 글을 누르면 수정 창.
   Future<void> _showTask(BuildContext context, WidgetRef ref, TodoTask t) async {
     final action = await showDialog<String>(
       context: context,
@@ -935,62 +935,50 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
             maxWidth: 560,
             maxHeight: MediaQuery.of(ctx).size.height * 0.6,
           ),
+          // 보여 주기만 한다 — 버튼 줄은 없다. 글을 누르면 바로 수정 창.
           child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SelectableText(
-                  t.title.trim(),
-                  style: const TextStyle(
-                      fontSize: AppFont.title,
-                      fontWeight: FontWeight.w700,
-                      height: 1.5,
-                      color: AppColors.textPrimary),
-                ),
-                if (t.dueDate != null) ...[
-                  const Gap(12),
-                  Text('기한 ${Dates.ymd(t.dueDate!)} · ${Dates.dday(t.dueDate!)}',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => Navigator.pop(ctx, 'edit'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      t.title.trim(),
                       style: const TextStyle(
-                          fontSize: AppFont.label, color: AppColors.textFaint)),
-                ],
-              ],
+                          fontSize: AppFont.title,
+                          fontWeight: FontWeight.w700,
+                          height: 1.5,
+                          color: AppColors.textPrimary),
+                    ),
+                    if (t.dueDate != null) ...[
+                      const Gap(10),
+                      Text(
+                          '기한 ${Dates.ymd(t.dueDate!)} · ${Dates.dday(t.dueDate!)}',
+                          style: const TextStyle(
+                              fontSize: AppFont.label,
+                              color: AppColors.textFaint)),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'delete'),
-            style: TextButton.styleFrom(foregroundColor: AppColors.rose),
-            child: const Text('삭제'),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx, 'done'),
-            child: const Text('완료'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'edit'),
-            child: const Text('수정'),
-          ),
-        ],
       ),
     );
-    if (!context.mounted) return;
-    switch (action) {
-      case 'edit':
-        await editBuiltinRecord(context, ref, taskSpec,
-            initial: {
-              'title': t.title,
-              'module': t.module,
-              'due_date': t.dueDate?.toIso8601String().substring(0, 10),
-              'done': t.done,
-            },
-            id: t.id);
-      case 'done':
-        await _check(context, ref, t);
-      case 'delete':
-        await deleteBuiltinRecord(context, ref, taskSpec, t.id, name: t.title);
-    }
+    if (!context.mounted || action != 'edit') return;
+    await editBuiltinRecord(context, ref, taskSpec,
+        initial: {
+          'title': t.title,
+          'module': t.module,
+          'due_date': t.dueDate?.toIso8601String().substring(0, 10),
+          'done': t.done,
+        },
+        id: t.id);
   }
 
   @override
