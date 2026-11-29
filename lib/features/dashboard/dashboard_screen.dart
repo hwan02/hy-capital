@@ -962,7 +962,9 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Builder(builder: (context) {
                             final t = tasks[i];
+                            // 긴 할 일은 줄을 바꿔 다 보인다 — 손잡이·체크·메뉴는 첫 줄에 맞춘다.
                             return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               ReorderableDragStartListener(
                                 index: i,
@@ -985,18 +987,24 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
                               ),
                               // 태그를 맨 앞에.
                               if (t.module != null) ...[
-                                Pill(t.module!,
-                                    color: AppColors.module[t.module] ??
-                                        AppColors.textFaint),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Pill(t.module!,
+                                      color: AppColors.module[t.module] ??
+                                          AppColors.textFaint),
+                                ),
                                 const Gap(10),
                               ],
                               Expanded(
-                                child: Text(
-                                  t.title,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: AppFont.body,
-                                    color: AppColors.textPrimary,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                    t.title,
+                                    style: const TextStyle(
+                                      fontSize: AppFont.body,
+                                      height: 1.4,
+                                      color: AppColors.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ),

@@ -268,7 +268,13 @@ const taskSpec = BuiltinSpec(
   title: '할 일',
   accent: AppColors.primary,
   fields: [
-    FieldSpec(key: 'title', label: '할 일', type: FieldType.text, required: true),
+    // 할 일은 길게 적는 경우가 많다 — 한 줄 칸이면 수정할 때 끝이 안 보였다.
+    FieldSpec(
+        key: 'title',
+        label: '할 일',
+        type: FieldType.longtext,
+        minLines: 3,
+        required: true),
     FieldSpec(
         key: 'module',
         label: '분류',

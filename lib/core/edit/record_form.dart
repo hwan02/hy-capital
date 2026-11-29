@@ -309,8 +309,20 @@ class _RecordFormState extends State<_RecordForm> {
                             onDiscard: _discardDraft),
                         const Gap(14),
                       ],
-                      for (final f in widget.fields) ...[
-                        _buildField(f),
+                      // 짧은 칸(선택·날짜·예/아니오)은 둘씩 한 줄로 — 긴 글 칸이
+                      // 넓게 보이고, 「완료」 스위치가 한 줄을 통째로 차지하지 않게.
+                      for (final g in _groups()) ...[
+                        if (g.length == 1)
+                          _buildField(g.first)
+                        else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: _buildField(g[0])),
+                              const Gap(12),
+                              Expanded(child: _buildField(g[1])),
+                            ],
+                          ),
                         const Gap(18),
                       ],
                     ],
@@ -322,6 +334,7 @@ class _RecordFormState extends State<_RecordForm> {
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Row(
                 children: [
+                  // 취소·저장은 같은 크기 — 한쪽만 두 배라 어색했다.
                   Expanded(
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
@@ -335,7 +348,6 @@ class _RecordFormState extends State<_RecordForm> {
                   ),
                   const Gap(12),
                   Expanded(
-                    flex: 2,
                     child: SaveKey(child: FilledButton(
                       style: FilledButton.styleFrom(
                           backgroundColor: widget.accent,
@@ -353,15 +365,58 @@ class _RecordFormState extends State<_RecordForm> {
     );
   }
 
+  static const _short = {FieldType.select, FieldType.date, FieldType.boolean};
+
+  /// 칸을 줄 단위로 묶는다 — 이웃한 짧은 칸 둘은 한 줄, 나머지는 한 칸씩.
+  /// 좁은 시트(폰)는 드롭다운 둘이 나란히 들어가기 빠듯해서 한 칸씩 둔다.
+  List<List<FieldSpec>> _groups() {
+    final wide = widget.inDialog || MediaQuery.sizeOf(context).width >= 420;
+    final out = <List<FieldSpec>>[];
+    for (final f in widget.fields) {
+      final last = out.isEmpty ? null : out.last;
+      if (wide &&
+          _short.contains(f.type) &&
+          last != null &&
+          last.length == 1 &&
+          _short.contains(last.first.type)) {
+        last.add(f);
+      } else {
+        out.add([f]);
+      }
+    }
+    return out;
+  }
+
   Widget _buildField(FieldSpec f) {
     switch (f.type) {
       case FieldType.boolean:
-        return SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(f.label),
-          activeThumbColor: widget.accent,
-          value: _values[f.key] == true,
-          onChanged: (v) => setState(() => _values[f.key] = v),
+        // 다른 칸과 같은 높이의 테두리 상자 — 한 줄짜리 스위치 대신.
+        final on = _values[f.key] == true;
+        return InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _values[f.key] = !on),
+          child: InputDecorator(
+            decoration: const InputDecoration(
+              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            child: Row(
+              children: [
+                Checkbox(
+                  value: on,
+                  activeColor: widget.accent,
+                  visualDensity: VisualDensity.compact,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6)),
+                  onChanged: (v) => setState(() => _values[f.key] = v == true),
+                ),
+                Flexible(
+                  child: Text(f.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: AppFont.body)),
+                ),
+              ],
+            ),
+          ),
         );
 
       case FieldType.date:
@@ -394,6 +449,8 @@ class _RecordFormState extends State<_RecordForm> {
 
       case FieldType.select:
         return DropdownButtonFormField<String>(
+          // 반 칸에 놓여도 긴 선택지가 넘치지 않게.
+          isExpanded: true,
           initialValue: _values[f.key]?.toString(),
           decoration: InputDecoration(
             labelText: f.label,
