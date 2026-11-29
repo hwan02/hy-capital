@@ -52,7 +52,15 @@ class HiddenMenus extends Notifier<Set<String>> {
           .eq('id', uid)
           .maybeSingle();
       final v = row?['hidden_menus'];
-      if (v is List) _apply(_parse(v.map((e) => e.toString())), push: false);
+      if (v is List) {
+        _apply(_parse(v.map((e) => e.toString())), push: false);
+      } else {
+        // 계정에 아직 없다(0077 직후) — 이 브라우저에서 «직접 고른» 값이 있을
+        // 때만 올린다. 고른 적 없는 브라우저(기본값)가 먼저 열려 사용자의
+        // 선택을 기본값으로 덮어쓰지 않게.
+        final mine = _local();
+        if (mine != null) _push(mine);
+      }
     } catch (_) {/* 0077 실행 전이면 칸이 없다 — 브라우저 사본만 쓴다 */}
   }
 
