@@ -299,6 +299,10 @@ class _RecordFormState extends State<_RecordForm> {
                 padding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
                 child: Form(
                   key: _formKey,
+                  child: Theme(
+                  // 칸마다 글자 크기가 달랐다(입력 16 · 선택 16 · 날짜 14 · 라벨 12).
+                  // 입력·선택·날짜·힌트는 본문(14), 라벨은 늘 위 테두리에(12.5).
+                  data: _formTheme(context),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -331,6 +335,7 @@ class _RecordFormState extends State<_RecordForm> {
                       ],
                     ],
                   ),
+                  ),
                 ),
               ),
             ),
@@ -338,13 +343,18 @@ class _RecordFormState extends State<_RecordForm> {
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Row(
                 children: [
-                  // 취소·저장은 같은 크기 — 한쪽만 두 배라 어색했다.
+                  // 취소·저장은 같은 너비·높이·글자 — 한쪽만 크면 어색했다.
                   Expanded(
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textSecondary,
                         side: const BorderSide(color: AppColors.border),
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        minimumSize: const Size.fromHeight(48),
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                        textStyle: const TextStyle(
+                            fontSize: AppFont.body, fontWeight: FontWeight.w700),
                       ),
                       onPressed: () => Navigator.pop(context),
                       child: const Text('취소'),
@@ -355,7 +365,11 @@ class _RecordFormState extends State<_RecordForm> {
                     child: SaveKey(child: FilledButton(
                       style: FilledButton.styleFrom(
                           backgroundColor: widget.accent,
-                          padding: const EdgeInsets.symmetric(vertical: 16)),
+                          minimumSize: const Size.fromHeight(48),
+                          padding: EdgeInsets.zero,
+                          textStyle: const TextStyle(
+                              fontSize: AppFont.body,
+                              fontWeight: FontWeight.w700)),
                       onPressed: _submit,
                       child: const Text('저장'),
                     )),
@@ -370,6 +384,28 @@ class _RecordFormState extends State<_RecordForm> {
   }
 
   static const _short = {FieldType.select, FieldType.date, FieldType.boolean};
+
+  ThemeData _formTheme(BuildContext context) {
+    final t = Theme.of(context);
+    TextStyle? body(TextStyle? s) => s?.copyWith(fontSize: AppFont.body);
+    return t.copyWith(
+      textTheme: t.textTheme.copyWith(
+        bodyLarge: body(t.textTheme.bodyLarge), // TextField 입력 글자
+        titleMedium: body(t.textTheme.titleMedium), // 드롭다운 선택 글자
+      ),
+      inputDecorationTheme: t.inputDecorationTheme.copyWith(
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        labelStyle: const TextStyle(
+            fontSize: AppFont.label, color: AppColors.textSecondary),
+        floatingLabelStyle: const TextStyle(
+            fontSize: AppFont.label, color: AppColors.textSecondary),
+        hintStyle:
+            const TextStyle(fontSize: AppFont.body, color: AppColors.textFaint),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      ),
+    );
+  }
 
   /// 칸을 줄 단위로 묶는다 — 이웃한 짧은 칸은 한 줄(넓은 창은 셋, 시트는 둘),
   /// 나머지는 한 칸씩. 폰처럼 좁으면 드롭다운 둘도 빠듯해서 한 칸씩 둔다.
@@ -401,7 +437,7 @@ class _RecordFormState extends State<_RecordForm> {
           onTap: () => setState(() => _values[f.key] = !on),
           child: InputDecorator(
             decoration: const InputDecoration(
-              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             ),
             child: Row(
               children: [
@@ -443,6 +479,7 @@ class _RecordFormState extends State<_RecordForm> {
             child: Text(
               cur == null ? '날짜 선택' : Dates.ymd(cur),
               style: TextStyle(
+                fontSize: AppFont.body,
                 color: cur == null
                     ? AppColors.textFaint
                     : AppColors.textPrimary,
@@ -460,6 +497,9 @@ class _RecordFormState extends State<_RecordForm> {
             labelText: f.label,
             prefixIcon: Icon(f.icon, size: 20),
           ),
+          hint: const Text('선택',
+              style: TextStyle(
+                  fontSize: AppFont.body, color: AppColors.textFaint)),
           dropdownColor: AppColors.surfaceAlt,
           items: [
             for (final o in f.options)
@@ -477,9 +517,9 @@ class _RecordFormState extends State<_RecordForm> {
           // 스크롤되고 테두리가 글자와 안 맞는다.
           minLines: f.minLines ?? 2,
           maxLines: null,
+          // 여러 줄 칸은 왼쪽 아이콘을 뺀다 — 세로 가운데에 떠서 글과 안 맞았다.
           decoration: InputDecoration(
             labelText: f.label,
-            prefixIcon: Icon(f.icon, size: 20),
             alignLabelWithHint: true,
           ),
           validator: (v) =>

@@ -459,8 +459,8 @@ Future<void> _pickMenus(BuildContext context) => showDialog<void>(
               ]),
             ),
           ),
+          // 「기본값으로」는 뺐다 — 한 번 누르면 켜 둔 메뉴가 전부 다시 숨었다.
           actions: [
-            TextButton(onPressed: ctl.reset, child: const Text('기본값으로')),
             FilledButton(
                 onPressed: () => Navigator.pop(dctx),
                 child: const Text('닫기')),

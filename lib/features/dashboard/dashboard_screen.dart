@@ -906,6 +906,93 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
       ));
   }
 
+  /// 할 일 크게 보기 — 메모 카드의 크게 보기와 같은 모양. 여기서 수정·완료·삭제.
+  Future<void> _showTask(BuildContext context, WidgetRef ref, TodoTask t) async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        titlePadding: const EdgeInsets.fromLTRB(22, 18, 10, 0),
+        title: Row(children: [
+          const Icon(Icons.task_alt_rounded, size: 18, color: AppColors.primary),
+          const Gap(8),
+          const Text('할 일', style: TextStyle(fontSize: AppFont.section)),
+          if (t.module != null) ...[
+            const Gap(10),
+            Pill(t.module!,
+                color: AppColors.module[t.module] ?? AppColors.textFaint),
+          ],
+          const Spacer(),
+          IconButton(
+            tooltip: '닫기',
+            onPressed: () => Navigator.pop(ctx),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ]),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: (MediaQuery.of(ctx).size.width - 140).clamp(0.0, 360.0),
+            maxWidth: 560,
+            maxHeight: MediaQuery.of(ctx).size.height * 0.6,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SelectableText(
+                  t.title.trim(),
+                  style: const TextStyle(
+                      fontSize: AppFont.title,
+                      fontWeight: FontWeight.w700,
+                      height: 1.5,
+                      color: AppColors.textPrimary),
+                ),
+                if (t.dueDate != null) ...[
+                  const Gap(12),
+                  Text('기한 ${Dates.ymd(t.dueDate!)} · ${Dates.dday(t.dueDate!)}',
+                      style: const TextStyle(
+                          fontSize: AppFont.label, color: AppColors.textFaint)),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'delete'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.rose),
+            child: const Text('삭제'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'done'),
+            child: const Text('완료'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'edit'),
+            child: const Text('수정'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case 'edit':
+        await editBuiltinRecord(context, ref, taskSpec,
+            initial: {
+              'title': t.title,
+              'module': t.module,
+              'due_date': t.dueDate?.toIso8601String().substring(0, 10),
+              'done': t.done,
+            },
+            id: t.id);
+      case 'done':
+        await _check(context, ref, t);
+      case 'delete':
+        await deleteBuiltinRecord(context, ref, taskSpec, t.id, name: t.title);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tasksAsync = ref.watch(tasksProvider);
@@ -995,15 +1082,21 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
                                 ),
                                 const Gap(10),
                               ],
+                              // 글자를 누르면 크게 본다(체크는 왼쪽 상자만).
                               Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  child: Text(
-                                    t.title,
-                                    style: const TextStyle(
-                                      fontSize: AppFont.body,
-                                      height: 1.4,
-                                      color: AppColors.textPrimary,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => _showTask(context, ref, t),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12, horizontal: 4),
+                                    child: Text(
+                                      t.title,
+                                      style: const TextStyle(
+                                        fontSize: AppFont.body,
+                                        height: 1.4,
+                                        color: AppColors.textPrimary,
+                                      ),
                                     ),
                                   ),
                                 ),
