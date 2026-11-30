@@ -910,65 +910,8 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
   Future<void> _showTask(BuildContext context, WidgetRef ref, TodoTask t) async {
     final action = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        titlePadding: const EdgeInsets.fromLTRB(22, 18, 10, 0),
-        title: Row(children: [
-          const Icon(Icons.task_alt_rounded, size: 18, color: AppColors.primary),
-          const Gap(8),
-          const Text('할 일', style: TextStyle(fontSize: AppFont.section)),
-          if (t.module != null) ...[
-            const Gap(10),
-            Pill(t.module!,
-                color: AppColors.module[t.module] ?? AppColors.textFaint),
-          ],
-          const Spacer(),
-          IconButton(
-            tooltip: '닫기',
-            onPressed: () => Navigator.pop(ctx),
-            icon: const Icon(Icons.close_rounded, size: 20),
-          ),
-        ]),
-        content: ConstrainedBox(
-          constraints: BoxConstraints(
-            minWidth: (MediaQuery.of(ctx).size.width - 140).clamp(0.0, 360.0),
-            maxWidth: 560,
-            maxHeight: MediaQuery.of(ctx).size.height * 0.6,
-          ),
-          // 보여 주기만 한다 — 버튼 줄은 없다. 글을 누르면 바로 수정 창.
-          child: SingleChildScrollView(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => Navigator.pop(ctx, 'edit'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      t.title.trim(),
-                      style: const TextStyle(
-                          fontSize: AppFont.title,
-                          fontWeight: FontWeight.w700,
-                          height: 1.5,
-                          color: AppColors.textPrimary),
-                    ),
-                    if (t.dueDate != null) ...[
-                      const Gap(10),
-                      Text(
-                          '기한 ${Dates.ymd(t.dueDate!)} · ${Dates.dday(t.dueDate!)}',
-                          style: const TextStyle(
-                              fontSize: AppFont.label,
-                              color: AppColors.textFaint)),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (ctx) => _TaskView(task: t),
     );
     if (!context.mounted || action != 'edit') return;
     await editBuiltinRecord(context, ref, taskSpec,
@@ -1115,6 +1058,150 @@ class _TodayTasksState extends ConsumerState<_TodayTasks> {
               ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 할 일 크게 보기. 버튼 줄 없이 «보기»만 한다.
+///   위: 분류 · 기한 칩 + 닫기
+///   가운데: 글 상자 — 누르면 수정 창(오른쪽 아래 연필로 그걸 알린다)
+class _TaskView extends StatefulWidget {
+  final TodoTask task;
+  const _TaskView({required this.task});
+
+  @override
+  State<_TaskView> createState() => _TaskViewState();
+}
+
+class _TaskViewState extends State<_TaskView> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.task;
+    final color = t.module == null
+        ? AppColors.primary
+        : (AppColors.module[t.module] ?? AppColors.primary);
+    final due = t.dueDate;
+    final overdue = due != null &&
+        due.isBefore(DateTime.now().subtract(const Duration(days: 1)));
+
+    Widget chip(IconData icon, String text, Color c) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: c.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: c),
+            const Gap(5),
+            Text(text,
+                style: TextStyle(
+                    fontSize: AppFont.label,
+                    fontWeight: FontWeight.w700,
+                    color: c)),
+          ]),
+        );
+
+    return Dialog(
+      backgroundColor: AppColors.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 480,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 12, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Expanded(
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    chip(Icons.label_rounded, t.module ?? '할 일', color),
+                    if (due != null)
+                      chip(
+                          Icons.event_rounded,
+                          '${Dates.md(due)} · ${Dates.dday(due)}',
+                          overdue ? AppColors.rose : AppColors.textSecondary),
+                  ]),
+                ),
+                IconButton(
+                  tooltip: '닫기',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded,
+                      size: 20, color: AppColors.textFaint),
+                ),
+              ]),
+              const Gap(12),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setState(() => _hover = true),
+                  onExit: (_) => setState(() => _hover = false),
+                  child: GestureDetector(
+                    onTap: () => Navigator.pop(context, 'edit'),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceAlt,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: _hover
+                                ? color.withValues(alpha: 0.6)
+                                : AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: SingleChildScrollView(
+                              child: Text(
+                                t.title.trim(),
+                                style: const TextStyle(
+                                    fontSize: AppFont.section,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.65,
+                                    color: AppColors.textPrimary),
+                              ),
+                            ),
+                          ),
+                          const Gap(10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Icon(Icons.edit_rounded,
+                                  size: 14,
+                                  color: _hover ? color : AppColors.textFaint),
+                              const Gap(4),
+                              Text('눌러서 수정',
+                                  style: TextStyle(
+                                      fontSize: AppFont.caption,
+                                      color: _hover
+                                          ? color
+                                          : AppColors.textFaint)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
