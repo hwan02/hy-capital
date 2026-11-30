@@ -274,13 +274,16 @@ const taskSpec = BuiltinSpec(
         label: '할 일',
         type: FieldType.longtext,
         minLines: 3,
-        required: true),
+        required: true,
+        showLabel: false),
     FieldSpec(
         key: 'module',
         label: '분류',
+        showLabel: false,
         type: FieldType.select,
         options: ['airbnb', 'shorts', '토지', '경매', '배당금']),
-    FieldSpec(key: 'due_date', label: '기한', type: FieldType.date),
+    FieldSpec(
+        key: 'due_date', label: '기한', type: FieldType.date, showLabel: false),
     FieldSpec(key: 'done', label: '완료', type: FieldType.boolean),
   ],
 );

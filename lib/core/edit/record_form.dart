@@ -473,7 +473,7 @@ class _RecordFormState extends State<_RecordForm> {
           },
           child: InputDecorator(
             decoration: InputDecoration(
-              labelText: f.label,
+              labelText: f.showLabel ? f.label : null,
               prefixIcon: Icon(f.icon, size: 20),
             ),
             child: Text(
@@ -494,7 +494,7 @@ class _RecordFormState extends State<_RecordForm> {
           isExpanded: true,
           initialValue: _values[f.key]?.toString(),
           decoration: InputDecoration(
-            labelText: f.label,
+            labelText: f.showLabel ? f.label : null,
             prefixIcon: Icon(f.icon, size: 20),
           ),
           hint: const Text('선택',
@@ -519,7 +519,7 @@ class _RecordFormState extends State<_RecordForm> {
           maxLines: null,
           // 여러 줄 칸은 왼쪽 아이콘을 뺀다 — 세로 가운데에 떠서 글과 안 맞았다.
           decoration: InputDecoration(
-            labelText: f.label,
+            labelText: f.showLabel ? f.label : null,
             alignLabelWithHint: true,
           ),
           validator: (v) =>
@@ -539,7 +539,7 @@ class _RecordFormState extends State<_RecordForm> {
               keyboardType: const TextInputType.numberWithOptions(decimal: false),
               inputFormatters: const [MoneyInputFormatter()],
               decoration: InputDecoration(
-                labelText: f.label,
+                labelText: f.showLabel ? f.label : null,
                 prefixIcon: Icon(f.icon, size: 20),
                 suffixText: n > 0 ? '${Won.compact(n)}원' : '원',
                 suffixStyle: n > 0
@@ -565,7 +565,7 @@ class _RecordFormState extends State<_RecordForm> {
             FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\-]')),
           ],
           decoration: InputDecoration(
-            labelText: f.label,
+            labelText: f.showLabel ? f.label : null,
             prefixIcon: Icon(f.icon, size: 20),
             suffixText: f.type == FieldType.percent ? '%' : null,
           ),
@@ -585,7 +585,7 @@ class _RecordFormState extends State<_RecordForm> {
         return TextFormField(
           controller: _controllers[f.key],
           decoration: InputDecoration(
-            labelText: f.label,
+            labelText: f.showLabel ? f.label : null,
             prefixIcon: Icon(f.icon, size: 20),
           ),
           validator: (v) =>

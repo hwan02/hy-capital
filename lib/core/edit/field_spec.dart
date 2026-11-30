@@ -74,6 +74,10 @@ class FieldSpec {
   /// longtext 칸의 «처음 높이»(줄 수). 기본 2줄. 메모처럼 길게 쓰는 칸은 키운다.
   final int? minLines;
 
+  /// 칸 위 테두리의 이름표. 뻔한 칸(할 일 창의 할 일·분류·기한)은 끈다 —
+  /// 아이콘과 내용만으로 알아본다.
+  final bool showLabel;
+
   const FieldSpec({
     required this.key,
     required this.label,
@@ -82,6 +86,7 @@ class FieldSpec {
     this.options = const [],
     this.optionLabels = const {},
     this.minLines,
+    this.showLabel = true,
   });
 
   /// select 옵션 하나의 표시 글자.
