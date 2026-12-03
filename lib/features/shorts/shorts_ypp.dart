@@ -11,6 +11,7 @@ import '../../models/models.dart';
 /// 유튜브 수익화(YPP) 기준 — 1단계와 광고 수익.
 const _stage1Subs = 500.0, _stage1Views = 3000000.0;
 const _adsSubs = 1000.0, _adsViews = 10000000.0;
+const _order = ['생명의 순간', '요정다이어리', '정치실검'];
 
 /// Shorts «내 채널» 맨 위 — 채널별 수익화 진행을 한 번에.
 ///
@@ -34,7 +35,13 @@ class YppProgressCard extends ConsumerWidget {
       }
     }
     if (byChannel.isEmpty) return const SizedBox.shrink();
-    final channels = byChannel.values.toList();
+    // 채널 순서는 scripts/ypp_goals.py CHANNELS 와 같게. 모르는 채널은 뒤로.
+    int rank(_Ypp c) {
+      final i = _order.indexOf(c.name);
+      return i < 0 ? _order.length : i;
+    }
+    final channels = byChannel.values.toList()
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: GlassCard(
@@ -95,17 +102,21 @@ class _YppRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(children: [
-          Flexible(
-            child: Text(c.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: AppFont.body, fontWeight: FontWeight.w800)),
+          Expanded(
+            child: Row(children: [
+              Flexible(
+                child: Text(c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: AppFont.body, fontWeight: FontWeight.w800)),
+              ),
+              const Gap(8),
+              if (updated != null)
+                Pill('${Dates.md(updated)} 기준', color: AppColors.textFaint),
+            ]),
           ),
           const Gap(8),
-          if (updated != null)
-            Pill('${Dates.md(updated)} 기준', color: AppColors.textFaint),
-          const Spacer(),
           Text(_p(ads),
               style: const TextStyle(
                   color: AppColors.rose,
