@@ -71,10 +71,14 @@ def credentials():
     if os.path.exists(path):
         with open(path) as f:
             e = json.load(f)
-    r = subprocess.run(['security', 'find-generic-password', '-s',
-                        'hy-capital-app', '-w'], capture_output=True, text=True)
-    pw = (r.stdout.strip() if r.returncode == 0 else '') \
-        or os.environ.get('AUTO_PASSWORD') or e.get('AUTO_PASSWORD')
+    pw = ''
+    try:  # 맥 키체인 — Actions(리눅스)에는 없다
+        r = subprocess.run(['security', 'find-generic-password', '-s',
+                            'hy-capital-app', '-w'], capture_output=True, text=True)
+        pw = r.stdout.strip() if r.returncode == 0 else ''
+    except FileNotFoundError:
+        pass
+    pw = pw or os.environ.get('AUTO_PASSWORD') or e.get('AUTO_PASSWORD')
     email = os.environ.get('AUTO_EMAIL') or e.get('AUTO_EMAIL')
     return email, pw
 
