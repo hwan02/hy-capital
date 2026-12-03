@@ -21,6 +21,26 @@ Map<String, dynamic> goalToMap(Goal g) => {
       'status': g.status,
     };
 
+/// 목표 단위별 값 한 개 — «1,219명», «17만회», «8.42억원».
+/// subs·views 는 유튜브 수익화 목표(scripts/ypp_goals.py).
+String goalValueText(Goal g, double v) => switch (g.unit) {
+      'KRW' => '${Won.compact(v)}원',
+      'count' => '${v.toStringAsFixed(0)}건',
+      'percent' => '${v.toStringAsFixed(0)}%',
+      'subs' => '${Won.compact(v)}명',
+      'views' => '${Won.compact(v)}회',
+      _ => v.toStringAsFixed(0),
+    };
+
+/// 목표 카드의 «현재 / 목표» — 단위는 끝에 한 번만.
+String goalProgressText(Goal g) => switch (g.unit) {
+      'KRW' => '${Won.compact(g.currentValue)} / ${Won.compact(g.targetValue)}원',
+      'count' => '${g.currentValue.toStringAsFixed(0)} / ${g.targetValue.toStringAsFixed(0)}건',
+      'subs' || 'views' =>
+        '${Won.compact(g.currentValue)} / ${goalValueText(g, g.targetValue)}',
+      _ => '${g.currentValue.toStringAsFixed(0)} / ${g.targetValue.toStringAsFixed(0)}',
+    };
+
 class GoalsScreen extends ConsumerWidget {
   const GoalsScreen({super.key});
 
@@ -160,16 +180,6 @@ class _GoalCard extends StatelessWidget {
   const _GoalCard(
       {required this.goal, required this.onEdit, required this.onDelete});
 
-  String get _value {
-    if (goal.unit == 'KRW') {
-      return '${Won.compact(goal.currentValue)} / ${Won.compact(goal.targetValue)}원';
-    }
-    if (goal.unit == 'count') {
-      return '${goal.currentValue.toStringAsFixed(0)} / ${goal.targetValue.toStringAsFixed(0)}건';
-    }
-    return '${goal.currentValue.toStringAsFixed(0)} / ${goal.targetValue.toStringAsFixed(0)}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final complete = goal.progress >= 1;
@@ -203,7 +213,7 @@ class _GoalCard extends StatelessWidget {
               Expanded(
                 child: Text.rich(
                   TextSpan(children: [
-                    TextSpan(text: _value),
+                    TextSpan(text: goalProgressText(goal)),
                     // 건수 목표 — 목표일까지 하루에 몇 건(10/22).
                     if (goal.dailyPace != null)
                       TextSpan(
@@ -237,12 +247,7 @@ class _AchievedRow extends StatelessWidget {
   const _AchievedRow(
       {required this.goal, required this.onEdit, required this.onDelete});
 
-  String get _value {
-    if (goal.unit == 'KRW') return '${Won.compact(goal.currentValue)}원';
-    if (goal.unit == 'count') return '${goal.currentValue.toStringAsFixed(0)}건';
-    if (goal.unit == 'percent') return '${goal.currentValue.toStringAsFixed(0)}%';
-    return goal.currentValue.toStringAsFixed(0);
-  }
+  String get _value => goalValueText(goal, goal.currentValue);
 
   /// 「기한보다 42일 먼저」 / 「기한 3일 넘김」 — 달성일·목표일이 다 있을 때만.
   String? get _pace {

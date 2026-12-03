@@ -1,0 +1,36 @@
+# 유튜브 수익화(YPP) 목표 갱신 — scripts/ypp_goals.py 를 앱 계정으로 돌린다.
+#
+# 값은 맥에서 유튜브 스튜디오를 읽어 넘긴다(스킬 hy-ypp). 이 맥에서
+# 앱 로그인이 안 될 때 ypp_goals.py 가 이 워크플로를 대신 부른다.
+# 값(구독자·조회수)은 로그에 남아도 되는 공개 수치다.
+
+name: 수익화 목표 갱신
+
+on:
+  workflow_dispatch:
+    inputs:
+      values:
+        description: '채널 구독자 조회수 ; 로 잇기 (예: 생명의순간 1219 170000; 정치실검 648 39000)'
+        required: true
+      date:
+        description: '처음 만들 때 갱신 날짜 YYYY-MM-DD (보통 비움)'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AUTO_EMAIL: ${{ secrets.AUTO_EMAIL }}
+      AUTO_PASSWORD: ${{ secrets.AUTO_PASSWORD }}
+      VALUES: ${{ inputs.values }}
+      DATE: ${{ inputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 scripts/ypp_goals.py set "$VALUES" ${DATE:+--date "$DATE"}

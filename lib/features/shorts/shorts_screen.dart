@@ -15,6 +15,7 @@ import '../../core/widgets/monthly_tracker.dart';
 import '../../models/models.dart';
 import 'shorts_calendar.dart';
 import 'shorts_coupang.dart';
+import 'shorts_ypp.dart';
 
 Map<String, dynamic> _channelToMap(ShortsChannel c) => {
       'name': c.name,
@@ -110,6 +111,8 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         if (_tab == 3) const CoupangGuide(),
         if (_tab == 2) const ShortsCalendar(),
         if (_tab == 1) const _RoleModelList(),
+        // 채널별 수익화 진행 — Goals 목표와 같은 줄을 읽는다(12/03).
+        if (_tab == 0) const YppProgressCard(),
         if (_tab == 0)
           async.when(
           loading: AsyncStatus.loading,

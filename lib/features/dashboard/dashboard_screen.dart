@@ -12,7 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
-import '../goals/goals_screen.dart' show goalToMap;
+import '../goals/goals_screen.dart' show goalProgressText, goalToMap;
 import '../ipo/ipo_alert.dart';
 import 'asset_editor.dart';
 
@@ -497,13 +497,6 @@ class _CapItem {
 class _NextGoalsCard extends ConsumerWidget {
   const _NextGoalsCard();
 
-  String _goalValue(Goal g) {
-    if (g.unit == 'KRW') {
-      return '${Won.compact(g.currentValue)} / ${Won.compact(g.targetValue)}원';
-    }
-    return '${g.currentValue.toStringAsFixed(0)} / ${g.targetValue.toStringAsFixed(0)}';
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final goals = ref.watch(goalsProvider).asData?.value ?? [];
@@ -613,7 +606,7 @@ class _NextGoalsCard extends ConsumerWidget {
                           Expanded(
                             child: Text.rich(
                               TextSpan(children: [
-                                TextSpan(text: _goalValue(g)),
+                                TextSpan(text: goalProgressText(g)),
                                 // 건수 목표 — 목표일까지 하루에 몇 건(10/22).
                                 if (g.dailyPace != null)
                                   TextSpan(

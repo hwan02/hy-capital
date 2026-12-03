@@ -635,12 +635,15 @@ class Goal {
   final String title;
   final double targetValue;
   final double currentValue;
-  final String unit; // KRW|count|percent
+  final String unit; // KRW|count|percent|subs|views
   final DateTime? targetDate;
   final String status;
 
   /// 달성한 날 — DB 트리거가 찍는다(0063). 마이그레이션 전엔 null.
   final DateTime? achievedAt;
+
+  /// 마지막으로 값을 고친 때 — 유튜브 수익화 목표의 «갱신 날짜»로 쓴다.
+  final DateTime? updatedAt;
 
   Goal({
     required this.id,
@@ -651,6 +654,7 @@ class Goal {
     required this.targetDate,
     required this.status,
     this.achievedAt,
+    this.updatedAt,
   });
 
   double get progress =>
@@ -689,6 +693,7 @@ class Goal {
         targetDate: _date(m['target_date']),
         status: m['status'],
         achievedAt: _date(m['achieved_at']),
+        updatedAt: _date(m['updated_at'])?.toLocal(),
       );
 }
 
