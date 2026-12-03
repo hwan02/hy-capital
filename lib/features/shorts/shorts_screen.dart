@@ -11,21 +11,10 @@ import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
-import '../../core/widgets/monthly_tracker.dart';
 import '../../models/models.dart';
 import 'shorts_calendar.dart';
 import 'shorts_coupang.dart';
 import 'shorts_ypp.dart';
-
-Map<String, dynamic> _channelToMap(ShortsChannel c) => {
-      'name': c.name,
-      'platform': c.platform,
-      'link': c.link,
-      'uploads': c.uploads,
-      'views': c.views,
-      'revenue': c.revenue,
-      'net_profit': c.netProfit,
-    };
 
 const _insta = Color(0xFFE1306C);
 const _coupangC = Color(0xFFE94F37);
@@ -63,23 +52,19 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         2 => AppColors.gold,
         _ => _coupangC,
       },
-      action: _tab == 0
+      // «내 채널»은 수익화 카드 + 총 요약만 보여 줘서 추가 버튼이 없다(12/03).
+      action: _tab == 1
           ? AddButton(
-              color: AppColors.rose,
-              onTap: () => editBuiltinRecord(context, ref, shortsSpec))
-          : _tab == 1
+              color: _insta,
+              label: '롤모델',
+              onTap: () =>
+                  editBuiltinRecord(context, ref, referenceAccountSpec))
+          : _tab == 2
               ? AddButton(
-                  color: _insta,
-                  label: '롤모델',
-                  onTap: () =>
-                      editBuiltinRecord(context, ref, referenceAccountSpec))
-              : _tab == 2
-                  ? AddButton(
-                      color: AppColors.rose,
-                      label: '편성',
-                      onTap: () =>
-                          editBuiltinRecord(context, ref, shortsSlotSpec))
-                  : null,
+                  color: AppColors.rose,
+                  label: '편성',
+                  onTap: () => editBuiltinRecord(context, ref, shortsSlotSpec))
+              : null,
       children: [
         Wrap(spacing: 8, runSpacing: 8, children: [
           _ShortsTab(
@@ -115,143 +100,48 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         if (_tab == 0) const YppProgressCard(),
         if (_tab == 0)
           async.when(
-          loading: AsyncStatus.loading,
-          error: AsyncStatus.error,
-          data: (channels) {
-            if (channels.isEmpty) {
-              return const EmptyState(
-                  icon: Icons.play_circle, message: '등록된 채널이 없습니다');
-            }
-            final revenue = channels.fold(0.0, (s, c) => s + c.revenue);
-            final profit = channels.fold(0.0, (s, c) => s + c.netProfit);
-            final views = channels.fold(0, (s, c) => s + c.views);
-            final target = channels.fold(0.0, (s, c) => s + c.monthlyTarget);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                MonthlyTracker(
-                  category: 'shorts',
-                  title: '숏폼 순이익',
-                  target: target,
-                  accent: AppColors.rose,
-                ),
-                const Gap(20),
-                ResponsiveGrid(
-                  minTileWidth: 160,
-                  ratio: 1.3,
-                  children: [
-                    StatTile(
-                      label: '총 매출',
-                      value: '${Won.compact(revenue)}원',
-                      icon: Icons.attach_money_rounded,
-                      color: AppColors.gold,
-                    ),
-                    StatTile(
-                      label: '총 순이익',
-                      value: '${Won.compact(profit)}원',
-                      icon: Icons.trending_up_rounded,
-                      color: AppColors.primary,
-                    ),
-                    StatTile(
-                      label: '누적 조회수',
-                      value: NumberFormat.compact().format(views),
-                      icon: Icons.visibility_rounded,
-                      color: AppColors.sky,
-                    ),
-                    StatTile(
-                      label: '채널 수',
-                      value: '${channels.length}개',
-                      icon: Icons.subscriptions_rounded,
-                      color: AppColors.rose,
-                    ),
-                  ],
-                ),
-                const Gap(20),
-                for (final c in channels) ...[
-                  _ChannelCard(
-                    channel: c,
-                    onEdit: () => editBuiltinRecord(context, ref, shortsSpec,
-                        initial: _channelToMap(c), id: c.id),
-                    onDelete: () => deleteBuiltinRecord(
-                        context, ref, shortsSpec, c.id,
-                        name: c.name),
+            loading: AsyncStatus.loading,
+            error: AsyncStatus.error,
+            // 수익화 카드 아래는 총 요약만 — 채널별 카드·월별 추적은 뺐다(12/03).
+            data: (channels) {
+              final revenue = channels.fold(0.0, (s, c) => s + c.revenue);
+              final profit = channels.fold(0.0, (s, c) => s + c.netProfit);
+              final views = channels.fold(0, (s, c) => s + c.views);
+              return ResponsiveGrid(
+                minTileWidth: 160,
+                ratio: 1.3,
+                children: [
+                  StatTile(
+                    label: '총 매출',
+                    value: '${Won.compact(revenue)}원',
+                    icon: Icons.attach_money_rounded,
+                    color: AppColors.gold,
                   ),
-                  const Gap(14),
+                  StatTile(
+                    label: '총 순이익',
+                    value: '${Won.compact(profit)}원',
+                    icon: Icons.trending_up_rounded,
+                    color: AppColors.primary,
+                  ),
+                  StatTile(
+                    label: '누적 조회수',
+                    value: NumberFormat.compact().format(views),
+                    icon: Icons.visibility_rounded,
+                    color: AppColors.sky,
+                  ),
+                  StatTile(
+                    label: '채널 수',
+                    value: '${channels.length}개',
+                    icon: Icons.subscriptions_rounded,
+                    color: AppColors.rose,
+                  ),
                 ],
-              ],
-            );
-          },
-        ),
+              );
+            },
+          ),
       ],
     );
   }
-}
-
-class _ChannelCard extends StatelessWidget {
-  final ShortsChannel channel;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-  const _ChannelCard(
-      {required this.channel, required this.onEdit, required this.onDelete});
-
-  @override
-  Widget build(BuildContext context) {
-    final hasLink = channel.link?.isNotEmpty == true;
-    return GlassCard(
-      accent: AppColors.rose,
-      onTap: hasLink
-          ? () => _openLink(channel.link!)
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(channel.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: AppFont.body, fontWeight: FontWeight.w700)),
-              ),
-              const Gap(8),
-              Pill(channel.platform, color: AppColors.rose),
-              if (hasLink) ...[
-                const Gap(6),
-                const Icon(Icons.open_in_new_rounded,
-                    size: 14, color: AppColors.sky),
-              ],
-              const Spacer(),
-              RecordMenu(onEdit: onEdit, onDelete: onDelete),
-            ],
-          ),
-          const Gap(10),
-          Wrap(
-            spacing: 20,
-            runSpacing: 8,
-            children: [
-              _metric('업로드', '${channel.uploads}개'),
-              _metric('조회수', NumberFormat.compact().format(channel.views)),
-              _metric('매출', '${Won.compact(channel.revenue)}원'),
-              _metric('순이익', '${Won.compact(channel.netProfit)}원'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _metric(String label, String value) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: AppFont.caption)),
-          const Gap(3),
-          Text(value,
-              style: const TextStyle(fontSize: AppFont.body, fontWeight: FontWeight.w800)),
-        ],
-      );
 }
 
 /// Shorts 상단 전환 탭 (내 채널 / 롤모델).
