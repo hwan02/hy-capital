@@ -156,6 +156,11 @@ class ShortsChannel {
   final double reinvestRatio;
   final double monthlyTarget;
 
+  /// 유튜브 수익화 — 구독자와 그 값을 스튜디오에서 읽은 날(0081).
+  /// [views] 는 유효 Shorts 조회수(최근 90일)다. scripts/ypp_shorts.py 가 고친다.
+  final int subscribers;
+  final DateTime? statsAt;
+
   ShortsChannel({
     required this.id,
     required this.name,
@@ -169,6 +174,8 @@ class ShortsChannel {
     required this.roi,
     required this.reinvestRatio,
     required this.monthlyTarget,
+    this.subscribers = 0,
+    this.statsAt,
   });
 
   factory ShortsChannel.fromMap(Map<String, dynamic> m) => ShortsChannel(
@@ -184,6 +191,8 @@ class ShortsChannel {
         roi: _d(m['roi']),
         reinvestRatio: _d(m['reinvest_ratio']),
         monthlyTarget: _d(m['monthly_target']),
+        subscribers: _i(m['subscribers']),
+        statsAt: _date(m['stats_at']),
       );
 }
 
@@ -635,15 +644,12 @@ class Goal {
   final String title;
   final double targetValue;
   final double currentValue;
-  final String unit; // KRW|count|percent|subs|views
+  final String unit; // KRW|count|percent
   final DateTime? targetDate;
   final String status;
 
   /// 달성한 날 — DB 트리거가 찍는다(0063). 마이그레이션 전엔 null.
   final DateTime? achievedAt;
-
-  /// 마지막으로 값을 고친 때 — 유튜브 수익화 목표의 «갱신 날짜»로 쓴다.
-  final DateTime? updatedAt;
 
   Goal({
     required this.id,
@@ -654,7 +660,6 @@ class Goal {
     required this.targetDate,
     required this.status,
     this.achievedAt,
-    this.updatedAt,
   });
 
   double get progress =>
@@ -693,7 +698,6 @@ class Goal {
         targetDate: _date(m['target_date']),
         status: m['status'],
         achievedAt: _date(m['achieved_at']),
-        updatedAt: _date(m['updated_at'])?.toLocal(),
       );
 }
 

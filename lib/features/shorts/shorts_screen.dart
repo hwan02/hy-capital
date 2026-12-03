@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
@@ -106,6 +105,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
             data: (channels) {
               final revenue = channels.fold(0.0, (s, c) => s + c.revenue);
               final profit = channels.fold(0.0, (s, c) => s + c.netProfit);
+              // views = 유효 Shorts 조회수(90일) — 수익화 카드와 같은 값(0081).
               final views = channels.fold(0, (s, c) => s + c.views);
               return ResponsiveGrid(
                 minTileWidth: 160,
@@ -124,8 +124,8 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
                     color: AppColors.primary,
                   ),
                   StatTile(
-                    label: '누적 조회수',
-                    value: NumberFormat.compact().format(views),
+                    label: 'Shorts 조회수(90일)',
+                    value: '${Won.compact(views.toDouble())}회',
                     icon: Icons.visibility_rounded,
                     color: AppColors.sky,
                   ),

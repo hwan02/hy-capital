@@ -21,14 +21,11 @@ Map<String, dynamic> goalToMap(Goal g) => {
       'status': g.status,
     };
 
-/// 목표 단위별 값 한 개 — «1,219명», «17만회», «8.42억원».
-/// subs·views 는 유튜브 수익화 목표(scripts/ypp_goals.py).
+/// 목표 단위별 값 한 개 — «12건», «8.42억원».
 String goalValueText(Goal g, double v) => switch (g.unit) {
       'KRW' => '${Won.compact(v)}원',
       'count' => '${v.toStringAsFixed(0)}건',
       'percent' => '${v.toStringAsFixed(0)}%',
-      'subs' => '${Won.compact(v)}명',
-      'views' => '${Won.compact(v)}회',
       _ => v.toStringAsFixed(0),
     };
 
@@ -36,8 +33,6 @@ String goalValueText(Goal g, double v) => switch (g.unit) {
 String goalProgressText(Goal g) => switch (g.unit) {
       'KRW' => '${Won.compact(g.currentValue)} / ${Won.compact(g.targetValue)}원',
       'count' => '${g.currentValue.toStringAsFixed(0)} / ${g.targetValue.toStringAsFixed(0)}건',
-      'subs' || 'views' =>
-        '${Won.compact(g.currentValue)} / ${goalValueText(g, g.targetValue)}',
       _ => '${g.currentValue.toStringAsFixed(0)} / ${g.targetValue.toStringAsFixed(0)}',
     };
 

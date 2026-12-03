@@ -15,33 +15,23 @@ const _order = ['생명의 순간', '요정다이어리', '정치실검'];
 
 /// Shorts «내 채널» 맨 위 — 채널별 수익화 진행을 한 번에.
 ///
-/// Goals 의 «<채널> · 구독자»(subs)·«<채널> · Shorts 조회수(90일)»(views)
-/// 목표를 그대로 읽는다. 매일 갱신(scripts/ypp_goals.py)이 두 화면에 같이 보인다.
+/// shorts_channels 의 구독자(subscribers)·유효 Shorts 조회수 90일(views)을 읽는다.
+/// 매일 갱신은 scripts/ypp_shorts.py(스킬 hy-ypp).
 class YppProgressCard extends ConsumerWidget {
   const YppProgressCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final goals = ref.watch(goalsProvider).asData?.value ?? const <Goal>[];
-    final byChannel = <String, _Ypp>{};
-    for (final g in goals) {
-      if (g.unit != 'subs' && g.unit != 'views') continue;
-      final name = g.title.split(' · ').first;
-      final c = byChannel.putIfAbsent(name, () => _Ypp(name));
-      if (g.unit == 'subs') {
-        c.subs = g;
-      } else {
-        c.views = g;
-      }
-    }
-    if (byChannel.isEmpty) return const SizedBox.shrink();
-    // 채널 순서는 scripts/ypp_goals.py CHANNELS 와 같게. 모르는 채널은 뒤로.
-    int rank(_Ypp c) {
+    final all = ref.watch(shortsProvider).asData?.value ??
+        const <ShortsChannel>[];
+    final channels = all.where((c) => c.platform == 'YouTube').toList();
+    if (channels.isEmpty) return const SizedBox.shrink();
+    // 채널 순서는 scripts/ypp_shorts.py CHANNELS 와 같게. 모르는 채널은 뒤로.
+    int rank(ShortsChannel c) {
       final i = _order.indexOf(c.name);
       return i < 0 ? _order.length : i;
     }
-    final channels = byChannel.values.toList()
-      ..sort((a, b) => rank(a).compareTo(rank(b)));
+    channels.sort((a, b) => rank(a).compareTo(rank(b)));
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: GlassCard(
@@ -54,7 +44,7 @@ class YppProgressCard extends ConsumerWidget {
                     '1단계: 구독자 500명, 조회수 300만회'),
             for (final c in channels) ...[
               const Divider(height: 28, color: AppColors.border),
-              _YppRow(c),
+              _YppRow(_Ypp(c)),
             ],
           ],
         ),
@@ -64,23 +54,19 @@ class YppProgressCard extends ConsumerWidget {
 }
 
 class _Ypp {
-  final String name;
-  Goal? subs, views;
-  _Ypp(this.name);
+  final ShortsChannel ch;
+  _Ypp(this.ch);
 
-  double get subsValue => subs?.currentValue ?? 0;
-  double get viewsValue => views?.currentValue ?? 0;
+  String get name => ch.name;
+  double get subsValue => ch.subscribers.toDouble();
+  double get viewsValue => ch.views.toDouble();
+  DateTime? get updated => ch.statsAt;
 
   /// 두 조건 중 덜 찬 쪽 — 유튜브 스튜디오가 보여 주는 %와 같다.
   double pct(double s, double v) {
     final a = (subsValue / s).clamp(0.0, 1.0);
     final b = (viewsValue / v).clamp(0.0, 1.0);
     return a < b ? a : b;
-  }
-
-  DateTime? get updated {
-    final d = [subs?.updatedAt, views?.updatedAt].whereType<DateTime>();
-    return d.isEmpty ? null : d.reduce((a, b) => a.isAfter(b) ? a : b);
   }
 }
 

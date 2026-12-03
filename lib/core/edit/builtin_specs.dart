@@ -27,7 +27,7 @@ const goalsSpec = BuiltinSpec(
   fields: [
     FieldSpec(key: 'title', label: '목표 이름', type: FieldType.text, required: true),
     FieldSpec(key: 'unit', label: '단위', type: FieldType.select, required: true,
-        options: ['KRW', 'count', 'percent', 'subs', 'views']),
+        options: ['KRW', 'count', 'percent']),
     FieldSpec(key: 'target_value', label: '목표값', type: FieldType.number),
     FieldSpec(key: 'current_value', label: '현재값', type: FieldType.number),
     FieldSpec(key: 'target_date', label: '목표일', type: FieldType.date),
