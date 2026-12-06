@@ -19,6 +19,10 @@ import '../../models/models.dart';
 
 const _teal = Color(0xFF14B8A6);
 
+/// 부동산공시가격알리미 공동주택가격 조회. 주소로 바로 여는 링크는 없다(단지·동·호를 고르고
+/// 마지막에 보안문자) — 페이지를 열고 «지번» 탭에 시·구·동, 번지를 넣는다.
+const kOfficialPriceUrl = 'https://www.realtyprice.kr/notice/town/nfSiteLink.htm';
+
 Future<void> _open(String? url) async {
   final uri = url == null ? null : Uri.tryParse(url);
   if (uri == null) return;
@@ -164,7 +168,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (_rooms > 0 && (a.roomsAny ?? 0) < _rooms) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
       // 해당 호 공시가가 없으면 같은 건물 최저 공시가로 본다(카드에 «추정»).
-      if (_maxOfficial != null && (a.officialEst ?? double.infinity) > _maxOfficial!) return false;
+      // 해당 호 공시가를 모르면 같은 건물 «최고» 공시가로 본다(최저로 보면 큰 평형이 잘못 걸린다).
+      if (_maxOfficial != null && (a.officialForCap ?? double.infinity) > _maxOfficial!) return false;
       if (_noAssume && a.assumeEst != 0) return false;
       if (_noRedFlag && a.hasRedFlag) return false;
       return true;
@@ -397,9 +402,8 @@ class _Card extends ConsumerWidget {
       if (a.failCount > 0) '유찰 ${a.failCount}',
     ].whereType<String>().join(' · ');
     final meta = [
-      if (a.officialEst != null)
-        '공시가 ${Won.compact(a.officialEst!)}${a.officialKnown ? '' : '(같은 건물 최저)'}',
-      if (a.minToOfficial != null) '공시가의 ${a.minToOfficial}배',
+      if (a.officialText(Won.compact) != null) '공시가 ${a.officialText(Won.compact)}',
+      if (a.minToOfficial != null && a.officialKnown) '공시가의 ${a.minToOfficial}배',
       if (a.roomsAny != null) '${a.roomsAny}룸${a.roomsKnown ? '' : '(추정)'}',
       if (a.bldgPy != null) '전용 ${a.bldgPy}평',
       if (a.landPy != null) '대지 ${a.landPy}평',
@@ -441,6 +445,12 @@ class _Card extends ConsumerWidget {
         const Gap(8),
         Wrap(spacing: 6, runSpacing: 6, children: [
           _assumePill(a),
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => _open(kOfficialPriceUrl),
+            child: Pill(a.officialKnown ? '공시가 확인 ↗' : '공시가 미확인 · 확인 ↗',
+                color: a.officialKnown ? AppColors.sky : AppColors.gold),
+          ),
           if ((a.opwrTenants ?? 0) > 0 && a.assumeEst == 0 && !a.hugWaive)
             Pill('대항력 임차인 ${a.opwrTenants}', color: AppColors.gold),
           if (a.isShare) const Pill('지분', color: AppColors.rose),
@@ -567,6 +577,7 @@ class _DetailSheet extends ConsumerWidget {
           FilledButton.tonal(onPressed: () => _open(a.hankUrl), child: const Text('행크옥션')),
           if (a.courtUrl != null)
             FilledButton.tonal(onPressed: () => _open(a.courtUrl), child: const Text('법원경매')),
+          FilledButton.tonal(onPressed: () => _open(kOfficialPriceUrl), child: const Text('공시가 확인')),
         ]),
         const Gap(16),
         _MarkEditor(a.id),
@@ -575,9 +586,11 @@ class _DetailSheet extends ConsumerWidget {
         const Gap(8),
         _kv('감정가', a.appraisal == null ? null : Won.plain(a.appraisal!)),
         _kv('최저가', a.minPrice == null ? null : '${Won.plain(a.minPrice!)} (${a.minPct}%)'),
-        _kv('공시가', a.officialEst == null
-            ? null
-            : '${Won.plain(a.officialEst!)}${a.officialKnown ? '' : ' (해당 호 없음 — 같은 건물 최저)'}'),
+        _kv('공시가', a.officialKnown
+            ? Won.plain(a.officialPrice!)
+            : a.officialText(Won.plain) == null
+                ? '모름 — 아래 «공시가 확인»에서 찾기'
+                : '${a.officialText(Won.plain)} — 해당 호는 모름, «공시가 확인»에서 찾기'),
         _kv('행크 추정시세', a.hankPrice == null ? null : Won.plain(a.hankPrice!)),
         _kv('예상 낙찰가', a.expectedSucb == null ? null : '${Won.compact(a.expectedSucb!)} (지역 평균 ${a.areaSucbPct}%)'),
         _kv('최저가+인수', a.totalCostEst == null ? null : Won.plain(a.totalCostEst!)),

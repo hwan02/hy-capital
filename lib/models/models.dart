@@ -2415,6 +2415,8 @@ class MarketAuction {
   /// 공시가 — 해당 호가 없으면 같은 건물 최저 공시가(officialKnown=false).
   final num? officialEst;
   final bool officialKnown;
+  /// 같은 건물(단지) 공시가 범위. 해당 호를 모를 때 이 안 어딘가다.
+  final num? officialMin, officialMax;
   final int failCount;
   final bool hugWaive, isShare, noLandRight, isIllegalBldg, hasSeniorRights, noSpecial;
   final int? opwrTenants;
@@ -2441,7 +2443,7 @@ class MarketAuction {
     required this.id, this.caseNo, this.court, this.status, this.category, this.gu, this.dong,
     this.buildingName, this.address, this.special, this.bidDate, this.appraisal, this.minPrice,
     this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
-    this.officialEst, this.officialKnown = false, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
+    this.officialEst, this.officialKnown = false, this.officialMin, this.officialMax, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
     this.appZoneNames = const [], this.appZoneKinds = const [], this.appZoneDist = const [],
     this.appZoneStages = const [], this.zoneKinds = const [], this.zoneStages = const [],
     this.hugWaive = false, this.isShare = false, this.noLandRight = false, this.isIllegalBldg = false,
@@ -2460,7 +2462,7 @@ class MarketAuction {
       'assume_est,total_cost_est,rights_at,land_py,bldg_py,area_sucb_pct,expected_sucb,rooms_any,'
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
       'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
-      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages';
+      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages,official_min,official_max';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
   static int? _i(dynamic v) => _n(v)?.toInt();
@@ -2490,12 +2492,27 @@ class MarketAuction {
         zoneNames: _ls(m['zone_names']),
         hankUrl: m['hank_url'] ?? '', courtUrl: m['court_url'],
         officialEst: _n(m['official_est']), officialKnown: _b(m['official_known']),
+        officialMin: _n(m['official_min']), officialMax: _n(m['official_max']),
         mapMoa: _b(m['map_moa']), mapSintong: _b(m['map_sintong']), mapInZone: _b(m['map_in_zone']),
         appZoneNames: _ls(m['app_zone_names']), appZoneKinds: _ls(m['app_zone_kinds']),
         appZoneDist: ((m['app_zone_dist'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
         appZoneStages: ((m['app_zone_stages'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
         zoneKinds: _ls(m['zone_kinds']), zoneStages: _ls(m['zone_stages']),
       );
+
+  /// 공시가 «상한» 조건에 쓰는 값. 해당 호를 모르면 같은 건물 «최고»로 본다 —
+  /// 최저로 보면 단지 안 큰 평형이 1억 이하로 잘못 걸린다(2026-12-07 백련산파크타운
+  /// 나동 203호: 같은 건물 9,770만~1.51억인데 «1억 이하»로 나왔다).
+  num? get officialForCap => officialKnown ? officialPrice : (officialMax ?? officialEst);
+
+  /// 공시가 표시 글 — 해당 호를 모르면 범위.
+  String? officialText(String Function(num) fmt) {
+    if (officialKnown) return fmt(officialPrice!);
+    if (officialMin == null && officialEst == null) return null;
+    final lo = officialMin ?? officialEst!;
+    final hi = officialMax;
+    return hi == null || hi == lo ? '${fmt(lo)}?(같은 건물)' : '${fmt(lo)}~${fmt(hi)}?(같은 건물)';
+  }
 
   /// [radius]m 안에서 가장 가까운 앱 구역 번호(kinds 가 비면 종류 무관). 없으면 -1.
   /// 물건이 실제로 속한 구역은 보통 가장 가까운 곳이라 단계 판정은 이 구역으로 한다.
