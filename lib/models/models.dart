@@ -2430,6 +2430,10 @@ class MarketAuction {
   /// 앱 모아타운·신통기획 구역 중 300m 안(대표 번지까지 거리, 가까운 순).
   final List<String> appZoneNames, appZoneKinds;
   final List<int> appZoneDist;
+  /// 앱 구역 단계 번호(모아 = Zone.stageLabels, 신통 = Zone.sinStageLabels). appZoneNames 와 같은 순서.
+  final List<int> appZoneStages;
+  /// 지도 정비구역 종류·단계 글(«조합설립인가», «사업시행인가»…). zoneNames 와 같은 순서.
+  final List<String> zoneKinds, zoneStages;
   final String hankUrl;
   final String? courtUrl;
 
@@ -2439,6 +2443,7 @@ class MarketAuction {
     this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
     this.officialEst, this.officialKnown = false, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
     this.appZoneNames = const [], this.appZoneKinds = const [], this.appZoneDist = const [],
+    this.appZoneStages = const [], this.zoneKinds = const [], this.zoneStages = const [],
     this.hugWaive = false, this.isShare = false, this.noLandRight = false, this.isIllegalBldg = false,
     this.hasSeniorRights = false, this.noSpecial = false, this.opwrTenants, this.assumeEst,
     this.totalCostEst, this.hasRights = false, this.landPy, this.bldgPy, this.areaSucbPct,
@@ -2455,12 +2460,12 @@ class MarketAuction {
       'assume_est,total_cost_est,rights_at,land_py,bldg_py,area_sucb_pct,expected_sucb,rooms_any,'
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
       'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
-      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone';
+      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
   static int? _i(dynamic v) => _n(v)?.toInt();
   static bool _b(dynamic v) => v == true;
-  static List<String> _ls(dynamic v) => ((v as List?) ?? const []).map((e) => '$e').toList();
+  static List<String> _ls(dynamic v) => ((v as List?) ?? const []).map((e) => e == null ? '' : '$e').toList();
 
   factory MarketAuction.fromMap(Map<String, dynamic> m) => MarketAuction(
         id: _i(m['id'])!,
@@ -2488,7 +2493,42 @@ class MarketAuction {
         mapMoa: _b(m['map_moa']), mapSintong: _b(m['map_sintong']), mapInZone: _b(m['map_in_zone']),
         appZoneNames: _ls(m['app_zone_names']), appZoneKinds: _ls(m['app_zone_kinds']),
         appZoneDist: ((m['app_zone_dist'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
+        appZoneStages: ((m['app_zone_stages'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
+        zoneKinds: _ls(m['zone_kinds']), zoneStages: _ls(m['zone_stages']),
       );
+
+  /// [radius]m 안에서 가장 가까운 앱 구역 번호(kinds 가 비면 종류 무관). 없으면 -1.
+  /// 물건이 실제로 속한 구역은 보통 가장 가까운 곳이라 단계 판정은 이 구역으로 한다.
+  int nearestApp(int radius, [Set<String> kinds = const {}]) {
+    for (var i = 0; i < appZoneNames.length; i++) {
+      if (appZoneDist[i] > radius) break; // 가까운 순으로 온다
+      if (kinds.isEmpty || kinds.contains(appZoneKinds[i])) return i;
+    }
+    return -1;
+  }
+
+  /// 앱 구역 i 의 단계 이름.
+  String appStageLabel(int i) {
+    final st = i < appZoneStages.length ? appZoneStages[i] : 0;
+    return (appZoneKinds[i] == '신통기획' ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? '미정';
+  }
+
+  /// 앱 구역 i 가 조합설립인가 이후인지(모아 9+, 신통 8+).
+  bool appUnionDone(int i) {
+    final st = i < appZoneStages.length ? appZoneStages[i] : 0;
+    return st >= (appZoneKinds[i] == '신통기획' ? 8 : 9);
+  }
+
+  /// 조합설립인가가 난 뒤 단계 — 지도 단계 글 또는 [radius] 안 가장 가까운 앱 구역.
+  /// («조합설립인가 추진중»은 아직 전이라 뺀다.)
+  bool unionDone(int radius) {
+    const after = ['사업시행인가', '관리처분', '이주', '착공', '건축심의', '시공자'];
+    for (final s in zoneStages) {
+      if (s == '조합설립인가' || after.any(s.contains)) return true;
+    }
+    final i = nearestApp(radius);
+    return i >= 0 && appUnionDone(i);
+  }
 
   /// 앱 구역 중 [radius]m 안에 [kind](모아타운·신통기획, null = 둘 다)가 있는지.
   bool nearApp(int radius, [String? kind]) {

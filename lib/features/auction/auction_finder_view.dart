@@ -30,8 +30,52 @@ enum _Sort { bid, price, toOfficial }
 Color _markColor(String s) => switch (s) {
       '입찰예정' => AppColors.rose,
       '관심' => AppColors.gold,
-      _ => AppColors.textFaint,
+      _ => AppColors.textSecondary,
     };
+
+/// 거르기 칩. 안 고른 칩은 테두리만 있는 흐린 글씨, 고른 칩은 색을 채우고 ✓ 를 붙인다.
+/// (기본 ChoiceChip 은 안 고른 칩도 흰 굵은 글씨라 이미 고른 것처럼 보였다 — 2026-12-07 사용자)
+class _Opt extends StatelessWidget {
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  final Color color;
+  final bool small;
+  const _Opt(this.label, this.on, this.onTap, {this.color = _teal, this.small = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = Color.lerp(color, Colors.white, 0.35)!;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: EdgeInsets.symmetric(horizontal: small ? 10 : 12, vertical: small ? 4 : 6),
+          decoration: BoxDecoration(
+            color: on ? color.withValues(alpha: 0.22) : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? color : AppColors.border, width: on ? 1.4 : 1),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (on) ...[
+              Icon(Icons.check_rounded, size: small ? 12 : 14, color: fg),
+              const Gap(3),
+            ],
+            Text(label,
+                style: TextStyle(
+                  fontSize: small ? AppFont.caption : AppFont.label,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                  color: on ? fg : AppColors.textSecondary,
+                )),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 /// 입찰예정·관심·패스 칩 — 같은 걸 다시 누르면 표시를 지운다.
 class _MarkChips extends ConsumerWidget {
@@ -43,13 +87,8 @@ class _MarkChips extends ConsumerWidget {
     final cur = ref.watch(auctionMarksProvider).value?[id]?.status;
     return Wrap(spacing: 6, runSpacing: 6, children: [
       for (final s in AuctionMarks.statuses)
-        ChoiceChip(
-          label: Text(s, style: const TextStyle(fontSize: AppFont.caption)),
-          selected: cur == s,
-          selectedColor: _markColor(s).withValues(alpha: 0.3),
-          visualDensity: VisualDensity.compact,
-          onSelected: (_) => ref.read(auctionMarksProvider.notifier).setStatus(id, cur == s ? null : s),
-        ),
+        _Opt(s, cur == s, () => ref.read(auctionMarksProvider.notifier).setStatus(id, cur == s ? null : s),
+            color: _markColor(s), small: true),
     ]);
   }
 }
@@ -66,6 +105,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   String? _gu;
   final _zones = <String>{}; // 모아·신통·재개발·재건축·가로·구역 안
   int _radius = 300; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처»
+  final _stages = <String>{}; // 세부 단계 '모아타운|4' — 반경 안 가장 가까운 앱 구역의 단계
+  bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
   int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
   num? _maxMin; // 최저가 상한
   num? _maxOfficial; // 공시가 상한
@@ -77,6 +118,19 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
 
   static const _cats = ['다세대/빌라', '아파트', '오피스텔', '전체'];
   static const _zoneKeys = ['모아', '신통', '재개발', '재건축', '가로', '구역 안'];
+
+  /// 지금 보는 세부 단계 칸 종류 — 구역에서 모아·신통을 골랐으면 그것만, 아니면 둘 다.
+  Set<String> get _stageKinds => {
+        if (_zones.contains('모아')) '모아타운',
+        if (_zones.contains('신통')) '신통기획',
+      };
+
+  bool _stageOk(MarketAuction a) {
+    if (_noUnion && a.unionDone(_radius)) return false;
+    if (_stages.isEmpty) return true;
+    final i = a.nearestApp(_radius, _stageKinds);
+    return i >= 0 && _stages.contains('${a.appZoneKinds[i]}|${a.appZoneStages[i]}');
+  }
 
   bool _zoneOk(MarketAuction a) {
     if (_zones.isEmpty) return true;
@@ -90,7 +144,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         });
   }
 
-  List<MarketAuction> _filter(List<MarketAuction> all, Map<int, AuctionMark> marks) {
+  List<MarketAuction> _filter(List<MarketAuction> all, Map<int, AuctionMark> marks, {bool skipStage = false}) {
     final today = DateTime.now();
     final d0 = DateTime(today.year, today.month, today.day);
     // 입찰예정·관심·패스로 볼 때는 내가 단 표시만 본다(다른 조건은 안 건다).
@@ -103,6 +157,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (_cat != '전체' && a.category != _cat) return false;
       if (_gu != null && a.gu != _gu) return false;
       if (!_zoneOk(a)) return false;
+      if (!skipStage && !_stageOk(a)) return false;
       if (_rooms > 0 && (a.roomsAny ?? 0) < _rooms) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
       // 해당 호 공시가가 없으면 같은 건물 최저 공시가로 본다(카드에 «추정»).
@@ -122,16 +177,11 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
     return out;
   }
 
-  Widget _chip(String label, bool on, VoidCallback tap, {Color color = _teal}) => ChoiceChip(
-        label: Text(label, style: const TextStyle(fontSize: AppFont.label)),
-        selected: on,
-        selectedColor: color.withValues(alpha: 0.25),
-        onSelected: (_) => setState(() {
-          tap();
-          _show = 50;
-        }),
-        visualDensity: VisualDensity.compact,
-      );
+  Widget _chip(String label, bool on, VoidCallback tap, {Color color = _teal, bool small = false}) =>
+      _Opt(label, on, () => setState(() {
+            tap();
+            _show = 50;
+          }), color: color, small: small);
 
   Widget _row(String title, List<Widget> chips) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -139,7 +189,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           SizedBox(
             width: 64,
             child: Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 6),
               child: Text(title,
                   style: const TextStyle(fontSize: AppFont.label, color: AppColors.textSecondary)),
             ),
@@ -168,22 +218,41 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         final byMark = AuctionMarks.statuses.contains(_mark);
         final list = _filter(all, marks);
         final withRights = all.where((a) => a.hasRights).length;
+        // 세부 단계 칩: 반경 안 가장 가까운 앱 구역의 (종류, 단계)별 물건 수. (키, 글, 수, 조합설립 이후?)
+        final stageCnt = <String, int>{};
+        final stageInfo = <String, (String, bool, int)>{};
+        // 단계 칩 숫자는 다른 조건(종류·구·가격…)을 건 뒤의 수다.
+        for (final a in byMark ? const <MarketAuction>[] : _filter(all, marks, skipStage: true)) {
+          final i = a.nearestApp(_radius, _stageKinds);
+          if (i < 0) continue;
+          final k = '${a.appZoneKinds[i]}|${a.appZoneStages[i]}';
+          stageCnt[k] = (stageCnt[k] ?? 0) + 1;
+          stageInfo[k] ??= (
+            '${a.appZoneKinds[i] == '모아타운' ? '모아' : '신통'}·${a.appStageLabel(i)}',
+            a.appUnionDone(i),
+            a.appZoneKinds[i] == '모아타운' ? a.appZoneStages[i] : 100 + a.appZoneStages[i],
+          );
+        }
+        // 고른 칩은 숫자가 0이 돼도 남긴다(안 보이면 풀 수가 없다).
+        for (final k in _stages) {
+          if (stageInfo.containsKey(k)) continue;
+          final kind = k.split('|').first;
+          final st = int.tryParse(k.split('|').last) ?? 0;
+          final sin = kind == '신통기획';
+          stageCnt[k] = 0;
+          stageInfo[k] = (
+            '${sin ? '신통' : '모아'}·${(sin ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? '미정'}',
+            st >= (sin ? 8 : 9),
+            sin ? 100 + st : st,
+          );
+        }
+        final stageKeys = [
+          for (final k in stageCnt.keys) (k, stageInfo[k]!.$1, stageCnt[k]!, stageInfo[k]!.$2),
+        ]..sort((x, y) => stageInfo[x.$1]!.$3.compareTo(stageInfo[y.$1]!.$3));
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           GlassCard(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _row('상태', [
-                _chip('패스 빼고', _mark == '패스 빼고', () => _mark = '패스 빼고', color: AppColors.rose),
-                for (final s in AuctionMarks.statuses)
-                  _chip('$s ${cnt(s)}', _mark == s, () => _mark = s, color: _markColor(s)),
-                _chip('전체', _mark == '전체', () => _mark = '전체', color: AppColors.rose),
-              ]),
-              if (byMark)
-                const Padding(
-                  padding: EdgeInsets.only(left: 64, bottom: 8),
-                  child: Text('상태로 볼 때는 아래 조건을 안 겁니다.',
-                      style: TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
-                ),
               _row('종류', [
                 for (final c in _cats) _chip(c == '다세대/빌라' ? '빌라' : c, _cat == c, () => _cat = c),
               ]),
@@ -192,6 +261,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                   value: _gu,
                   isDense: true,
                   hint: const Text('서울 전체', style: TextStyle(fontSize: AppFont.label)),
+                  style: const TextStyle(fontSize: AppFont.label, color: AppColors.textPrimary),
                   underline: const SizedBox.shrink(),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('서울 전체')),
@@ -208,15 +278,20 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                   _chip(z, _zones.contains(z), () => _zones.contains(z) ? _zones.remove(z) : _zones.add(z),
                       color: AppColors.violet),
               ]),
-              _row('구역 반경', [
+              _row('반경', [
                 for (final r in [300, 500, 1000])
                   _chip(r == 1000 ? '1km' : '${r}m', _radius == r, () => _radius = r, color: AppColors.violet),
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('앱 모아·신통 구역 대표 번지까지 거리 (지도 경계 안은 항상 포함)',
-                      style: TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
-                ),
               ]),
+              _row('단계', [
+                _chip('조합설립인가 이후 빼기', _noUnion, () => _noUnion = !_noUnion, color: AppColors.rose),
+              ]),
+              if (stageKeys.isNotEmpty)
+                _row('', [
+                  for (final k in stageKeys)
+                    _chip('${k.$2} ${k.$3}', _stages.contains(k.$1),
+                        () => _stages.contains(k.$1) ? _stages.remove(k.$1) : _stages.add(k.$1),
+                        color: k.$4 ? AppColors.rose : AppColors.violet, small: true),
+                ]),
               _row('방', [
                 _chip('전체', _rooms == 0, () => _rooms = 0),
                 _chip('2룸+', _rooms == 2, () => _rooms = 2),
@@ -244,6 +319,19 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 _chip('최저가÷공시가', _sort == _Sort.toOfficial, () => _sort = _Sort.toOfficial,
                     color: AppColors.sky),
               ]),
+              const Divider(height: 16, color: AppColors.border),
+              _row('상태', [
+                _chip('패스 빼고', _mark == '패스 빼고', () => _mark = '패스 빼고', color: AppColors.sky),
+                for (final s in AuctionMarks.statuses)
+                  _chip('$s ${cnt(s)}', _mark == s, () => _mark = s, color: _markColor(s)),
+                _chip('전체', _mark == '전체', () => _mark = '전체', color: AppColors.sky),
+              ]),
+              if (byMark)
+                const Padding(
+                  padding: EdgeInsets.only(left: 64, bottom: 8),
+                  child: Text('상태로 볼 때는 위 조건을 안 겁니다.',
+                      style: TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
+                ),
             ]),
           ),
           const Gap(12),
@@ -360,8 +448,9 @@ class _Card extends ConsumerWidget {
           for (var i = 0; i < a.appZoneNames.length && i < 3; i++)
             if (a.appZoneDist[i] <= radius &&
                 ((a.appZoneKinds[i] == '모아타운' && !a.mapMoa) || (a.appZoneKinds[i] == '신통기획' && !a.mapSintong)))
-              Pill('${a.appZoneKinds[i] == '모아타운' ? '모아' : '신통'} 근처 ${a.appZoneDist[i]}m',
-                  color: AppColors.violet.withValues(alpha: 0.7)),
+              Pill('${a.appZoneKinds[i] == '모아타운' ? '모아' : '신통'} 근처 ${a.appZoneDist[i]}m · ${a.appStageLabel(i)}',
+                  color: a.appUnionDone(i) ? AppColors.rose : AppColors.violet.withValues(alpha: 0.7)),
+          if (a.unionDone(radius)) const Pill('조합설립인가 이후', color: AppColors.rose),
           if (a.isRedev) const Pill('재개발', color: AppColors.violet),
           if (a.isRebuild) const Pill('재건축', color: AppColors.violet),
           if (a.isGaro) const Pill('가로', color: AppColors.violet),
@@ -371,7 +460,7 @@ class _Card extends ConsumerWidget {
           Text({
             ...a.zoneNames.take(2),
             for (var i = 0; i < a.appZoneNames.length && i < 2; i++)
-              if (a.appZoneDist[i] <= radius) '${a.appZoneNames[i]} ${a.appZoneDist[i]}m',
+              if (a.appZoneDist[i] <= radius) '${a.appZoneNames[i]} ${a.appZoneDist[i]}m · ${a.appStageLabel(i)}',
           }.join(' / '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -557,10 +646,10 @@ class _DetailSheet extends ConsumerWidget {
               _kv('건물현황', d['bldg_state']),
               if (a.appZoneNames.isNotEmpty) ...[
                 const Gap(12),
-                const SectionHeader('앱 구역 근처 (대표 번지까지 거리)'),
+                const SectionHeader('근처 모아·신통 구역 (대표 번지까지 거리)'),
                 const Gap(8),
                 for (var i = 0; i < a.appZoneNames.length; i++)
-                  _kv('${a.appZoneKinds[i]} ${a.appZoneDist[i]}m', a.appZoneNames[i]),
+                  _kv('${a.appZoneKinds[i]} ${a.appZoneDist[i]}m', '${a.appZoneNames[i]} — ${a.appStageLabel(i)}'),
               ],
               if (a.zoneNames.isNotEmpty) ...[
                 const Gap(12),
