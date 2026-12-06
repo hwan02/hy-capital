@@ -45,7 +45,9 @@ class _Opt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = Color.lerp(color, Colors.white, 0.35)!;
+    // 고른 칩 = 색을 꽉 채운다(밝은 색엔 검은 글씨, 진한 색엔 흰 글씨).
+    // 안 고른 칩 = 카드보다 살짝 밝은 바탕 + 회색 글씨. (반투명 칠은 칙칙하다고 했다 — 2026-12-07)
+    final ink = color.computeLuminance() > 0.3 ? AppColors.bg : Colors.white;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -55,20 +57,21 @@ class _Opt extends StatelessWidget {
           duration: const Duration(milliseconds: 120),
           padding: EdgeInsets.symmetric(horizontal: small ? 10 : 12, vertical: small ? 4 : 6),
           decoration: BoxDecoration(
-            color: on ? color.withValues(alpha: 0.22) : Colors.transparent,
+            color: on ? color : AppColors.surfaceAlt,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: on ? color : AppColors.border, width: on ? 1.4 : 1),
+            border: Border.all(color: on ? color : AppColors.border),
+            boxShadow: on ? [BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 8)] : null,
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (on) ...[
-              Icon(Icons.check_rounded, size: small ? 12 : 14, color: fg),
+              Icon(Icons.check_rounded, size: small ? 12 : 14, color: ink),
               const Gap(3),
             ],
             Text(label,
                 style: TextStyle(
                   fontSize: small ? AppFont.caption : AppFont.label,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
-                  color: on ? fg : AppColors.textSecondary,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                  color: on ? ink : AppColors.textSecondary,
                 )),
           ]),
         ),
