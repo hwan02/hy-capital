@@ -107,7 +107,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   String _cat = '다세대/빌라';
   String? _gu;
   final _zones = <String>{}; // 모아·신통·재개발·재건축·가로·구역 안
-  int _radius = 300; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처»
+  int _radius = 300; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처». -1 = 안 씀(지도 경계만)
   final _stages = <String>{}; // 세부 단계 '모아타운|4' — 반경 안 가장 가까운 앱 구역의 단계
   bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
   int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
@@ -282,6 +282,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                       color: AppColors.violet),
               ]),
               _row('반경', [
+                // -1 = 반경 안 씀: 서울시 지도 경계 안에 든 물건만 구역으로 본다.
+                _chip('안 씀', _radius < 0, () => _radius = -1, color: AppColors.violet),
                 for (final r in [300, 500, 1000])
                   _chip(r == 1000 ? '1km' : '${r}m', _radius == r, () => _radius = r, color: AppColors.violet),
               ]),
