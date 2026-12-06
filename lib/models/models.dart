@@ -2417,6 +2417,9 @@ class MarketAuction {
   final bool officialKnown;
   /// 같은 건물(단지) 공시가 범위. 해당 호를 모를 때 이 안 어딘가다.
   final num? officialMin, officialMax;
+  /// 부동산공시가격알리미 해당 호 코드(scripts/realty_price.py). 있으면 그 호 화면을 바로 연다.
+  final int? rpAptCode, rpDongCode, rpHoCode;
+  final String? rpNoticeDate;
   final int failCount;
   final bool hugWaive, isShare, noLandRight, isIllegalBldg, hasSeniorRights, noSpecial;
   final int? opwrTenants;
@@ -2443,7 +2446,8 @@ class MarketAuction {
     required this.id, this.caseNo, this.court, this.status, this.category, this.gu, this.dong,
     this.buildingName, this.address, this.special, this.bidDate, this.appraisal, this.minPrice,
     this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
-    this.officialEst, this.officialKnown = false, this.officialMin, this.officialMax, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
+    this.officialEst, this.officialKnown = false, this.officialMin, this.officialMax,
+    this.rpAptCode, this.rpDongCode, this.rpHoCode, this.rpNoticeDate, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
     this.appZoneNames = const [], this.appZoneKinds = const [], this.appZoneDist = const [],
     this.appZoneStages = const [], this.zoneKinds = const [], this.zoneStages = const [],
     this.hugWaive = false, this.isShare = false, this.noLandRight = false, this.isIllegalBldg = false,
@@ -2462,7 +2466,8 @@ class MarketAuction {
       'assume_est,total_cost_est,rights_at,land_py,bldg_py,area_sucb_pct,expected_sucb,rooms_any,'
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
       'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
-      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages,official_min,official_max';
+      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages,official_min,official_max,'
+      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
   static int? _i(dynamic v) => _n(v)?.toInt();
@@ -2493,6 +2498,8 @@ class MarketAuction {
         hankUrl: m['hank_url'] ?? '', courtUrl: m['court_url'],
         officialEst: _n(m['official_est']), officialKnown: _b(m['official_known']),
         officialMin: _n(m['official_min']), officialMax: _n(m['official_max']),
+        rpAptCode: _i(m['rp_apt_code']), rpDongCode: _i(m['rp_dong_code']), rpHoCode: _i(m['rp_ho_code']),
+        rpNoticeDate: m['rp_notice_date'],
         mapMoa: _b(m['map_moa']), mapSintong: _b(m['map_sintong']), mapInZone: _b(m['map_in_zone']),
         appZoneNames: _ls(m['app_zone_names']), appZoneKinds: _ls(m['app_zone_kinds']),
         appZoneDist: ((m['app_zone_dist'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
@@ -2504,6 +2511,11 @@ class MarketAuction {
   /// 최저로 보면 단지 안 큰 평형이 1억 이하로 잘못 걸린다(2026-12-07 백련산파크타운
   /// 나동 203호: 같은 건물 9,770만~1.51억인데 «1억 이하»로 나왔다).
   num? get officialForCap => officialKnown ? officialPrice : (officialMax ?? officialEst);
+
+  /// 공시가격알리미 해당 호 화면 주소(web/gongsi.html 이 POST 로 대신 연다). 코드가 없으면 null.
+  String? get gongsiPath => rpAptCode == null || rpDongCode == null || rpHoCode == null
+      ? null
+      : '/gongsi.html?d=${rpNoticeDate ?? ''}&a=$rpAptCode&g=$rpDongCode&h=$rpHoCode';
 
   /// 공시가 표시 글 — 해당 호를 모르면 범위.
   String? officialText(String Function(num) fmt) {
@@ -2536,14 +2548,39 @@ class MarketAuction {
     return st >= (appZoneKinds[i] == '신통기획' ? 8 : 9);
   }
 
-  /// 조합설립인가가 난 뒤 단계 — 지도 단계 글 또는 [radius] 안 가장 가까운 앱 구역.
-  /// («조합설립인가 추진중»은 아직 전이라 뺀다.)
-  bool unionDone(int radius) {
+  /// 지도 구역 종류 글 → 화면 구역 칩 이름(모아·신통·재개발·재건축·가로). 도시재생·역세권·코드는 null.
+  static String? zoneKey(String kind) {
+    if (kind.contains('모아')) return '모아';
+    if (kind.contains('신속통합')) return '신통';
+    if (kind.contains('재개발') || kind.contains('재정비촉진')) return '재개발';
+    if (kind.contains('재건축')) return '재건축';
+    if (kind.contains('가로')) return '가로';
+    return null;
+  }
+
+  /// 앱 구역 종류 → 화면 구역 칩 이름.
+  static String appKey(String kind) => kind == '신통기획' ? '신통' : '모아';
+
+  /// 지도 단계 글이 조합설립인가 이후인지(«조합설립인가 추진중»은 전).
+  static bool stageTextUnionDone(String s) {
     const after = ['사업시행인가', '관리처분', '이주', '착공', '건축심의', '시공자'];
-    for (final s in zoneStages) {
-      if (s == '조합설립인가' || after.any(s.contains)) return true;
+    return s == '조합설립인가' || after.any(s.contains);
+  }
+
+  /// 조합설립인가가 난 뒤 단계 — 지도 단계 글 또는 [radius] 안 가장 가까운 앱 구역.
+  /// [keys](모아·신통·재개발…)를 주면 그 종류 구역만 본다 — 모아만 고르면 옆 신통 단계로 빠지지 않게.
+  bool unionDone(int radius, [Set<String> keys = const {}]) {
+    for (var i = 0; i < zoneStages.length; i++) {
+      final k = i < zoneKinds.length ? zoneKey(zoneKinds[i]) : null;
+      if (k == null || (keys.isNotEmpty && !keys.contains(k))) continue;
+      if (stageTextUnionDone(zoneStages[i])) return true;
     }
-    final i = nearestApp(radius);
+    final kinds = {
+      if (keys.isEmpty || keys.contains('모아')) '모아타운',
+      if (keys.isEmpty || keys.contains('신통')) '신통기획',
+    };
+    if (kinds.isEmpty) return false;
+    final i = nearestApp(radius, kinds);
     return i >= 0 && appUnionDone(i);
   }
 

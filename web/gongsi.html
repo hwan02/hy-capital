@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  경매 찾기 «공시가격알리미» 버튼이 여는 중간 페이지.
+  알리미의 해당 호 화면(산정기초자료, 공시가 포함)은 GET 링크로는 «잘못된 페이지»가 나고 POST 로만 열린다.
+  그래서 ?d=공시기준일&a=단지&g=동&h=호 를 받아 폼으로 대신 보낸다. 코드는 scripts/realty_price.py 가 DB에 넣는다.
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>공시가격알리미로 이동</title>
+  <style>
+    body { margin: 0; padding: 40px 16px; background: #0B0F1A; color: #9AA6C0; font: 15px/1.6 -apple-system, sans-serif; text-align: center; }
+    button { margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 999px; background: #38BDF8; color: #0B0F1A; font-weight: 700; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <p>부동산공시가격알리미 해당 호 화면으로 이동합니다…</p>
+  <form id="f" method="post" action="https://www.realtyprice.kr/notice/town/popTownBasePrint.search">
+    <input type="hidden" name="notice_date">
+    <input type="hidden" name="apt_code">
+    <input type="hidden" name="dong_code">
+    <input type="hidden" name="ho_code">
+    <button type="submit">안 넘어가면 누르기</button>
+  </form>
+  <script>
+    var p = new URLSearchParams(location.search), f = document.getElementById('f');
+    f.notice_date.value = p.get('d') || '';
+    f.apt_code.value = p.get('a') || '';
+    f.dong_code.value = p.get('g') || '';
+    f.ho_code.value = p.get('h') || '';
+    if (f.apt_code.value) f.submit();
+  </script>
+</body>
+</html>

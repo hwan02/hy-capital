@@ -23,6 +23,10 @@ const _teal = Color(0xFF14B8A6);
 /// 마지막에 보안문자) — 페이지를 열고 «지번» 탭에 시·구·동, 번지를 넣는다.
 const kOfficialPriceUrl = 'https://www.realtyprice.kr/notice/town/nfSiteLink.htm';
 
+/// 공시가 버튼 주소 — 해당 호 코드가 있으면 그 호 화면, 없으면 알리미 검색 화면.
+String _gongsiUrl(MarketAuction a) =>
+    a.gongsiPath == null ? kOfficialPriceUrl : Uri.base.resolve(a.gongsiPath!).toString();
+
 Future<void> _open(String? url) async {
   final uri = url == null ? null : Uri.tryParse(url);
   if (uri == null) return;
@@ -124,7 +128,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   int _show = 50;
 
   static const _cats = ['다세대/빌라', '아파트', '오피스텔', '전체'];
-  static const _zoneKeys = ['모아', '신통', '재개발', '재건축', '가로', '구역 안'];
+  static const _zoneKeys = ['모아', '신통', '재개발', '재건축', '가로'];
 
   /// 지금 보는 세부 단계 칸 종류 — 구역에서 모아·신통을 골랐으면 그것만, 아니면 둘 다.
   Set<String> get _stageKinds => {
@@ -133,7 +137,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       };
 
   bool _stageOk(MarketAuction a) {
-    if (_noUnion && a.unionDone(_radius)) return false;
+    if (_noUnion && a.unionDone(_radius, _zones)) return false;
     if (_stages.isEmpty) return true;
     final i = a.nearestApp(_radius, _stageKinds);
     return i >= 0 && _stages.contains('${a.appZoneKinds[i]}|${a.appZoneStages[i]}');
@@ -147,7 +151,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           '재개발' => a.isRedev,
           '재건축' => a.isRebuild,
           '가로' => a.isGaro,
-          _ => a.mapInZone || a.nearApp(_radius),
+          _ => false,
         });
   }
 
@@ -362,7 +366,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
             const EmptyState(icon: Icons.search_off_rounded, message: '조건에 맞는 물건이 없어요.')
           else ...[
             for (final a in list.take(_show))
-              Padding(padding: const EdgeInsets.only(bottom: 10), child: _Card(a, _radius)),
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: _Card(a, _radius, _zones)),
             if (list.length > _show)
               TextButton(
                 onPressed: () => setState(() => _show += 50),
@@ -385,10 +389,45 @@ Widget _assumePill(MarketAuction a) {
   return Pill('인수 최대 ${Won.compact(a.assumeEst!)}', color: AppColors.rose);
 }
 
+/// 카드에 붙일 구역 표시 (글, 조합설립인가 이후?). 고른 구역 종류([keys], 비면 전부)만.
+///   지도 경계 안 → «모아 · 구역명 · 단계»(거리 없음). 모아·신통 단계는 같은 종류 앱 구역이 가까이 있으면 그 단계.
+///   경계 밖, 앱 구역 반경 안 → «모아 근처 154m · 구역명 · 단계».
+List<(String, bool)> _zoneTags(MarketAuction a, int radius, Set<String> keys) {
+  bool want(String k) => keys.isEmpty || keys.contains(k);
+  final out = <(String, bool)>[];
+  final done = <String>{};
+  for (var i = 0; i < a.zoneNames.length; i++) {
+    final k = i < a.zoneKinds.length ? MarketAuction.zoneKey(a.zoneKinds[i]) : null;
+    if (k == null || !want(k) || done.contains('$k|${a.zoneNames[i]}')) continue;
+    done.add('$k|${a.zoneNames[i]}');
+    var stage = i < a.zoneStages.length ? a.zoneStages[i] : '';
+    var blocked = MarketAuction.stageTextUnionDone(stage);
+    if (k == '모아' || k == '신통') {
+      final j = a.nearestApp(radius < 300 ? 300 : radius, {k == '모아' ? '모아타운' : '신통기획'});
+      if (j >= 0) {
+        stage = a.appStageLabel(j);
+        blocked = a.appUnionDone(j);
+      }
+      done.add('$k|app');
+    }
+    if (RegExp(r'^PP\d+$').hasMatch(stage)) stage = '';
+    out.add(([k, a.zoneNames[i], if (stage.isNotEmpty) stage].join(' · '), blocked));
+  }
+  for (final k in ['모아', '신통']) {
+    if (!want(k) || done.contains('$k|app')) continue;
+    final j = a.nearestApp(radius, {k == '모아' ? '모아타운' : '신통기획'});
+    if (j < 0) continue;
+    out.add(('$k 근처 ${a.appZoneDist[j]}m · ${a.appZoneNames[j]} · ${a.appStageLabel(j)}', a.appUnionDone(j)));
+  }
+  return out;
+}
+
 class _Card extends ConsumerWidget {
   final MarketAuction a;
   final int radius;
-  const _Card(this.a, this.radius);
+  /// 구역 칩에서 고른 것(모아·신통…). 비면 전부 보인다. 고른 종류의 구역만 카드에 보인다.
+  final Set<String> keys;
+  const _Card(this.a, this.radius, this.keys);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -447,9 +486,9 @@ class _Card extends ConsumerWidget {
           _assumePill(a),
           InkWell(
             borderRadius: BorderRadius.circular(999),
-            onTap: () => _open(kOfficialPriceUrl),
-            child: Pill(a.officialKnown ? '공시가 확인 ↗' : '공시가 미확인 · 확인 ↗',
-                color: a.officialKnown ? AppColors.sky : AppColors.gold),
+            onTap: () => _open(_gongsiUrl(a)),
+            child: Pill(a.gongsiPath != null ? '공시가격알리미 ↗' : '공시가 미확인 · 알리미에서 찾기 ↗',
+                color: a.gongsiPath != null ? AppColors.sky : AppColors.gold),
           ),
           if ((a.opwrTenants ?? 0) > 0 && a.assumeEst == 0 && !a.hugWaive)
             Pill('대항력 임차인 ${a.opwrTenants}', color: AppColors.gold),
@@ -457,30 +496,9 @@ class _Card extends ConsumerWidget {
           if (a.noLandRight) const Pill('대지권 없음', color: AppColors.rose),
           if (a.isIllegalBldg) const Pill('위반건축물', color: AppColors.rose),
           if (a.hasSeniorRights) const Pill('선순위 권리', color: AppColors.rose),
-          if (a.mapMoa) const Pill('모아', color: AppColors.violet),
-          if (a.mapSintong) const Pill('신통', color: AppColors.violet),
-          // 지도엔 경계가 없고 앱 구역 대표 번지 근처로만 잡힌 것 — 거리를 같이 보인다
-          for (var i = 0; i < a.appZoneNames.length && i < 3; i++)
-            if (a.appZoneDist[i] <= radius &&
-                ((a.appZoneKinds[i] == '모아타운' && !a.mapMoa) || (a.appZoneKinds[i] == '신통기획' && !a.mapSintong)))
-              Pill('${a.appZoneKinds[i] == '모아타운' ? '모아' : '신통'} 근처 ${a.appZoneDist[i]}m · ${a.appStageLabel(i)}',
-                  color: a.appUnionDone(i) ? AppColors.rose : AppColors.violet.withValues(alpha: 0.7)),
-          if (a.unionDone(radius)) const Pill('조합설립인가 이후', color: AppColors.rose),
-          if (a.isRedev) const Pill('재개발', color: AppColors.violet),
-          if (a.isRebuild) const Pill('재건축', color: AppColors.violet),
-          if (a.isGaro) const Pill('가로', color: AppColors.violet),
+          for (final z in _zoneTags(a, radius, keys))
+            Pill(z.$1, color: z.$2 ? AppColors.rose : AppColors.violet),
         ]),
-        if (a.zoneNames.isNotEmpty || a.appZoneNames.isNotEmpty) ...[
-          const Gap(6),
-          Text({
-            ...a.zoneNames.take(2),
-            for (var i = 0; i < a.appZoneNames.length && i < 2; i++)
-              if (a.appZoneDist[i] <= radius) '${a.appZoneNames[i]} ${a.appZoneDist[i]}m · ${a.appStageLabel(i)}',
-          }.join(' / '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
-        ],
         if (mark?.memo != null) ...[
           const Gap(6),
           Text('메모: ${mark!.memo}',
@@ -577,7 +595,9 @@ class _DetailSheet extends ConsumerWidget {
           FilledButton.tonal(onPressed: () => _open(a.hankUrl), child: const Text('행크옥션')),
           if (a.courtUrl != null)
             FilledButton.tonal(onPressed: () => _open(a.courtUrl), child: const Text('법원경매')),
-          FilledButton.tonal(onPressed: () => _open(kOfficialPriceUrl), child: const Text('공시가 확인')),
+          FilledButton.tonal(
+              onPressed: () => _open(_gongsiUrl(a)),
+              child: Text(a.gongsiPath != null ? '공시가격알리미 (이 호)' : '공시가격알리미 (직접 찾기)')),
         ]),
         const Gap(16),
         _MarkEditor(a.id),
