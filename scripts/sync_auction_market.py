@@ -10,7 +10,7 @@
   detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
          행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
-  zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계
+  zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
   rooms  detail 에서 방 수를 못 찾은 빌라만 감정평가서 PDF 글자에서 «방N·욕실N» (정비구역 안만, 한 번만).
          스캔본은 못 읽는다.
 
@@ -315,6 +315,7 @@ def step_zones(token):
     todo = sorted(want - have)
     print(f'zones: 지도 조회할 필지 {len(todo)}곳 (이미 본 곳 {len(have)})', flush=True)
     if not todo:
+        step_coords(token)
         return
     stages = portal_stages()
     buf = []
@@ -331,9 +332,36 @@ def step_zones(token):
                 upsert('parcel_zones', buf, token, 'pnu')
                 print(f'  지도 {i}/{len(todo)}', flush=True)
                 buf = []
+    step_coords(token)
     bad = rest('parcel_zones?select=pnu&error=not.is.null', token=token)
     if bad:
         print(f'  지도 조회 실패 {len(bad)}곳 — 다시 돌리면 그것만 본다')
+
+
+def step_coords(token):
+    """필지 중심 위경도(WGS84) → parcel_zones.lat/lng. 앱 구역(zones)과 거리를 재는 데 쓴다(0084).
+    지적도에 PNU 를 100개씩 IN 으로 묻는다(한 번 0.4초) — 2천 곳도 1분이면 끝난다."""
+    todo = [r['pnu'] for r in select_all('parcel_zones?select=pnu&lat=is.null', token)]
+    if not todo:
+        return
+    print(f'coords: 좌표 받을 필지 {len(todo)}곳', flush=True)
+    for i in range(0, len(todo), 100):
+        chunk = todo[i:i + 100]
+        try:
+            g = upis('/1/query', {'where': "PNU IN ('" + "','".join(chunk) + "')", 'outFields': 'PNU',
+                                  'returnGeometry': 'true', 'outSR': '4326', 'f': 'json'})
+        except Exception as e:  # noqa: BLE001  다음 실행에서 다시 본다
+            print(f'  좌표 {i}~ 실패: {str(e)[:60]}', flush=True)
+            time.sleep(3)
+            continue
+        rows = []
+        for f in g.get('features') or []:
+            ring = f['geometry']['rings'][0]
+            rows.append((f['attributes']['PNU'], sum(p[1] for p in ring) / len(ring), sum(p[0] for p in ring) / len(ring)))
+        for pnu, lat, lng in rows:
+            rest(f'parcel_zones?pnu=eq.{pnu}', 'PATCH', {'lat': lat, 'lng': lng}, token, 'return=minimal')
+        print(f'  좌표 {min(i + 100, len(todo))}/{len(todo)}', flush=True)
+        time.sleep(0.5)
 
 
 # ── 방 수 (감정평가서) ───────────────────────────────────────

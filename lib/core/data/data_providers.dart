@@ -87,6 +87,58 @@ final marketAuctionsProvider = FutureProvider<List<MarketAuction>>((ref) async {
   }
 });
 
+/// 경매 물건에 단 내 상태(입찰예정·관심·패스)와 메모 — 표 auction_marks(0085), 행크 id 로 잇는다.
+/// 누르면 화면부터 바꾸고(낙관적) 뒤에서 저장한다. 실패하면 다시 읽는다.
+typedef AuctionMark = ({String status, String? memo});
+
+final auctionMarksProvider =
+    AsyncNotifierProvider<AuctionMarks, Map<int, AuctionMark>>(AuctionMarks.new);
+
+class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
+  static const statuses = ['입찰예정', '관심', '패스'];
+
+  @override
+  Future<Map<int, AuctionMark>> build() async {
+    final sb = ref.watch(supabaseProvider);
+    if (sb.auth.currentUser == null) return {};
+    final rows = await sb.from('auction_marks').select('id,status,memo');
+    return {
+      for (final r in rows)
+        (r['id'] as num).toInt(): (status: r['status'] as String, memo: r['memo'] as String?),
+    };
+  }
+
+  /// 상태를 바꾼다. null 이면 표시(메모 포함)를 지운다.
+  Future<void> setStatus(int id, String? status) =>
+      _save(id, status == null ? null : (status: status, memo: state.value?[id]?.memo));
+
+  /// 메모를 단다. 상태가 없던 물건은 «관심»으로 표시한다.
+  Future<void> setMemo(int id, String memo) => _save(
+      id, (status: state.value?[id]?.status ?? '관심', memo: memo.trim().isEmpty ? null : memo.trim()));
+
+  Future<void> _save(int id, AuctionMark? mark) async {
+    final sb = ref.read(supabaseProvider);
+    final cur = {...(state.value ?? const <int, AuctionMark>{})};
+    mark == null ? cur.remove(id) : cur[id] = mark;
+    state = AsyncData(cur);
+    try {
+      if (mark == null) {
+        await sb.from('auction_marks').delete().eq('id', id);
+      } else {
+        await sb.from('auction_marks').upsert({
+          'id': id,
+          'status': mark.status,
+          'memo': mark.memo,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+    } catch (_) {
+      ref.invalidateSelf();
+      rethrow;
+    }
+  }
+}
+
 /// 경매 한 건의 무거운 칸(임차인·등기·건물·구역 단계) — 상세 시트를 열 때만 읽는다.
 final marketAuctionDetailProvider =
     FutureProvider.family<Map<String, dynamic>, int>((ref, id) async {
@@ -760,6 +812,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(landProvider);
   ref.invalidate(auctionProvider);
   ref.invalidate(marketAuctionsProvider);
+  ref.invalidate(auctionMarksProvider);
   ref.invalidate(knowledgeProvider);
   ref.invalidate(referenceAccountsProvider);
   ref.invalidate(dividendProvider);

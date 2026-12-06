@@ -27,6 +27,33 @@ Future<void> _open(String? url) async {
 
 enum _Sort { bid, price, toOfficial }
 
+Color _markColor(String s) => switch (s) {
+      '입찰예정' => AppColors.rose,
+      '관심' => AppColors.gold,
+      _ => AppColors.textFaint,
+    };
+
+/// 입찰예정·관심·패스 칩 — 같은 걸 다시 누르면 표시를 지운다.
+class _MarkChips extends ConsumerWidget {
+  final int id;
+  const _MarkChips(this.id);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cur = ref.watch(auctionMarksProvider).value?[id]?.status;
+    return Wrap(spacing: 6, runSpacing: 6, children: [
+      for (final s in AuctionMarks.statuses)
+        ChoiceChip(
+          label: Text(s, style: const TextStyle(fontSize: AppFont.caption)),
+          selected: cur == s,
+          selectedColor: _markColor(s).withValues(alpha: 0.3),
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => ref.read(auctionMarksProvider.notifier).setStatus(id, cur == s ? null : s),
+        ),
+    ]);
+  }
+}
+
 class AuctionFinderView extends ConsumerStatefulWidget {
   const AuctionFinderView({super.key});
 
@@ -38,12 +65,14 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   String _cat = '다세대/빌라';
   String? _gu;
   final _zones = <String>{}; // 모아·신통·재개발·재건축·가로·구역 안
+  int _radius = 300; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처»
   int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
   num? _maxMin; // 최저가 상한
   num? _maxOfficial; // 공시가 상한
   bool _noAssume = false; // 인수 보증금 0 만
   bool _noRedFlag = false; // 지분·대지권·위반·선순위 빼기
   _Sort _sort = _Sort.bid;
+  String _mark = '패스 빼고'; // 패스 빼고 · 입찰예정 · 관심 · 패스 · 전체
   int _show = 50;
 
   static const _cats = ['다세대/빌라', '아파트', '오피스텔', '전체'];
@@ -52,26 +81,32 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   bool _zoneOk(MarketAuction a) {
     if (_zones.isEmpty) return true;
     return _zones.any((z) => switch (z) {
-          '모아' => a.isMoa,
-          '신통' => a.isSintong,
+          '모아' => a.mapMoa || a.nearApp(_radius, '모아타운'),
+          '신통' => a.mapSintong || a.nearApp(_radius, '신통기획'),
           '재개발' => a.isRedev,
           '재건축' => a.isRebuild,
           '가로' => a.isGaro,
-          _ => a.inZone,
+          _ => a.mapInZone || a.nearApp(_radius),
         });
   }
 
-  List<MarketAuction> _filter(List<MarketAuction> all) {
+  List<MarketAuction> _filter(List<MarketAuction> all, Map<int, AuctionMark> marks) {
     final today = DateTime.now();
     final d0 = DateTime(today.year, today.month, today.day);
+    // 입찰예정·관심·패스로 볼 때는 내가 단 표시만 본다(다른 조건은 안 건다).
+    if (AuctionMarks.statuses.contains(_mark)) {
+      return all.where((a) => marks[a.id]?.status == _mark).toList();
+    }
     final out = all.where((a) {
       if (a.bidDate != null && a.bidDate!.isBefore(d0)) return false;
+      if (_mark == '패스 빼고' && marks[a.id]?.status == '패스') return false;
       if (_cat != '전체' && a.category != _cat) return false;
       if (_gu != null && a.gu != _gu) return false;
       if (!_zoneOk(a)) return false;
       if (_rooms > 0 && (a.roomsAny ?? 0) < _rooms) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
-      if (_maxOfficial != null && (a.officialPrice ?? double.infinity) > _maxOfficial!) return false;
+      // 해당 호 공시가가 없으면 같은 건물 최저 공시가로 본다(카드에 «추정»).
+      if (_maxOfficial != null && (a.officialEst ?? double.infinity) > _maxOfficial!) return false;
       if (_noAssume && a.assumeEst != 0) return false;
       if (_noRedFlag && a.hasRedFlag) return false;
       return true;
@@ -127,12 +162,28 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           );
         }
         final gus = {for (final a in all) if (a.gu != null) a.gu!}.toList()..sort();
-        final list = _filter(all);
+        final marks = ref.watch(auctionMarksProvider).value ?? const <int, AuctionMark>{};
+        final liveIds = {for (final a in all) a.id};
+        int cnt(String s) => marks.entries.where((e) => e.value.status == s && liveIds.contains(e.key)).length;
+        final byMark = AuctionMarks.statuses.contains(_mark);
+        final list = _filter(all, marks);
         final withRights = all.where((a) => a.hasRights).length;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           GlassCard(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _row('상태', [
+                _chip('패스 빼고', _mark == '패스 빼고', () => _mark = '패스 빼고', color: AppColors.rose),
+                for (final s in AuctionMarks.statuses)
+                  _chip('$s ${cnt(s)}', _mark == s, () => _mark = s, color: _markColor(s)),
+                _chip('전체', _mark == '전체', () => _mark = '전체', color: AppColors.rose),
+              ]),
+              if (byMark)
+                const Padding(
+                  padding: EdgeInsets.only(left: 64, bottom: 8),
+                  child: Text('상태로 볼 때는 아래 조건을 안 겁니다.',
+                      style: TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
+                ),
               _row('종류', [
                 for (final c in _cats) _chip(c == '다세대/빌라' ? '빌라' : c, _cat == c, () => _cat = c),
               ]),
@@ -156,6 +207,15 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 for (final z in _zoneKeys)
                   _chip(z, _zones.contains(z), () => _zones.contains(z) ? _zones.remove(z) : _zones.add(z),
                       color: AppColors.violet),
+              ]),
+              _row('구역 반경', [
+                for (final r in [300, 500, 1000])
+                  _chip(r == 1000 ? '1km' : '${r}m', _radius == r, () => _radius = r, color: AppColors.violet),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('앱 모아·신통 구역 대표 번지까지 거리 (지도 경계 안은 항상 포함)',
+                      style: TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
+                ),
               ]),
               _row('방', [
                 _chip('전체', _rooms == 0, () => _rooms = 0),
@@ -204,7 +264,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
             const EmptyState(icon: Icons.search_off_rounded, message: '조건에 맞는 물건이 없어요.')
           else ...[
             for (final a in list.take(_show))
-              Padding(padding: const EdgeInsets.only(bottom: 10), child: _Card(a)),
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: _Card(a, _radius)),
             if (list.length > _show)
               TextButton(
                 onPressed: () => setState(() => _show += 50),
@@ -227,12 +287,14 @@ Widget _assumePill(MarketAuction a) {
   return Pill('인수 최대 ${Won.compact(a.assumeEst!)}', color: AppColors.rose);
 }
 
-class _Card extends StatelessWidget {
+class _Card extends ConsumerWidget {
   final MarketAuction a;
-  const _Card(this.a);
+  final int radius;
+  const _Card(this.a, this.radius);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mark = ref.watch(auctionMarksProvider).value?[a.id];
     final title = [a.buildingName, a.dong].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
     final sub = [
       a.caseNo,
@@ -242,7 +304,8 @@ class _Card extends StatelessWidget {
       if (a.failCount > 0) '유찰 ${a.failCount}',
     ].whereType<String>().join(' · ');
     final meta = [
-      if (a.officialPrice != null) '공시가 ${Won.compact(a.officialPrice!)}',
+      if (a.officialEst != null)
+        '공시가 ${Won.compact(a.officialEst!)}${a.officialKnown ? '' : '(같은 건물 최저)'}',
       if (a.minToOfficial != null) '공시가의 ${a.minToOfficial}배',
       if (a.roomsAny != null) '${a.roomsAny}룸${a.roomsKnown ? '' : '(추정)'}',
       if (a.bldgPy != null) '전용 ${a.bldgPy}평',
@@ -253,7 +316,9 @@ class _Card extends StatelessWidget {
     ].join(' · ');
     return GlassCard(
       padding: const EdgeInsets.all(14),
-      accent: a.assumeEst == 0 && !a.hasRedFlag ? AppColors.primary : null,
+      accent: mark != null
+          ? _markColor(mark.status)
+          : (a.assumeEst == 0 && !a.hasRedFlag ? AppColors.primary : null),
       onTap: () => showModalBottomSheet(
         context: context,
         isScrollControlled: true,
@@ -289,21 +354,88 @@ class _Card extends StatelessWidget {
           if (a.noLandRight) const Pill('대지권 없음', color: AppColors.rose),
           if (a.isIllegalBldg) const Pill('위반건축물', color: AppColors.rose),
           if (a.hasSeniorRights) const Pill('선순위 권리', color: AppColors.rose),
-          if (a.isMoa) const Pill('모아', color: AppColors.violet),
-          if (a.isSintong) const Pill('신통', color: AppColors.violet),
+          if (a.mapMoa) const Pill('모아', color: AppColors.violet),
+          if (a.mapSintong) const Pill('신통', color: AppColors.violet),
+          // 지도엔 경계가 없고 앱 구역 대표 번지 근처로만 잡힌 것 — 거리를 같이 보인다
+          for (var i = 0; i < a.appZoneNames.length && i < 3; i++)
+            if (a.appZoneDist[i] <= radius &&
+                ((a.appZoneKinds[i] == '모아타운' && !a.mapMoa) || (a.appZoneKinds[i] == '신통기획' && !a.mapSintong)))
+              Pill('${a.appZoneKinds[i] == '모아타운' ? '모아' : '신통'} 근처 ${a.appZoneDist[i]}m',
+                  color: AppColors.violet.withValues(alpha: 0.7)),
           if (a.isRedev) const Pill('재개발', color: AppColors.violet),
           if (a.isRebuild) const Pill('재건축', color: AppColors.violet),
           if (a.isGaro) const Pill('가로', color: AppColors.violet),
         ]),
-        if (a.zoneNames.isNotEmpty) ...[
+        if (a.zoneNames.isNotEmpty || a.appZoneNames.isNotEmpty) ...[
           const Gap(6),
-          Text(a.zoneNames.take(2).join(' / '),
+          Text({
+            ...a.zoneNames.take(2),
+            for (var i = 0; i < a.appZoneNames.length && i < 2; i++)
+              if (a.appZoneDist[i] <= radius) '${a.appZoneNames[i]} ${a.appZoneDist[i]}m',
+          }.join(' / '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
         ],
+        if (mark?.memo != null) ...[
+          const Gap(6),
+          Text('메모: ${mark!.memo}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: AppFont.caption, color: _markColor(mark.status))),
+        ],
+        const Gap(8),
+        _MarkChips(a.id),
       ]),
     );
+  }
+}
+
+/// 상세 시트의 상태·메모 칸.
+class _MarkEditor extends ConsumerStatefulWidget {
+  final int id;
+  const _MarkEditor(this.id);
+
+  @override
+  ConsumerState<_MarkEditor> createState() => _MarkEditorState();
+}
+
+class _MarkEditorState extends ConsumerState<_MarkEditor> {
+  late final _ctl = TextEditingController(text: ref.read(auctionMarksProvider).value?[widget.id]?.memo ?? '');
+  bool _saved = true;
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await ref.read(auctionMarksProvider.notifier).setMemo(widget.id, _ctl.text);
+    if (mounted) setState(() => _saved = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _MarkChips(widget.id),
+      const Gap(8),
+      Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _ctl,
+            minLines: 1,
+            maxLines: 3,
+            style: const TextStyle(fontSize: AppFont.label),
+            decoration: const InputDecoration(isDense: true, hintText: '메모 (상태가 없으면 «관심»으로 저장)'),
+            onChanged: (_) => setState(() => _saved = false),
+            onSubmitted: (_) => _save(),
+          ),
+        ),
+        const Gap(8),
+        FilledButton.tonal(onPressed: _saved ? null : _save, child: Text(_saved ? '저장됨' : '메모 저장')),
+      ]),
+    ]);
   }
 }
 
@@ -343,11 +475,15 @@ class _DetailSheet extends ConsumerWidget {
             FilledButton.tonal(onPressed: () => _open(a.courtUrl), child: const Text('법원경매')),
         ]),
         const Gap(16),
+        _MarkEditor(a.id),
+        const Gap(16),
         const SectionHeader('가격'),
         const Gap(8),
         _kv('감정가', a.appraisal == null ? null : Won.plain(a.appraisal!)),
         _kv('최저가', a.minPrice == null ? null : '${Won.plain(a.minPrice!)} (${a.minPct}%)'),
-        _kv('공시가', a.officialPrice == null ? null : Won.plain(a.officialPrice!)),
+        _kv('공시가', a.officialEst == null
+            ? null
+            : '${Won.plain(a.officialEst!)}${a.officialKnown ? '' : ' (해당 호 없음 — 같은 건물 최저)'}'),
         _kv('행크 추정시세', a.hankPrice == null ? null : Won.plain(a.hankPrice!)),
         _kv('예상 낙찰가', a.expectedSucb == null ? null : '${Won.compact(a.expectedSucb!)} (지역 평균 ${a.areaSucbPct}%)'),
         _kv('최저가+인수', a.totalCostEst == null ? null : Won.plain(a.totalCostEst!)),
@@ -419,6 +555,13 @@ class _DetailSheet extends ConsumerWidget {
               _kv('용적률', d['floor_area_ratio'] == null ? null : '${d['floor_area_ratio']}%'),
               _kv('방', a.roomsAny == null ? null : '${a.roomsAny}${a.roomsKnown ? '' : ' (전용면적으로 추정)'}'),
               _kv('건물현황', d['bldg_state']),
+              if (a.appZoneNames.isNotEmpty) ...[
+                const Gap(12),
+                const SectionHeader('앱 구역 근처 (대표 번지까지 거리)'),
+                const Gap(8),
+                for (var i = 0; i < a.appZoneNames.length; i++)
+                  _kv('${a.appZoneKinds[i]} ${a.appZoneDist[i]}m', a.appZoneNames[i]),
+              ],
               if (a.zoneNames.isNotEmpty) ...[
                 const Gap(12),
                 const SectionHeader('정비구역'),

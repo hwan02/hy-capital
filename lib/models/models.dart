@@ -2412,6 +2412,9 @@ class MarketAuction {
   final String? caseNo, court, status, category, gu, dong, buildingName, address, special;
   final DateTime? bidDate;
   final num? appraisal, minPrice, minPct, officialPrice, minToOfficial, hankPrice;
+  /// 공시가 — 해당 호가 없으면 같은 건물 최저 공시가(officialKnown=false).
+  final num? officialEst;
+  final bool officialKnown;
   final int failCount;
   final bool hugWaive, isShare, noLandRight, isIllegalBldg, hasSeniorRights, noSpecial;
   final int? opwrTenants;
@@ -2421,7 +2424,12 @@ class MarketAuction {
   final int? roomsAny, builtYear, hhldCnt, parkingCnt;
   final bool roomsKnown;
   final bool isMoa, isSintong, isRedev, isRebuild, isGaro, inZone;
+  /// 지도(서울시 경계)로 잡힌 모아·신통. false 인데 isMoa 면 앱 구역 «근처»로만 잡힌 것.
+  final bool mapMoa, mapSintong, mapInZone;
   final List<String> zoneNames;
+  /// 앱 모아타운·신통기획 구역 중 300m 안(대표 번지까지 거리, 가까운 순).
+  final List<String> appZoneNames, appZoneKinds;
+  final List<int> appZoneDist;
   final String hankUrl;
   final String? courtUrl;
 
@@ -2429,6 +2437,8 @@ class MarketAuction {
     required this.id, this.caseNo, this.court, this.status, this.category, this.gu, this.dong,
     this.buildingName, this.address, this.special, this.bidDate, this.appraisal, this.minPrice,
     this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
+    this.officialEst, this.officialKnown = false, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
+    this.appZoneNames = const [], this.appZoneKinds = const [], this.appZoneDist = const [],
     this.hugWaive = false, this.isShare = false, this.noLandRight = false, this.isIllegalBldg = false,
     this.hasSeniorRights = false, this.noSpecial = false, this.opwrTenants, this.assumeEst,
     this.totalCostEst, this.hasRights = false, this.landPy, this.bldgPy, this.areaSucbPct,
@@ -2444,11 +2454,13 @@ class MarketAuction {
       'hug_waive,is_share,no_land_right,is_illegal_bldg,has_senior_rights,no_special,opwr_tenants,'
       'assume_est,total_cost_est,rights_at,land_py,bldg_py,area_sucb_pct,expected_sucb,rooms_any,'
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
-      'in_zone,zone_names,hank_url,court_url';
+      'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
+      'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
   static int? _i(dynamic v) => _n(v)?.toInt();
   static bool _b(dynamic v) => v == true;
+  static List<String> _ls(dynamic v) => ((v as List?) ?? const []).map((e) => '$e').toList();
 
   factory MarketAuction.fromMap(Map<String, dynamic> m) => MarketAuction(
         id: _i(m['id'])!,
@@ -2470,9 +2482,21 @@ class MarketAuction {
         roomsKnown: _b(m['rooms_known']),
         isMoa: _b(m['is_moa']), isSintong: _b(m['is_sintong']), isRedev: _b(m['is_redev']),
         isRebuild: _b(m['is_rebuild']), isGaro: _b(m['is_garo']), inZone: _b(m['in_zone']),
-        zoneNames: ((m['zone_names'] as List?) ?? const []).map((e) => '$e').toList(),
+        zoneNames: _ls(m['zone_names']),
         hankUrl: m['hank_url'] ?? '', courtUrl: m['court_url'],
+        officialEst: _n(m['official_est']), officialKnown: _b(m['official_known']),
+        mapMoa: _b(m['map_moa']), mapSintong: _b(m['map_sintong']), mapInZone: _b(m['map_in_zone']),
+        appZoneNames: _ls(m['app_zone_names']), appZoneKinds: _ls(m['app_zone_kinds']),
+        appZoneDist: ((m['app_zone_dist'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
       );
+
+  /// 앱 구역 중 [radius]m 안에 [kind](모아타운·신통기획, null = 둘 다)가 있는지.
+  bool nearApp(int radius, [String? kind]) {
+    for (var i = 0; i < appZoneNames.length; i++) {
+      if (appZoneDist[i] <= radius && (kind == null || appZoneKinds[i] == kind)) return true;
+    }
+    return false;
+  }
 
   /// 지분·대지권 없음·위반건축물·선순위 권리 중 하나라도 있으면 true.
   bool get hasRedFlag => isShare || noLandRight || isIllegalBldg || hasSeniorRights;
