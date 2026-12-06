@@ -7,8 +7,14 @@
 단계 (기본은 전부, 이미 한 것은 건너뛴다)
   list   행크 목록 → auction_market (감정가·최저가·면적·연식·특이사항 …)
   price  행크 시세 API → 공시가·같은 건물 공시가 범위·세대수·반경 1km 정비사업 (주거용만, 7일 지나면 다시)
+  detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
+         지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
+         행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계
-  rooms  감정평가서 PDF 글자에서 «방N·욕실N» (빌라·정비구역 안만, 한 번만). 스캔본은 못 읽는다.
+  rooms  detail 에서 방 수를 못 찾은 빌라만 감정평가서 PDF 글자에서 «방N·욕실N» (정비구역 안만, 한 번만).
+         스캔본은 못 읽는다.
+
+  목록에서 빠진 물건(낙찰·취하·변경)은 지우지 않고 gone_at 을 찍는다 → 뷰에서 is_live 로 거른다.
 
 【행크옥션】 공식 API 가 없다. 로그인된 Orca 브라우저 탭 «안에서» fetch 한다
   (쿠키 access → 헤더 Authorization: 'JWT '+access, X-HANK-DEVICE-KEY, X-HANK-PLATFORM: web).
@@ -104,7 +110,7 @@ def orca_eval(page, js):
         if d.get('ok'):
             break
         msg = d.get('error', {}).get('message') or ''
-        if 'Timed out' not in msg:
+        if 'Timed out' not in msg and 'navigated' not in msg:  # 탭이 저절로 새로고침되면 잠깐 뒤 다시
             sys.exit(f"Orca 탭 오류: {msg}")
         if t == 3:
             raise TimeoutError(msg)
@@ -136,11 +142,16 @@ def hank_get(page, urls, gap=0.35, par=1):
 
 
 def find_page():
+    """행크 본 페이지는 1~2분마다 저절로 새로고침돼 긴 fetch 가 끊긴다(2026-12-06).
+    같은 사이트의 robots.txt 탭은 새로고침이 없고 로그인 쿠키도 보인다 → 그 탭을 먼저 쓴다."""
     p = subprocess.run([ORCA, 'tab', 'list', '--json'], capture_output=True, text=True)
-    for t in json.loads(p.stdout).get('result', {}).get('tabs', []):
-        if 'hauction.co.kr' in (t.get('url') or ''):
-            return t.get('browserPageId')
-    sys.exit('행크옥션 탭이 없다. orca tab create --url https://www.hauction.co.kr/ 로 열고 로그인한다.')
+    tabs = [t for t in json.loads(p.stdout).get('result', {}).get('tabs', [])
+            if 'hauction.co.kr' in (t.get('url') or '')]
+    tabs.sort(key=lambda t: 'robots.txt' not in t.get('url', ''))
+    if tabs:
+        return tabs[0].get('browserPageId')
+    sys.exit('행크옥션 탭이 없다. orca tab create --url https://www.hauction.co.kr/ 로 열어 로그인하고, '
+             '같은 프로필로 https://www.hauction.co.kr/robots.txt 탭도 연다.')
 
 
 def pnu_of(a):
@@ -173,17 +184,18 @@ def to_row(x):
         'appraisal': x.get('apsl_amount'), 'min_price': x.get('minb_amount'), 'fail_count': x.get('fb_count'),
         'land_sqm': num(x.get('rt_sqm')), 'bldg_sqm': num(x.get('bldg_sqm')), 'built_year': x.get('bldg_year') or None,
         'hank_price': x.get('hank_price'), 'kb_price': (x.get('kb_price') or {}).get('trade_avg_price'),
-        'special': (x.get('special_condition') or '').strip() or None, 'procedure': x.get('procedure'),
+        'special': ','.join(t.strip() for t in (x.get('special_condition') or '').split(',') if t.strip()) or None, 'procedure': x.get('procedure'),
         'develop_plan': dp if isinstance(dp, str) or dp is None else json.dumps(dp, ensure_ascii=False),
         'redev_special': x.get('in_redevelopment_special'),
         'redev_planned': x.get('in_redevelopment_planned_special'),
         'visible_dev_area': x.get('in_visible_development_area'),
         'use_location': x.get('use_location'),
-        'raw': {k: v for k, v in x.items() if not k.startswith('car_')}, 'fetched_at': NOW(),
+        'raw': {k: v for k, v in x.items() if not k.startswith('car_')}, 'fetched_at': NOW(), 'gone_at': None,
     }
 
 
 def step_list(page, token):
+    t0 = NOW()
     base = {'page_size': 100, 'addr1': '서울특별시', 'status': '진행'}
     first = hank_get(page, [f'{HANK}/v1/auction/realestate?' + urllib.parse.urlencode({**base, 'page': 1})])[0]
     total = first['count']
@@ -198,6 +210,10 @@ def step_list(page, token):
     rows = list({r['id']: r for r in map(to_row, items)}.values())
     upsert('auction_market', rows, token, 'id')
     print(f'list: auction_market 에 {len(rows)}건', flush=True)
+    # 이번 목록에 없는 물건 = 낙찰·취하·변경 → gone_at. 목록을 덜 받았으면(95% 미만) 찍지 않는다.
+    if len(rows) >= total * 0.95:
+        rest(f'auction_market?gone_at=is.null&fetched_at=lt.{urllib.parse.quote(t0)}', 'PATCH',
+             {'gone_at': NOW()}, token, 'return=minimal')
 
 
 def step_price(page, token, max_age_days=7):
@@ -338,50 +354,158 @@ def rooms_from_pdf(url):
     return None, None, ('스캔본(글자 없음)' if len(t) < 2000 else '방 수 표기 없음')
 
 
-def step_rooms(page, token, scope):
-    q = ('auction_market_v?select=id&category=eq.다세대/빌라'
+def _won(t, key):
+    m = re.search(key + r':\s*([\d,]+)원', t or '')
+    return int(m.group(1).replace(',', '')) if m else None
+
+
+def _day(t, key):
+    m = re.search(key + r':\s*(\d{4}-\d{2}-\d{2})', t or '')
+    return m.group(1) if m else None
+
+
+def _int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_detail(d):
+    """행크 상세 한 건 → auction_market 에 고칠 칸."""
+    tenants, risk, unknown, full = [], {}, False, False
+    for x in (d.get('leas_info') or {}).get('items') or []:
+        money, dates = x.get('moneyStr') or '', x.get('mfsDtStr') or ''
+        analy = re.sub(r'\s*\r?\n\s*', ' / ', x.get('analy') or '').strip()
+        t = {'name': x.get('prsn'), 'opwr': x.get('opwr') or None, 'deposit': _won(money, '보'),
+             'monthly': _won(money, '월'), 'move_in': _day(dates, '전입'), 'fixed': _day(dates, '확정'),
+             'dividend': _day(dates, '배당'), 'analy': analy or None,
+             'note': re.sub(r'\s+', ' ', x.get('note') or '').strip() or None}
+        tenants.append(t)
+        # 대항력이 «없음»이 아니고 분석에 «매수인 인수»가 있으면 떠안을 수 있는 보증금.
+        # HUG 가 임차인 채권을 승계하면 같은 보증금이 두 줄로 나온다 → 같은 전입일은 한 번만 센다.
+        if t['opwr'] != '없음' and '인수' in analy:
+            if t['deposit'] is None:
+                unknown = True
+            else:
+                k = t['move_in'] or t['deposit']
+                risk[k] = max(risk.get(k, 0), t['deposit'])
+            full = full or '전액 매수인 인수' in analy
+    regs = (d.get('rg_bldg_info') or {}).get('items') or []
+    base = next((r for r in regs if '말소기준' in (r.get('note') or '')), None)
+    one = lambda r: re.sub(r'\s+', ' ', ' '.join(filter(None, [r.get('rgNm'), r.get('rcDt'), r.get('prsn')]))).strip()
+    th = d.get('townhouse_info') or {}
+    bl = next((b for b in (d.get('bldg_info') or {}).get('items') or []
+               if str(b.get('dvsnNm') or '').startswith('건물')), {})
+    state = ' / '.join(b.get('state') or '' for b in (d.get('bldg_info') or {}).get('items') or []
+                       if b.get('state')).strip()
+    st6 = next((i for i in (d.get('stats_info') or {}).get('items') or [] if i.get('mnth') == 6), {})
+    pdf = next((f['file'] for f in (d.get('file_info') or [])
+                if f.get('category') == '감정평가서' and f.get('file')), None)
+    row = {
+        'tenants': tenants, 'tenant_count': len(tenants),
+        'tenant_assume_amt': None if unknown else sum(risk.values()),  # null = 대항력 임차인 보증금 미상
+        'tenant_full_assume': full,
+        'base_right': one(base) if base else None,
+        'assumed_regs': [one(r) for r in regs if r.get('take') == '인수'],
+        'lease_note': (re.sub(r'\s+', ' ', (d.get('leas_info') or {}).get('leasNote') or '').strip() or None),
+        'hhld_cnt': _int(th.get('hhld_cnt')), 'parking_cnt': _int(th.get('tot_pkng_cnt')),
+        'elevator_cnt': _int(th.get('ride_use_elvt_cnt')),
+        'floor_area_ratio': th.get('vl_rat') or None, 'plat_sqm': th.get('plat_area') or None,
+        'illegal_bldg': {'O': True, 'X': False}.get(th.get('illegal')),
+        'floor_no': bl.get('flr') or None, 'total_floors': _int(bl.get('totFlr')),
+        'bldg_state': state[:500] or None,
+        'area_sucb_pct': st6.get('sucbPct'), 'area_bidders': st6.get('bidrCnt'), 'area_sucb_cnt': st6.get('cnt'),
+        'appraisal_pdf': pdf, 'court_url': (d.get('base_info') or {}).get('crtLnk') or None,
+        'rights_at': NOW(),
+    }
+    if row['lease_note']:
+        row['lease_note'] = row['lease_note'][:600]
+    # 건물현황 글에 방 수가 있으면 PDF 를 안 읽어도 된다(«방2, 거실…», «원룸형»)
+    rm = ROOM.search(state)
+    rooms = int(rm.group(1)) if rm else (1 if '원룸' in state else None)
+    if rooms:
+        bt = BATH.search(state)
+        row.update({'rooms': rooms, 'baths': int(bt.group(1)) if bt else None,
+                    'rooms_note': '건물현황: ' + state[:280], 'rooms_checked_at': NOW()})
+    return row
+
+
+def step_detail(page, token, limit, max_age_days=3):
+    cats = ','.join(f'"{c}"' for c in HOUSING)
+    since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
+    todo = [r['id'] for r in select_all(
+        f'auction_market?select=id&category=in.({cats})&gone_at=is.null'
+        f'&or=(rights_at.is.null,rights_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
+    # 행크는 빠르게 800건쯤 받으면 한 건에 9초씩 늦춘다(2026-12-06) → 한 번에 limit 건만, 입찰 가까운 순.
+    print(f'detail: 상세 읽을 물건 {len(todo)}건 — 이번엔 {min(limit, len(todo))}건', flush=True)
+    todo = todo[:limit]
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(8)
+    for i in range(0, len(todo), 20):
+        chunk = todo[i:i + 20]
+        try:
+            got = hank_get(page, [f'{HANK}/v3/auction/realestate/{x}?is_privacy=false' for x in chunk], 0.2, 4)
+        except TimeoutError:  # rights_at 이 비어 있으니 다음 실행에서 다시 읽힌다
+            print(f'  상세 {i}~ 묶음 시간 초과 — 건너뜀', flush=True)
+            time.sleep(10)
+            continue
+        jobs = [(x, parse_detail(d)) for x, d in zip(chunk, got) if isinstance(d, dict) and not d.get('_err')]
+        list(pool.map(lambda j: rest(f'auction_market?id=eq.{j[0]}', 'PATCH', j[1], token, 'return=minimal'), jobs))
+        print(f'  상세 {min(i + 20, len(todo))}/{len(todo)}', flush=True)
+    pool.shutdown()
+
+
+def step_rooms(token, scope):
+    """detail 이 방 수를 못 찾은 빌라만 감정평가서 PDF 를 읽는다(행크 호출 없음)."""
+    q = ('auction_market_v?select=id&category=eq.다세대/빌라&is_live=is.true&rooms=is.null'
          f'&bid_date=gte.{time.strftime("%Y-%m-%d")}' + ('&in_zone=is.true' if scope == 'zone' else ''))
     ids = {r['id'] for r in select_all(q, token)}
-    done = {r['id'] for r in select_all('auction_market?select=id&rooms_checked_at=not.is.null', token)}
-    todo = sorted(ids - done)
-    print(f'rooms: 감정평가서 읽을 빌라 {len(todo)}건', flush=True)
-    for i in range(0, len(todo), 12):
-        chunk = todo[i:i + 12]
-        dets = hank_get(page, [f'{HANK}/v3/auction/realestate/{x}?is_privacy=false' for x in chunk], 0.5, 3)
-        for x, d in zip(chunk, dets):
-            urls = [f['file'] for f in (d.get('file_info') or []) if f.get('category') == '감정평가서' and f.get('file')]
-            rm = bt = None
-            note = '감정평가서 없음'
-            if urls:
-                try:
-                    rm, bt, note = rooms_from_pdf(urls[0])
-                except Exception as e:  # noqa: BLE001
-                    note = f'PDF 실패: {str(e)[:60]}'
-            rest(f'auction_market?id=eq.{x}', 'PATCH',
-                 {'rooms': rm, 'baths': bt, 'rooms_note': note[:300], 'rooms_checked_at': NOW()},
-                 token, 'return=minimal')
-        print(f'  감정평가서 {min(i + 12, len(todo))}/{len(todo)}', flush=True)
+    rows = [r for r in select_all('auction_market?select=id,appraisal_pdf&rooms_checked_at=is.null&rooms=is.null'
+                                  '&category=eq.다세대/빌라&gone_at=is.null', token) if r['id'] in ids]
+    print(f'rooms: 감정평가서 읽을 빌라 {len(rows)}건', flush=True)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(r):
+        rm = bt = None
+        note = '감정평가서 없음(detail 먼저)' if not r['appraisal_pdf'] else None
+        if r['appraisal_pdf']:
+            try:
+                rm, bt, note = rooms_from_pdf(r['appraisal_pdf'])
+            except Exception as e:  # noqa: BLE001
+                note = f'PDF 실패: {str(e)[:60]}'
+        rest(f"auction_market?id=eq.{r['id']}", 'PATCH',
+             {'rooms': rm, 'baths': bt, 'rooms_note': note[:300], 'rooms_checked_at': NOW()},
+             token, 'return=minimal')
+
+    with ThreadPoolExecutor(4) as pool:  # PDF 는 법원 서버에서 받는다 — 4개씩
+        for n, _ in enumerate(pool.map(one, rows), 1):
+            if n % 20 == 0 or n == len(rows):
+                print(f'  감정평가서 {n}/{len(rows)}', flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--page')
-    ap.add_argument('--steps', default='list,price,zones,rooms')
+    ap.add_argument('--steps', default='list,price,detail,zones,rooms')
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
+    ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
     a = ap.parse_args()
     steps = a.steps.split(',')
     token, _uid = login()
-    page = a.page or (find_page() if {'list', 'price', 'rooms'} & set(steps) else None)
+    page = a.page or (find_page() if {'list', 'price', 'detail'} & set(steps) else None)
     t0 = time.time()
     if 'list' in steps:
         step_list(page, token)
     if 'price' in steps:
         step_price(page, token)
+    if 'detail' in steps:
+        step_detail(page, token, a.detail_limit)
     if 'zones' in steps:
         step_zones(token)
     if 'rooms' in steps:
-        step_rooms(page, token, a.rooms_scope)
+        step_rooms(token, a.rooms_scope)
     print(f'끝 ({(time.time() - t0) / 60:.1f}분)')
 
 
