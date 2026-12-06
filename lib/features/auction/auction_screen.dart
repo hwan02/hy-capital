@@ -17,6 +17,7 @@ import '../../models/models.dart';
 import 'package:go_router/go_router.dart';
 import '../knowledge/knowledge_screen.dart';
 import '../questions/lecture_questions_screen.dart';
+import 'auction_finder_view.dart';
 import 'auction_paste.dart';
 import 'buy_band.dart';
 import 'calculator_tab.dart';
@@ -56,6 +57,7 @@ const _orange = Color(0xFFF97316);
 /// id 는 «고정»이다 — 숨김 설정을 id 로 저장하므로 순서를 바꿔도 안 깨진다.
 const kAuctionTabs = <AuctionTab>[
   AuctionTab(13, '경매 순서', Icons.format_list_numbered_rounded, _teal),
+  AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
   AuctionTab(9, '모아타운', Icons.map_rounded, _teal),
   AuctionTab(11, '신통기획', Icons.apartment_rounded, AppColors.violet),
   AuctionTab(12, '임장예정', Icons.directions_walk_rounded, AppColors.gold),
@@ -584,6 +586,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         const Gap(18),
         if (_tab == 13)
           AuctionSequenceView(onGoTab: (id) => setState(() => _tab = id)),
+        if (_tab == 14) const AuctionFinderView(),
         if (_tab == 10) const NewsView(),
         if (_tab == 9) const MoaTownView(kind: '모아타운'),
         if (_tab == 11) const MoaTownView(kind: '신통기획'),

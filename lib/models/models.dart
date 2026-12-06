@@ -2403,3 +2403,77 @@ class BudgetSpend {
         memo: m['memo'],
       );
 }
+
+/// 서울 경매 «시장 전체» 한 줄 — 뷰 auction_market_v (0082·0083).
+/// 행크옥션 목록 + 상세(임차인·등기) + 정비구역을 붙인 «고르는 용» 칸만 담는다.
+/// 임차인 목록 같은 무거운 칸은 상세 시트에서 따로 읽는다(marketAuctionDetailProvider).
+class MarketAuction {
+  final int id;
+  final String? caseNo, court, status, category, gu, dong, buildingName, address, special;
+  final DateTime? bidDate;
+  final num? appraisal, minPrice, minPct, officialPrice, minToOfficial, hankPrice;
+  final int failCount;
+  final bool hugWaive, isShare, noLandRight, isIllegalBldg, hasSeniorRights, noSpecial;
+  final int? opwrTenants;
+  final num? assumeEst, totalCostEst;
+  final bool hasRights; // 상세(임차인·등기)를 읽었는지
+  final num? landPy, bldgPy, areaSucbPct, expectedSucb;
+  final int? roomsAny, builtYear, hhldCnt, parkingCnt;
+  final bool roomsKnown;
+  final bool isMoa, isSintong, isRedev, isRebuild, isGaro, inZone;
+  final List<String> zoneNames;
+  final String hankUrl;
+  final String? courtUrl;
+
+  const MarketAuction({
+    required this.id, this.caseNo, this.court, this.status, this.category, this.gu, this.dong,
+    this.buildingName, this.address, this.special, this.bidDate, this.appraisal, this.minPrice,
+    this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
+    this.hugWaive = false, this.isShare = false, this.noLandRight = false, this.isIllegalBldg = false,
+    this.hasSeniorRights = false, this.noSpecial = false, this.opwrTenants, this.assumeEst,
+    this.totalCostEst, this.hasRights = false, this.landPy, this.bldgPy, this.areaSucbPct,
+    this.expectedSucb, this.roomsAny, this.builtYear, this.hhldCnt, this.parkingCnt,
+    this.roomsKnown = false, this.isMoa = false, this.isSintong = false, this.isRedev = false,
+    this.isRebuild = false, this.isGaro = false, this.inZone = false, this.zoneNames = const [],
+    required this.hankUrl, this.courtUrl,
+  });
+
+  /// 뷰가 가져오는 칸 — 목록 화면에 필요한 것만(4천 줄을 한 번에 받는다).
+  static const columns = 'id,case_no,court,status,category,gu,dong,building_name,address,special,'
+      'bid_date,appraisal,min_price,min_pct,official_price,min_to_official,hank_price,fail_count,'
+      'hug_waive,is_share,no_land_right,is_illegal_bldg,has_senior_rights,no_special,opwr_tenants,'
+      'assume_est,total_cost_est,rights_at,land_py,bldg_py,area_sucb_pct,expected_sucb,rooms_any,'
+      'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
+      'in_zone,zone_names,hank_url,court_url';
+
+  static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
+  static int? _i(dynamic v) => _n(v)?.toInt();
+  static bool _b(dynamic v) => v == true;
+
+  factory MarketAuction.fromMap(Map<String, dynamic> m) => MarketAuction(
+        id: _i(m['id'])!,
+        caseNo: m['case_no'], court: m['court'], status: m['status'], category: m['category'],
+        gu: m['gu'], dong: m['dong'], buildingName: m['building_name'], address: m['address'],
+        special: m['special'],
+        bidDate: m['bid_date'] == null ? null : DateTime.tryParse(m['bid_date']),
+        appraisal: _n(m['appraisal']), minPrice: _n(m['min_price']), minPct: _n(m['min_pct']),
+        officialPrice: _n(m['official_price']), minToOfficial: _n(m['min_to_official']),
+        hankPrice: _n(m['hank_price']), failCount: _i(m['fail_count']) ?? 0,
+        hugWaive: _b(m['hug_waive']), isShare: _b(m['is_share']), noLandRight: _b(m['no_land_right']),
+        isIllegalBldg: _b(m['is_illegal_bldg']), hasSeniorRights: _b(m['has_senior_rights']),
+        noSpecial: _b(m['no_special']), opwrTenants: _i(m['opwr_tenants']),
+        assumeEst: _n(m['assume_est']), totalCostEst: _n(m['total_cost_est']),
+        hasRights: m['rights_at'] != null,
+        landPy: _n(m['land_py']), bldgPy: _n(m['bldg_py']), areaSucbPct: _n(m['area_sucb_pct']),
+        expectedSucb: _n(m['expected_sucb']), roomsAny: _i(m['rooms_any']),
+        builtYear: _i(m['built_year']), hhldCnt: _i(m['hhld_cnt']), parkingCnt: _i(m['parking_cnt']),
+        roomsKnown: _b(m['rooms_known']),
+        isMoa: _b(m['is_moa']), isSintong: _b(m['is_sintong']), isRedev: _b(m['is_redev']),
+        isRebuild: _b(m['is_rebuild']), isGaro: _b(m['is_garo']), inZone: _b(m['in_zone']),
+        zoneNames: ((m['zone_names'] as List?) ?? const []).map((e) => '$e').toList(),
+        hankUrl: m['hank_url'] ?? '', courtUrl: m['court_url'],
+      );
+
+  /// 지분·대지권 없음·위반건축물·선순위 권리 중 하나라도 있으면 true.
+  bool get hasRedFlag => isShare || noLandRight || isIllegalBldg || hasSeniorRights;
+}

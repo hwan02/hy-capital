@@ -69,6 +69,38 @@ final auctionProvider = FutureProvider<List<AuctionProperty>>((ref) async {
 });
 
 /// 부동산 지식 자료실 — 강의 Q&A·칼럼·메모. 테이블(0018) 미생성이면 빈 목록.
+/// 서울 경매 시장 전체(진행 중) — 뷰 auction_market_v. scripts/sync_auction_market.py 가 채운다.
+/// PostgREST 가 한 번에 1000줄까지만 주므로 나눠 받는다. 거르기는 화면에서 한다(필터가 즉시 바뀌게).
+final marketAuctionsProvider = FutureProvider<List<MarketAuction>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  final out = <MarketAuction>[];
+  for (var from = 0;; from += 1000) {
+    final rows = await sb
+        .from('auction_market_v')
+        .select(MarketAuction.columns)
+        .eq('is_live', true)
+        .order('bid_date', ascending: true)
+        .order('id', ascending: true)
+        .range(from, from + 999);
+    out.addAll(rows.map<MarketAuction>(MarketAuction.fromMap));
+    if (rows.length < 1000) return out;
+  }
+});
+
+/// 경매 한 건의 무거운 칸(임차인·등기·건물·구역 단계) — 상세 시트를 열 때만 읽는다.
+final marketAuctionDetailProvider =
+    FutureProvider.family<Map<String, dynamic>, int>((ref, id) async {
+  final sb = ref.watch(supabaseProvider);
+  return await sb
+      .from('auction_market_v')
+      .select('tenants,tenant_assume_amt,tenant_full_assume,base_right,assumed_regs,lease_note,'
+          'elevator_cnt,floor_no,total_floors,floor_area_ratio,bldg_state,area_bidders,area_sucb_cnt,'
+          'zone_kinds,zone_stages,nearby_projects,appraisal_pdf,kb_price,rights_at,fetched_at,'
+          'bldg_py,land_py,built_year,procedure')
+      .eq('id', id)
+      .single();
+});
+
 final knowledgeProvider = FutureProvider<List<KnowledgeNote>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   try {
@@ -727,6 +759,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(shortsProvider);
   ref.invalidate(landProvider);
   ref.invalidate(auctionProvider);
+  ref.invalidate(marketAuctionsProvider);
   ref.invalidate(knowledgeProvider);
   ref.invalidate(referenceAccountsProvider);
   ref.invalidate(dividendProvider);
