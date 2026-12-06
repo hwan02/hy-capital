@@ -11,6 +11,8 @@
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
          행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
+  realty 행크에 해당 호 공시가가 없는 주거용 → 부동산공시가격알리미에서 해당 호 공시가·단지/동/호 코드
+         (scripts/realty_price.py, 로그인 없음, 한 건 3~4초)
   rooms  detail 에서 방 수를 못 찾은 빌라만 감정평가서 PDF 글자에서 «방N·욕실N» (정비구역 안만, 한 번만).
          스캔본은 못 읽는다.
 
@@ -515,7 +517,7 @@ def step_rooms(token, scope):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--page')
-    ap.add_argument('--steps', default='list,price,detail,zones,rooms')
+    ap.add_argument('--steps', default='list,price,realty,detail,zones,rooms')
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
@@ -528,6 +530,9 @@ def main():
         step_list(page, token)
     if 'price' in steps:
         step_price(page, token)
+    if 'realty' in steps:  # 행크에 해당 호 공시가가 없는 물건 → 공시가격알리미 (scripts/realty_price.py)
+        from realty_price import step_realty
+        step_realty(token)
     if 'detail' in steps:
         step_detail(page, token, a.detail_limit)
     if 'zones' in steps:
