@@ -33,7 +33,7 @@ Future<void> _open(String? url) async {
   await launchUrl(uri, webOnlyWindowName: '_blank');
 }
 
-enum _Sort { bid, price, toOfficial }
+enum _Sort { bid, price, toOfficial, gap }
 
 Color _markColor(String s) => switch (s) {
       '입찰예정' => AppColors.rose,
@@ -123,6 +123,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   num? _maxOfficial; // 공시가 상한
   bool _noAssume = false; // 인수 보증금 0 만
   bool _noRedFlag = false; // 지분·대지권·위반·선순위 빼기
+  bool _gap1 = false; // 같은 건물 시세가 감정가보다 1억 이상 높은 것만
   _Sort _sort = _Sort.bid;
   String _mark = '패스 빼고'; // 패스 빼고 · 입찰예정 · 관심 · 패스 · 전체
   int _show = 50;
@@ -187,6 +188,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (_maxOfficial != null && (a.officialForCap ?? double.infinity) > _maxOfficial!) return false;
       if (_noAssume && a.assumeEst != 0) return false;
       if (_noRedFlag && a.hasRedFlag) return false;
+      if (_gap1 && (a.marketGap ?? 0) < 1e8) return false;
       return true;
     }).toList();
     switch (_sort) {
@@ -196,6 +198,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         out.sort((a, b) => (a.minPrice ?? 0).compareTo(b.minPrice ?? 0));
       case _Sort.toOfficial:
         out.sort((a, b) => (a.minToOfficial ?? 99).compareTo(b.minToOfficial ?? 99));
+      case _Sort.gap: // 시세 − 감정가 큰 순, 시세 모르는 건 뒤로
+        out.sort((a, b) => (b.marketGap ?? -1e12).compareTo(a.marketGap ?? -1e12));
     }
     return out;
   }
@@ -333,6 +337,10 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                   _chip('${Won.compact(v)} 이하', _maxOfficial == v, () => _maxOfficial = v,
                       color: AppColors.gold),
               ]),
+              _row('시세', [
+                // 같은 건물 실거래(행크, 몇 달 늦음) 기준. 감정 뒤 구역 기대로 뛴 물건 — 구의동 지음스토리 같은 것
+                _chip('감정가보다 1억+ 높음', _gap1, () => _gap1 = !_gap1, color: AppColors.gold),
+              ]),
               _row('권리', [
                 _chip('인수 보증금 0만', _noAssume, () => _noAssume = !_noAssume, color: AppColors.primary),
                 _chip('지분·대지권·위반·선순위 빼기', _noRedFlag, () => _noRedFlag = !_noRedFlag,
@@ -343,6 +351,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 _chip('최저가', _sort == _Sort.price, () => _sort = _Sort.price, color: AppColors.sky),
                 _chip('최저가÷공시가', _sort == _Sort.toOfficial, () => _sort = _Sort.toOfficial,
                     color: AppColors.sky),
+                _chip('시세−감정가', _sort == _Sort.gap, () => _sort = _Sort.gap, color: AppColors.sky),
               ]),
               const Divider(height: 16, color: AppColors.border),
               _row('상태', [
@@ -460,6 +469,7 @@ class _Card extends ConsumerWidget {
       if (a.builtYear != null) '${a.builtYear}년',
       if (a.hhldCnt != null) '${a.hhldCnt}세대',
       if (a.areaSucbPct != null) '지역 낙찰가율 ${a.areaSucbPct!.round()}%',
+      if (a.marketEst != null) '같은 건물 시세 ${Won.compact(a.marketEst!)}',
     ].join(' · ');
     return GlassCard(
       padding: const EdgeInsets.all(14),
@@ -501,6 +511,8 @@ class _Card extends ConsumerWidget {
             child: Pill(a.gongsiPath != null ? '공시가격알리미 ↗' : '공시가 미확인 · 알리미에서 찾기 ↗',
                 color: a.gongsiPath != null ? AppColors.sky : AppColors.gold),
           ),
+          if ((a.marketGap ?? 0) >= 1e8)
+            Pill('시세가 감정가 +${Won.compact(a.marketGap!)}', color: AppColors.gold),
           if ((a.opwrTenants ?? 0) > 0 && a.assumeEst == 0 && !a.hugWaive)
             Pill('대항력 임차인 ${a.opwrTenants}', color: AppColors.gold),
           if (a.isShare) const Pill('지분', color: AppColors.rose),
@@ -622,9 +634,25 @@ class _DetailSheet extends ConsumerWidget {
             : a.officialText(Won.plain) == null
                 ? '모름 — 아래 «공시가 확인»에서 찾기'
                 : '${a.officialText(Won.plain)} — 해당 호는 모름, «공시가 확인»에서 찾기'),
+        _kv('같은 건물 시세', a.marketEst == null
+            ? null
+            : '${Won.compact(a.marketEst!)} (감정가 ${a.marketGap! >= 0 ? '+' : ''}${Won.compact(a.marketGap!)}) — '
+                '비슷한 면적 최근 거래 ${a.marketN}건 기준'),
         _kv('행크 추정시세', a.hankPrice == null ? null : Won.plain(a.hankPrice!)),
         _kv('예상 낙찰가', a.expectedSucb == null ? null : '${Won.compact(a.expectedSucb!)} (지역 평균 ${a.areaSucbPct}%)'),
         _kv('최저가+인수', a.totalCostEst == null ? null : Won.plain(a.totalCostEst!)),
+        // 같은 건물 실거래(행크, 3년) — 최근 거래는 몇 달 늦게 들어온다
+        det.maybeWhen(
+          data: (d) {
+            final tx = ((d['same_tx'] as List?) ?? const []).cast<Map<String, dynamic>>();
+            if (tx.isEmpty) return const SizedBox.shrink();
+            return _kv('같은 건물 거래', [
+              for (final t in tx.take(8))
+                '${t['d']} · ${t['sqm']}㎡ ${t['fl']}층 · ${Won.compact(t['amt'] as num)}',
+            ].join('\n'));
+          },
+          orElse: () => const SizedBox.shrink(),
+        ),
         const Gap(12),
         const SectionHeader('권리'),
         const Gap(8),

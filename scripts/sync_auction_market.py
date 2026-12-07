@@ -221,10 +221,34 @@ def step_list(page, token):
              {'gone_at': NOW()}, token, 'return=minimal')
 
 
+def market_of(same, area):
+    """같은 건물 실거래(행크 same_transactions) → (same_tx, 시세 추정 칸들).
+
+    시세 = 이 호와 면적이 비슷한(±25%) 최근 18개월 거래의 ㎡당 중앙값 × 이 호 전용.
+    행크 실거래는 몇 달 늦다 — 최근 거래는 국토부(rt.molit.go.kr)에서 따로 본다."""
+    since3 = time.strftime('%Y-%m-%d', time.localtime(time.time() - 3 * 365 * 86400))
+    since18 = time.strftime('%Y-%m-%d', time.localtime(time.time() - 548 * 86400))
+    tx = sorted((t for t in same or [] if t.get('amount') and t.get('contract_date')),
+                key=lambda t: t['contract_date'], reverse=True)
+    out = {'same_tx': [{'d': t['contract_date'], 'amt': t['amount'], 'sqm': t.get('bldg_sqm'), 'fl': t.get('floor')}
+                       for t in tx if t['contract_date'] >= since3],
+           'market_est': None, 'market_n': 0, 'market_last_date': None, 'market_last_amount': None,
+           'market_last_sqm': None, 'market_checked_at': NOW()}
+    area = float(area or 0)
+    near = [t for t in tx if area and t['contract_date'] >= since18 and t.get('bldg_sqm')
+            and 0.75 <= t['bldg_sqm'] / area <= 1.33]
+    if near:
+        pp = sorted(t['amount'] / t['bldg_sqm'] for t in near)
+        mid = (pp[(len(pp) - 1) // 2] + pp[len(pp) // 2]) / 2
+        out.update(market_est=round(mid * area), market_n=len(near), market_last_date=near[0]['contract_date'],
+                   market_last_amount=near[0]['amount'], market_last_sqm=near[0]['bldg_sqm'])
+    return out
+
+
 def step_price(page, token, max_age_days=7):
     cats = ','.join(f'"{c}"' for c in HOUSING)
     since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
-    todo = select_all(f'auction_market?select=id,address_key&category=in.({cats})'
+    todo = select_all(f'auction_market?select=id,address_key,bldg_sqm&category=in.({cats})'
                       f'&or=(detail_at.is.null,detail_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}', token)
     print(f'price: 공시가 읽을 물건 {len(todo)}건', flush=True)
     for i in range(0, len(todo), 20):
@@ -248,6 +272,7 @@ def step_price(page, token, max_age_days=7):
                         'hhld_count': bi.get('count'),
                         'nearby_projects': [{k: f.get(k) for k in ('name', 'step', 'category', 'distance')}
                                             for f in (j.get('favorablefactors') or [])],
+                        **market_of(j.get('same_transactions'), r.get('bldg_sqm')),  # 같은 건물 실거래 (0088)
                         'detail_at': NOW()})
         for o in out:  # 기존 줄 일부만 고친다 — upsert 는 not null 칸이 없어 실패하므로 patch
             rest(f"auction_market?id=eq.{o.pop('id')}", 'PATCH', o, token, 'return=minimal')

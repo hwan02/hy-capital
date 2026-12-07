@@ -148,7 +148,7 @@ final marketAuctionDetailProvider =
       .select('tenants,tenant_assume_amt,tenant_full_assume,base_right,assumed_regs,lease_note,'
           'elevator_cnt,floor_no,total_floors,floor_area_ratio,bldg_state,area_bidders,area_sucb_cnt,'
           'zone_kinds,zone_stages,nearby_projects,appraisal_pdf,kb_price,rights_at,fetched_at,'
-          'bldg_py,land_py,built_year,procedure')
+          'bldg_py,land_py,built_year,procedure,same_tx')
       .eq('id', id)
       .single();
 });

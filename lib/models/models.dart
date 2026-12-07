@@ -2412,6 +2412,10 @@ class MarketAuction {
   final String? caseNo, court, status, category, gu, dong, buildingName, address, special;
   final DateTime? bidDate;
   final num? appraisal, minPrice, minPct, officialPrice, minToOfficial, hankPrice;
+  /// 같은 건물 실거래 시세(0088) — 비슷한 면적 최근 18개월 ㎡당 중앙값 × 이 호 전용. 거래 없으면 null.
+  final num? marketEst, marketGap, marketLastAmount, marketLastSqm;
+  final int marketN;
+  final DateTime? marketLastDate;
   /// 공시가 — 해당 호가 없으면 같은 건물 최저 공시가(officialKnown=false).
   final num? officialEst;
   final bool officialKnown;
@@ -2446,6 +2450,8 @@ class MarketAuction {
     required this.id, this.caseNo, this.court, this.status, this.category, this.gu, this.dong,
     this.buildingName, this.address, this.special, this.bidDate, this.appraisal, this.minPrice,
     this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
+    this.marketEst, this.marketGap, this.marketLastAmount, this.marketLastSqm, this.marketN = 0,
+    this.marketLastDate,
     this.officialEst, this.officialKnown = false, this.officialMin, this.officialMax,
     this.rpAptCode, this.rpDongCode, this.rpHoCode, this.rpNoticeDate, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
     this.appZoneNames = const [], this.appZoneKinds = const [], this.appZoneDist = const [],
@@ -2467,7 +2473,8 @@ class MarketAuction {
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
       'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
       'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages,official_min,official_max,'
-      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date';
+      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date,'
+      'market_est,market_gap,market_n,market_last_date,market_last_amount,market_last_sqm';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
   static int? _i(dynamic v) => _n(v)?.toInt();
@@ -2500,6 +2507,9 @@ class MarketAuction {
         officialMin: _n(m['official_min']), officialMax: _n(m['official_max']),
         rpAptCode: _i(m['rp_apt_code']), rpDongCode: _i(m['rp_dong_code']), rpHoCode: _i(m['rp_ho_code']),
         rpNoticeDate: m['rp_notice_date'],
+        marketEst: _n(m['market_est']), marketGap: _n(m['market_gap']), marketN: _i(m['market_n']) ?? 0,
+        marketLastAmount: _n(m['market_last_amount']), marketLastSqm: _n(m['market_last_sqm']),
+        marketLastDate: m['market_last_date'] == null ? null : DateTime.tryParse(m['market_last_date']),
         mapMoa: _b(m['map_moa']), mapSintong: _b(m['map_sintong']), mapInZone: _b(m['map_in_zone']),
         appZoneNames: _ls(m['app_zone_names']), appZoneKinds: _ls(m['app_zone_kinds']),
         appZoneDist: ((m['app_zone_dist'] as List?) ?? const []).map((e) => _i(e) ?? 0).toList(),
