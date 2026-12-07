@@ -115,7 +115,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   String _cat = '다세대/빌라';
   String? _gu;
   final _zones = <String>{}; // 모아·신통·재개발·재건축·가로·구역 안
-  int _radius = 300; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처». -1 = 안 씀(지도 경계만)
+  int _radius = -1; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처». -1 = 안 씀(지도 경계만, 기본)
   final _stages = <String>{}; // 세부 단계 '모아타운|4' — 반경 안 가장 가까운 앱 구역의 단계
   bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
   int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
@@ -136,10 +136,21 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         if (_zones.contains('신통')) '신통기획',
       };
 
+  /// 세부 단계를 잴 앱 구역 번호. 반경을 고르면 그 안 가장 가까운 앱 구역.
+  /// 반경 안 씀(지도 경계만)이면 경계 안 물건만, 단계는 300m 안 같은 종류 앱 구역 — 카드 구역 표시(_zoneTags)와 같은 규칙.
+  int _stageIdx(MarketAuction a) {
+    if (_radius >= 0) return a.nearestApp(_radius, _stageKinds);
+    final kinds = {
+      if (a.mapMoa && _stageKinds.contains('모아타운')) '모아타운',
+      if (a.mapSintong && _stageKinds.contains('신통기획')) '신통기획',
+    };
+    return kinds.isEmpty ? -1 : a.nearestApp(300, kinds);
+  }
+
   bool _stageOk(MarketAuction a) {
     if (_noUnion && a.unionDone(_radius, _zones)) return false;
     if (_stages.isEmpty) return true;
-    final i = a.nearestApp(_radius, _stageKinds);
+    final i = _stageIdx(a);
     return i >= 0 && _stages.contains('${a.appZoneKinds[i]}|${a.appZoneStages[i]}');
   }
 
@@ -235,7 +246,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         final stageInfo = <String, (String, bool, int)>{};
         // 단계 칩 숫자는 다른 조건(종류·구·가격…)을 건 뒤의 수다.
         for (final a in byMark ? const <MarketAuction>[] : _filter(all, marks, skipStage: true)) {
-          final i = a.nearestApp(_radius, _stageKinds);
+          final i = _stageIdx(a);
           if (i < 0) continue;
           final k = '${a.appZoneKinds[i]}|${a.appZoneStages[i]}';
           stageCnt[k] = (stageCnt[k] ?? 0) + 1;

@@ -11,6 +11,7 @@
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
          행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
+  hank   행크옥션 지도 구역(로그인 없음) → parcel_zones.hank_* — 서울시 지도에 없는 선정 전 후보지 경계(0087)
   realty 행크에 해당 호 공시가가 없는 주거용 → 부동산공시가격알리미에서 해당 호 공시가·단지/동/호 코드
          (scripts/realty_price.py, 로그인 없음, 한 건 3~4초)
   rooms  detail 에서 방 수를 못 찾은 빌라만 감정평가서 PDF 글자에서 «방N·욕실N» (정비구역 안만, 한 번만).
@@ -340,6 +341,69 @@ def step_zones(token):
         print(f'  지도 조회 실패 {len(bad)}곳 — 다시 돌리면 그것만 본다')
 
 
+HANK_AREA = 'https://api.hauction.co.kr/api/v1/common/map/development-area'
+SEOUL_BBOX = '126.76,37.41,127.19,37.72'
+
+
+def hank_areas():
+    """행크옥션 지도 정비구역 폴리곤(서울 전체). 로그인 없이 된다.
+    기본 응답엔 모아타운이 없어서 biz_types 로 한 번 더 받는다."""
+    out = {}
+    for bt in (None, '모아타운,소규모정비관리'):
+        q = {'bbox': SEOUL_BBOX, **({'biz_types': bt} if bt else {})}
+        req = urllib.request.Request(HANK_AREA + '?' + urllib.parse.urlencode(q), headers={'User-Agent': 'Mozilla/5.0'})
+        for a in json.loads(urllib.request.urlopen(req, timeout=60).read()):
+            out[a['id']] = a
+    return list(out.values())
+
+
+def _inside(rings, x, y):
+    ins = False
+    for r in rings:  # 구멍 링까지 짝홀로 센다
+        for i in range(len(r)):
+            x1, y1 = r[i][0], r[i][1]
+            x2, y2 = r[i - 1][0], r[i - 1][1]
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                ins = not ins
+    return ins
+
+
+def step_hank_zones(token):
+    """필지 중심 좌표 → 행크옥션 지도 구역 → parcel_zones.hank_* (0087).
+
+    왜 (2026-12-07 사용자: «등촌동은 계속 안 나오는데»): 서울시 지도(layer12)엔 선정 전 신통 후보지
+    («(가)등촌동 566-1» 같은 행크 «연번부여»)가 없다. 반경을 «안 씀»으로 두면 경계로만 보니 빠진다.
+    행크 지도엔 그 경계가 있다 → 뷰에서 서울시 지도에 없는 종류만 행크로 채운다.
+    폴리곤이 자주 바뀌니 좌표 있는 필지를 매번 전부 다시 잰다(3천 곳 몇 초)."""
+    areas = []
+    for a in hank_areas():
+        g = a.get('geometry') or []
+        rings = g if g and isinstance(g[0][0][0], (int, float)) else [r for poly in g for r in poly]
+        if not rings:
+            continue
+        xs = [p[0] for r in rings for p in r]
+        ys = [p[1] for r in rings for p in r]
+        kind = a.get('biz_type_display_name') or ''
+        areas.append((min(xs), min(ys), max(xs), max(ys), rings,
+                      a.get('area_name') or '', '모아타운' if kind == '소규모관리지역' else kind, a.get('propel_nm') or ''))
+    parcels = select_all('parcel_zones?select=pnu,lat,lng&lat=not.is.null', token)
+    print(f'hank: 행크 지도 구역 {len(areas)}곳 × 필지 {len(parcels)}곳', flush=True)
+    rows, hit = [], 0
+    for p in parcels:
+        x, y = p['lng'], p['lat']
+        names, kinds, stages = [], [], []
+        for x0, y0, x1, y1, rings, name, kind, stage in areas:
+            if x0 <= x <= x1 and y0 <= y <= y1 and _inside(rings, x, y):
+                names.append(name)
+                kinds.append(kind)
+                stages.append(stage)
+        hit += bool(names)
+        rows.append({'pnu': p['pnu'], 'hank_zone_names': names, 'hank_zone_kinds': kinds,
+                     'hank_zone_stages': stages, 'hank_checked_at': NOW()})
+    upsert('parcel_zones', rows, token, 'pnu')
+    print(f'  행크 구역 안 필지 {hit}곳', flush=True)
+
+
 def step_coords(token):
     """필지 중심 위경도(WGS84) → parcel_zones.lat/lng. 앱 구역(zones)과 거리를 재는 데 쓴다(0084).
     지적도에 PNU 를 100개씩 IN 으로 묻는다(한 번 0.4초) — 2천 곳도 1분이면 끝난다."""
@@ -517,7 +581,7 @@ def step_rooms(token, scope):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--page')
-    ap.add_argument('--steps', default='list,price,realty,detail,zones,rooms')
+    ap.add_argument('--steps', default='list,price,realty,detail,zones,hank,rooms')
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
@@ -537,6 +601,8 @@ def main():
         step_detail(page, token, a.detail_limit)
     if 'zones' in steps:
         step_zones(token)
+    if 'hank' in steps:  # 행크 지도 구역 — zones 의 필지 좌표가 있어야 한다
+        step_hank_zones(token)
     if 'rooms' in steps:
         step_rooms(token, a.rooms_scope)
     print(f'끝 ({(time.time() - t0) / 60:.1f}분)')
