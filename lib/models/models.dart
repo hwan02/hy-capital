@@ -2423,6 +2423,8 @@ class MarketAuction {
   final num? officialMin, officialMax;
   /// 부동산공시가격알리미 해당 호 코드(scripts/realty_price.py). 있으면 그 호 화면을 바로 연다.
   final int? rpAptCode, rpDongCode, rpHoCode;
+  /// 알리미에서 해당 호를 못 찾은 이유. «알리미에 이 호 없음» = 공동주택가격이 공시되지 않는 호(상가·오피스텔 등).
+  final String? rpError;
   final String? rpNoticeDate;
   final int failCount;
   final bool hugWaive, isShare, noLandRight, isIllegalBldg, hasSeniorRights, noSpecial;
@@ -2453,7 +2455,7 @@ class MarketAuction {
     this.marketEst, this.marketGap, this.marketLastAmount, this.marketLastSqm, this.marketN = 0,
     this.marketLastDate,
     this.officialEst, this.officialKnown = false, this.officialMin, this.officialMax,
-    this.rpAptCode, this.rpDongCode, this.rpHoCode, this.rpNoticeDate, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
+    this.rpAptCode, this.rpDongCode, this.rpHoCode, this.rpNoticeDate, this.rpError, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
     this.appZoneNames = const [], this.appZoneKinds = const [], this.appZoneDist = const [],
     this.appZoneStages = const [], this.zoneKinds = const [], this.zoneStages = const [],
     this.hugWaive = false, this.isShare = false, this.noLandRight = false, this.isIllegalBldg = false,
@@ -2473,7 +2475,7 @@ class MarketAuction {
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
       'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
       'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages,official_min,official_max,'
-      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date,'
+      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date,rp_error,'
       'market_est,market_gap,market_n,market_last_date,market_last_amount,market_last_sqm';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
@@ -2505,7 +2507,7 @@ class MarketAuction {
         hankUrl: m['hank_url'] ?? '', courtUrl: m['court_url'],
         officialEst: _n(m['official_est']), officialKnown: _b(m['official_known']),
         officialMin: _n(m['official_min']), officialMax: _n(m['official_max']),
-        rpAptCode: _i(m['rp_apt_code']), rpDongCode: _i(m['rp_dong_code']), rpHoCode: _i(m['rp_ho_code']),
+        rpAptCode: _i(m['rp_apt_code']), rpDongCode: _i(m['rp_dong_code']), rpHoCode: _i(m['rp_ho_code']), rpError: m['rp_error'] as String?,
         rpNoticeDate: m['rp_notice_date'],
         marketEst: _n(m['market_est']), marketGap: _n(m['market_gap']), marketN: _i(m['market_n']) ?? 0,
         marketLastAmount: _n(m['market_last_amount']), marketLastSqm: _n(m['market_last_sqm']),
@@ -2517,10 +2519,13 @@ class MarketAuction {
         zoneKinds: _ls(m['zone_kinds']), zoneStages: _ls(m['zone_stages']),
       );
 
-  /// 공시가 «상한» 조건에 쓰는 값. 해당 호를 모르면 같은 건물 «최고»로 본다 —
-  /// 최저로 보면 단지 안 큰 평형이 1억 이하로 잘못 걸린다(2026-12-07 백련산파크타운
-  /// 나동 203호: 같은 건물 9,770만~1.51억인데 «1억 이하»로 나왔다).
-  num? get officialForCap => officialKnown ? officialPrice : (officialMax ?? officialEst);
+  /// 공시가 «상한» 조건에 쓰는 값 — 해당 호 공시가만 쓴다. 모르면 null(상한 조건에서 빠진다).
+  /// 같은 건물 최저·최고로 갈음하지 않는다(2026-12-07 백련산파크타운 나동 203호가 최저로 잘못 걸렸고,
+  /// 2026-12-08 사용자: «건물 최고값으로 거른다고? 제대로 해라 주소 다 나오는데»).
+  num? get officialForCap => officialKnown ? officialPrice : null;
+
+  /// 알리미에 이 호가 아예 없다(공동주택가격 미공시 — 상가·오피스텔·근생 등).
+  bool get officialNone => !officialKnown && (rpError ?? '').startsWith('알리미에 이 호 없음');
 
   /// 공시가격알리미 해당 호 화면 주소(web/gongsi.html 이 POST 로 대신 연다). 코드가 없으면 null.
   String? get gongsiPath => rpAptCode == null || rpDongCode == null || rpHoCode == null
@@ -2530,6 +2535,7 @@ class MarketAuction {
   /// 공시가 표시 글 — 해당 호를 모르면 범위.
   String? officialText(String Function(num) fmt) {
     if (officialKnown) return fmt(officialPrice!);
+    if (officialNone) return '없음(공동주택 공시 안 된 호)';
     if (officialMin == null && officialEst == null) return null;
     final lo = officialMin ?? officialEst!;
     final hi = officialMax;

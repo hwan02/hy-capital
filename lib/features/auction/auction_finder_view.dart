@@ -183,8 +183,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (!skipStage && !_stageOk(a)) return false;
       if (_rooms > 0 && (a.roomsAny ?? 0) < _rooms) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
-      // 해당 호 공시가가 없으면 같은 건물 최저 공시가로 본다(카드에 «추정»).
-      // 해당 호 공시가를 모르면 같은 건물 «최고» 공시가로 본다(최저로 보면 큰 평형이 잘못 걸린다).
+      // 해당 호 공시가로만 거른다. 해당 호를 모르는 물건은 공시가 상한을 고르면 빠진다.
       if (_maxOfficial != null && (a.officialForCap ?? double.infinity) > _maxOfficial!) return false;
       if (_noAssume && a.assumeEst != 0) return false;
       if (_noRedFlag && a.hasRedFlag) return false;
@@ -631,6 +630,8 @@ class _DetailSheet extends ConsumerWidget {
         _kv('최저가', a.minPrice == null ? null : '${Won.plain(a.minPrice!)} (${a.minPct}%)'),
         _kv('공시가', a.officialKnown
             ? Won.plain(a.officialPrice!)
+            : a.officialNone
+            ? '없음 — 알리미에 이 호가 없다(상가·오피스텔·근생 등 공동주택가격 미공시)'
             : a.officialText(Won.plain) == null
                 ? '모름 — 아래 «공시가 확인»에서 찾기'
                 : '${a.officialText(Won.plain)} — 해당 호는 모름, «공시가 확인»에서 찾기'),
