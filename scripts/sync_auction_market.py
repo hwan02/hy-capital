@@ -12,8 +12,10 @@
          행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
   hank   행크옥션 지도 구역(로그인 없음) → parcel_zones.hank_* — 서울시 지도에 없는 선정 전 후보지 경계(0087)
-  realty 행크에 해당 호 공시가가 없는 주거용 → 부동산공시가격알리미에서 해당 호 공시가·단지/동/호 코드
-         (scripts/realty_price.py, 로그인 없음, 한 건 3~4초)
+  realty 주거용 새 물건 전부 → 부동산공시가격알리미에서 해당 호 공시가·단지/동/호 코드
+         (scripts/realty_price.py, 로그인 없음, 한 건 3~4초). 앱 «공시가격알리미» 버튼이 이 코드로
+         그 호 화면을 바로 연다 — 코드가 없으면 검색창이라 주소를 다시 쳐야 한다(2026-12-07 사용자).
+         알리미는 Vercel·클라우드 IP 를 막는다(서울 리전도 시간 초과) → 이 맥에서 받아 둔다.
   rooms  detail 에서 방 수를 못 찾은 빌라만 감정평가서 PDF 글자에서 «방N·욕실N» (정비구역 안만, 한 번만).
          스캔본은 못 읽는다.
 
@@ -594,9 +596,9 @@ def main():
         step_list(page, token)
     if 'price' in steps:
         step_price(page, token)
-    if 'realty' in steps:  # 행크에 해당 호 공시가가 없는 물건 → 공시가격알리미 (scripts/realty_price.py)
+    if 'realty' in steps:  # 아직 안 본 주거용 전부 → 공시가격알리미 호 코드·공시가 (scripts/realty_price.py)
         from realty_price import step_realty
-        step_realty(token)
+        step_realty(token, all_=True)
     if 'detail' in steps:
         step_detail(page, token, a.detail_limit)
     if 'zones' in steps:
