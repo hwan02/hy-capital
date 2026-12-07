@@ -2410,6 +2410,8 @@ class BudgetSpend {
 class MarketAuction {
   final int id;
   final String? caseNo, court, status, category, gu, dong, buildingName, address, special;
+  /// 필지 번호 19자리 — 공시가 버튼이 이 번지로 알리미 해당 호를 찾는다(api/gongsi.js).
+  final String? pnu;
   final DateTime? bidDate;
   final num? appraisal, minPrice, minPct, officialPrice, minToOfficial, hankPrice;
   /// 공시가 — 해당 호가 없으면 같은 건물 최저 공시가(officialKnown=false).
@@ -2444,7 +2446,7 @@ class MarketAuction {
 
   const MarketAuction({
     required this.id, this.caseNo, this.court, this.status, this.category, this.gu, this.dong,
-    this.buildingName, this.address, this.special, this.bidDate, this.appraisal, this.minPrice,
+    this.buildingName, this.address, this.special, this.pnu, this.bidDate, this.appraisal, this.minPrice,
     this.minPct, this.officialPrice, this.minToOfficial, this.hankPrice, this.failCount = 0,
     this.officialEst, this.officialKnown = false, this.officialMin, this.officialMax,
     this.rpAptCode, this.rpDongCode, this.rpHoCode, this.rpNoticeDate, this.mapMoa = false, this.mapSintong = false, this.mapInZone = false,
@@ -2467,7 +2469,7 @@ class MarketAuction {
       'built_year,hhld_cnt,parking_cnt,rooms_known,is_moa,is_sintong,is_redev,is_rebuild,is_garo,'
       'in_zone,zone_names,hank_url,court_url,official_est,official_known,map_moa,map_sintong,'
       'app_zone_names,app_zone_kinds,app_zone_dist,map_in_zone,app_zone_stages,zone_kinds,zone_stages,official_min,official_max,'
-      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date';
+      'rp_apt_code,rp_dong_code,rp_ho_code,rp_notice_date,pnu';
 
   static num? _n(dynamic v) => v == null ? null : (v is num ? v : num.tryParse('$v'));
   static int? _i(dynamic v) => _n(v)?.toInt();
@@ -2478,7 +2480,7 @@ class MarketAuction {
         id: _i(m['id'])!,
         caseNo: m['case_no'], court: m['court'], status: m['status'], category: m['category'],
         gu: m['gu'], dong: m['dong'], buildingName: m['building_name'], address: m['address'],
-        special: m['special'],
+        special: m['special'], pnu: m['pnu'],
         bidDate: m['bid_date'] == null ? null : DateTime.tryParse(m['bid_date']),
         appraisal: _n(m['appraisal']), minPrice: _n(m['min_price']), minPct: _n(m['min_pct']),
         officialPrice: _n(m['official_price']), minToOfficial: _n(m['min_to_official']),
@@ -2512,10 +2514,19 @@ class MarketAuction {
   /// 나동 203호: 같은 건물 9,770만~1.51억인데 «1억 이하»로 나왔다).
   num? get officialForCap => officialKnown ? officialPrice : (officialMax ?? officialEst);
 
-  /// 공시가격알리미 해당 호 화면 주소(web/gongsi.html 이 POST 로 대신 연다). 코드가 없으면 null.
-  String? get gongsiPath => rpAptCode == null || rpDongCode == null || rpHoCode == null
-      ? null
-      : '/gongsi.html?d=${rpNoticeDate ?? ''}&a=$rpAptCode&g=$rpDongCode&h=$rpHoCode';
+  /// 공시가격알리미 해당 호 화면 주소. 호 코드를 받아 둔 물건은 web/gongsi.html 이 바로 POST 하고,
+  /// 없으면 api/gongsi.js 가 누를 때 번지·동·호로 찾아서 연다. 번지도 모르면 null.
+  String? get gongsiPath {
+    if (rpAptCode != null && rpDongCode != null && rpHoCode != null) {
+      return '/gongsi.html?d=${rpNoticeDate ?? ''}&a=$rpAptCode&g=$rpDongCode&h=$rpHoCode';
+    }
+    if (pnu == null || pnu!.length != 19 || address == null) return null;
+    return Uri(path: '/api/gongsi', queryParameters: {
+      'pnu': pnu!,
+      'addr': address!,
+      'b': ?buildingName,
+    }).toString();
+  }
 
   /// 공시가 표시 글 — 해당 호를 모르면 범위.
   String? officialText(String Function(num) fmt) {

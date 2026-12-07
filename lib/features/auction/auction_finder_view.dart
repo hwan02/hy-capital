@@ -23,7 +23,7 @@ const _teal = Color(0xFF14B8A6);
 /// 마지막에 보안문자) — 페이지를 열고 «지번» 탭에 시·구·동, 번지를 넣는다.
 const kOfficialPriceUrl = 'https://www.realtyprice.kr/notice/town/nfSiteLink.htm';
 
-/// 공시가 버튼 주소 — 해당 호 코드가 있으면 그 호 화면, 없으면 알리미 검색 화면.
+/// 공시가 버튼 주소 — 그 호 화면(호 코드가 있거나 번지로 찾을 수 있으면), 번지도 모르면 알리미 검색 화면.
 String _gongsiUrl(MarketAuction a) =>
     a.gongsiPath == null ? kOfficialPriceUrl : Uri.base.resolve(a.gongsiPath!).toString();
 

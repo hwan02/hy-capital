@@ -3,6 +3,7 @@
   "buildCommand": "bash build.sh",
   "outputDirectory": "build/web",
   "framework": null,
+  "regions": ["icn1"],
   "rewrites": [
     {
       "source": "/(.*)",
