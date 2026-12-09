@@ -2697,3 +2697,141 @@ class ShortsStat {
         views: _i(m['views']),
       );
 }
+
+/// 채널 하나의 예약 현황 (upload_board 한 줄). 맥의 scripts/upload_board.py 가 5분마다 올린다.
+class UploadBoard {
+  final String channelKey;
+  final String channelName;
+  final String plat;
+  final int sort;
+  final List<String> todayLines;
+  final List<UploadItem> items;
+  final DateTime? syncedAt;
+
+  UploadBoard({
+    required this.channelKey,
+    required this.channelName,
+    required this.plat,
+    required this.sort,
+    required this.todayLines,
+    required this.items,
+    this.syncedAt,
+  });
+
+  factory UploadBoard.fromMap(Map<String, dynamic> m) => UploadBoard(
+        channelKey: m['channel_key'] as String,
+        channelName: m['channel_name'] as String,
+        plat: (m['plat'] as String?) ?? '',
+        sort: (m['sort'] as num?)?.toInt() ?? 0,
+        todayLines: ((m['today_lines'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList(),
+        items: ((m['items'] as List?) ?? const [])
+            .map((e) => UploadItem.fromMap(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+        syncedAt: DateTime.tryParse((m['synced_at'] as String?) ?? '')?.toLocal(),
+      );
+
+  /// 아직 안 올라간 칸(지금 이후 · 대기 · 실패).
+  List<UploadItem> upcoming(DateTime now) => items
+      .where((i) => i.state != 'ok' || (i.at?.isAfter(now) ?? false))
+      .toList();
+}
+
+class UploadItem {
+  final String atText; // 'YYYY-MM-DD HH:MM' (한국 시각)
+  final String platform; // youtube · instagram · threads
+  final String title;
+  final String state; // ok · pending · failed
+  final String label; // 예약됨 · 공개 · 컨펌 대기 · 실패 …
+  final String episode;
+  final String video;
+  final String url;
+  final String deadline;
+  final String auto;
+  final String drive;
+  final String movedFrom;
+  final String ref;
+  final List<String> actions; // confirm · publish_now · move
+
+  UploadItem({
+    required this.atText,
+    required this.platform,
+    required this.title,
+    required this.state,
+    required this.label,
+    required this.episode,
+    required this.video,
+    required this.url,
+    required this.deadline,
+    required this.auto,
+    required this.drive,
+    required this.movedFrom,
+    required this.ref,
+    required this.actions,
+  });
+
+  DateTime? get at => DateTime.tryParse(atText.replaceFirst(' ', 'T'));
+
+  factory UploadItem.fromMap(Map<String, dynamic> m) {
+    String s(String k) => (m[k] ?? '').toString();
+    return UploadItem(
+      atText: s('at'),
+      platform: s('platform'),
+      title: s('title'),
+      state: s('state'),
+      label: s('label'),
+      episode: s('episode'),
+      video: s('video'),
+      url: s('url'),
+      deadline: s('deadline'),
+      auto: s('auto'),
+      drive: s('drive'),
+      movedFrom: s('moved_from'),
+      ref: s('ref'),
+      actions: ((m['actions'] as List?) ?? const []).map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+/// 앱에서 누른 예약 조작 (upload_commands). 맥이 1분마다 집어 실행하고 status·result 를 채운다.
+class UploadCommand {
+  final String id;
+  final String channelKey;
+  final String action;
+  final String ref;
+  final String? title;
+  final String? oldSlot;
+  final String? newSlot;
+  final String status; // 대기 · 실행 중 · 완료 · 실패
+  final String? result;
+  final DateTime createdAt;
+
+  UploadCommand({
+    required this.id,
+    required this.channelKey,
+    required this.action,
+    required this.ref,
+    this.title,
+    this.oldSlot,
+    this.newSlot,
+    required this.status,
+    this.result,
+    required this.createdAt,
+  });
+
+  bool get active => status == '대기' || status == '실행 중';
+
+  factory UploadCommand.fromMap(Map<String, dynamic> m) => UploadCommand(
+        id: m['id'] as String,
+        channelKey: m['channel_key'] as String,
+        action: m['action'] as String,
+        ref: m['ref'] as String,
+        title: m['title'] as String?,
+        oldSlot: m['old_slot'] as String?,
+        newSlot: m['new_slot'] as String?,
+        status: m['status'] as String,
+        result: m['result'] as String?,
+        createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
+      );
+}

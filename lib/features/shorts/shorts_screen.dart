@@ -10,6 +10,7 @@ import '../../core/widgets/module_page.dart';
 import 'content_blog.dart';
 import 'content_campaigns.dart';
 import 'shorts_trend.dart';
+import 'shorts_uploads.dart';
 import 'shorts_ypp.dart';
 
 /// 콘텐츠 메뉴 색 하나 — 사이드 메뉴(modules.dart)·머리·세 탭이 같은 네이버 초록(12/09 «통일되게»).
@@ -61,6 +62,11 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   /// 콘텐츠 › Shorts 탭 — 채널별 수익화 진행(12/03) → 채널 추이(12/09) → 총 요약.
   List<Widget> _myChannels() => [
         const YppProgressCard(),
+        // 채널마다 걸린 예약 — 누르면 상세(바로 올리기·시간 옮기기). 12/09
+        const SectionHeader('걸린 예약', subtitle: '채널을 누르면 상세 · 맥이 5분마다 올림'),
+        const Gap(10),
+        const UploadBoardList(),
+        const Gap(20),
         const ShortsTrendCard(),
         const Gap(20),
         ref.watch(shortsProvider).when(

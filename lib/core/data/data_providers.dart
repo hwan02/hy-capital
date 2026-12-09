@@ -50,6 +50,24 @@ final shortsProvider = FutureProvider<List<ShortsChannel>>((ref) async {
   return rows.map<ShortsChannel>(ShortsChannel.fromMap).toList();
 });
 
+/// 채널별 예약 현황 — 맥(scripts/upload_board.py)이 올린다.
+final uploadBoardProvider = FutureProvider<List<UploadBoard>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  final rows = await sb.from('upload_board').select().order('sort', ascending: true);
+  return rows.map<UploadBoard>(UploadBoard.fromMap).toList();
+});
+
+/// 앱에서 누른 예약 조작 — 최근 30개.
+final uploadCommandsProvider = FutureProvider<List<UploadCommand>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  final rows = await sb
+      .from('upload_commands')
+      .select()
+      .order('created_at', ascending: false)
+      .limit(30);
+  return rows.map<UploadCommand>(UploadCommand.fromMap).toList();
+});
+
 final landProvider = FutureProvider<List<LandProject>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   final rows = await sb.from('land_projects').select().order('created_at');
@@ -857,6 +875,8 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(cashFlowsProvider);
   ref.invalidate(airbnbProvider);
   ref.invalidate(shortsProvider);
+  ref.invalidate(uploadBoardProvider);
+  ref.invalidate(uploadCommandsProvider);
   ref.invalidate(landProvider);
   ref.invalidate(auctionProvider);
   ref.invalidate(marketAuctionsProvider);

@@ -7,6 +7,7 @@ import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../models/models.dart';
+import 'shorts_uploads.dart';
 
 /// 유튜브 수익화(YPP) 기준 — 1단계와 광고 수익.
 const _stage1Subs = 500.0, _stage1Views = 3000000.0;
@@ -45,7 +46,12 @@ class YppProgressCard extends ConsumerWidget {
                     '1단계: 구독자 500명, 조회수 300만회'),
             for (final c in channels) ...[
               const Divider(height: 28, color: AppColors.border),
-              _YppRow(_Ypp(c)),
+              // 채널 줄을 누르면 그 채널에 걸린 예약(Shorts «예약»과 같은 시트) — 2026-12-09
+              InkWell(
+                onTap: () => showUploadSheet(context, c.name),
+                borderRadius: BorderRadius.circular(8),
+                child: _YppRow(_Ypp(c)),
+              ),
             ],
           ],
         ),
@@ -101,6 +107,8 @@ class _YppRow extends StatelessWidget {
               const Gap(8),
               if (updated != null)
                 Pill('${Dates.md(updated)} 기준', color: AppColors.textFaint),
+              const Gap(6),
+              const Pill('예약 보기 ›', color: AppColors.sky),
             ]),
           ),
           const Gap(8),
