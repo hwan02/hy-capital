@@ -28,7 +28,7 @@ class ShortsScreen extends ConsumerStatefulWidget {
 }
 
 class _ShortsScreenState extends ConsumerState<ShortsScreen> {
-  int _section = 0; // 0=체험단 · 1=Shorts · 2=블로그
+  int _section = 1; // 0=체험단 · 1=Shorts(처음 열면, 12/09) · 2=블로그
 
   @override
   Widget build(BuildContext context) {
