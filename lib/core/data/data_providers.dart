@@ -181,6 +181,68 @@ final referenceAccountsProvider =
   }
 });
 
+/// 콘텐츠 메뉴(0090) — 추이 그래프는 최근 180일만 받는다(Supabase 한 번에 1000줄).
+String _contentSince() => DateTime.now()
+    .subtract(const Duration(days: 180))
+    .toIso8601String()
+    .substring(0, 10);
+
+/// 콘텐츠 › 체험단. 표(0090) 미생성이면 빈 목록.
+final campaignsProvider = FutureProvider<List<Campaign>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb.from('campaigns').select().order('no');
+    return rows.map<Campaign>(Campaign.fromMap).toList();
+  } catch (_) {
+    return const <Campaign>[];
+  }
+});
+
+/// 콘텐츠 › 블로그 방문자·이웃. 표(0090) 미생성이면 빈 목록.
+final blogStatsProvider = FutureProvider<List<BlogStat>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb
+        .from('blog_stats')
+        .select()
+        .gte('day', _contentSince())
+        .order('day');
+    return rows.map<BlogStat>(BlogStat.fromMap).toList();
+  } catch (_) {
+    return const <BlogStat>[];
+  }
+});
+
+/// 콘텐츠 › 블로그 수수료. 표(0090) 미생성이면 빈 목록.
+final blogRevenueProvider = FutureProvider<List<BlogRevenue>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb
+        .from('blog_revenue')
+        .select()
+        .gte('day', _contentSince())
+        .order('day');
+    return rows.map<BlogRevenue>(BlogRevenue.fromMap).toList();
+  } catch (_) {
+    return const <BlogRevenue>[];
+  }
+});
+
+/// 콘텐츠 › Shorts 채널 추이. 표(0090) 미생성이면 빈 목록.
+final shortsStatsProvider = FutureProvider<List<ShortsStat>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb
+        .from('shorts_stats')
+        .select()
+        .gte('day', _contentSince())
+        .order('day');
+    return rows.map<ShortsStat>(ShortsStat.fromMap).toList();
+  } catch (_) {
+    return const <ShortsStat>[];
+  }
+});
+
 final dividendProvider = FutureProvider<List<DividendHolding>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   final rows = await sb
@@ -815,6 +877,10 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(auctionMarksProvider);
   ref.invalidate(knowledgeProvider);
   ref.invalidate(referenceAccountsProvider);
+  ref.invalidate(campaignsProvider);
+  ref.invalidate(blogStatsProvider);
+  ref.invalidate(blogRevenueProvider);
+  ref.invalidate(shortsStatsProvider);
   ref.invalidate(dividendProvider);
   ref.invalidate(goalsProvider);
   ref.invalidate(assetsProvider);

@@ -19,12 +19,12 @@ class ModuleDef {
 const kModules = <ModuleDef>[
   ModuleDef('/dashboard', 'Dashboard', Icons.dashboard_rounded, AppColors.primary),
   ModuleDef('/money', '자금 흐름', Icons.swap_horiz_rounded, AppColors.gold),
-  // 월급·Shorts·토지는 지금 안 쓴다 — 메뉴에서만 숨긴다(2026-10-31).
+  // 월급·토지는 지금 안 쓴다 — 메뉴에서만 숨긴다(2026-10-31).
   ModuleDef('/salary', '월급', Icons.payments_rounded, AppColors.primary,
       hidden: true),
   ModuleDef('/airbnb', '에비', Icons.house_rounded, AppColors.sky),
-  ModuleDef('/shorts', 'Shorts', Icons.play_circle_fill_rounded, AppColors.rose,
-      hidden: true),
+  // 옛 Shorts — 체험단·Shorts·블로그를 한 메뉴에(2026-12-09). 주소는 그대로.
+  ModuleDef('/shorts', '콘텐츠', Icons.video_library_rounded, AppColors.rose),
   ModuleDef('/land', '토지', Icons.terrain_rounded, Color(0xFFB4844E),
       hidden: true),
   ModuleDef('/auction', '부동산', Icons.location_city_rounded, Color(0xFF14B8A6)),

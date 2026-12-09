@@ -298,3 +298,48 @@ class ModuleTab extends StatelessWidget {
         ),
       );
 }
+
+/// 작은 고르기 칩 — 탭 안의 하위 탭, 필터, 기간 고르기(콘텐츠 메뉴).
+/// [ModuleTab] 보다 한 단계 작다. 가로 스크롤 대신 Wrap 에 넣어 쓴다.
+class ChoicePill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+  final IconData? icon;
+  const ChoicePill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.color = AppColors.sky,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,
+            border: Border.all(
+                color: selected ? color : AppColors.border,
+                width: selected ? 1.4 : 1),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: selected ? color : AppColors.textFaint),
+              const Gap(5),
+            ],
+            Text(label,
+                style: TextStyle(
+                    color: selected ? color : AppColors.textSecondary,
+                    fontSize: AppFont.label,
+                    fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      );
+}

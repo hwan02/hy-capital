@@ -28,6 +28,8 @@
 | 카드 수정/삭제 메뉴 | `RecordMenu` | `builtin_crud.dart:81` |
 | 반응형 그리드 | `ResponsiveGrid` | `module_page.dart:114` |
 | 월별 추이 | `MonthlyTracker` | `lib/core/widgets/monthly_tracker.dart:16` |
+| 날짜별 추이 선그래프 | `TrendChart` + `TrendSeries` | `lib/core/widgets/trend_chart.dart` |
+| 탭 안 하위 탭·필터 칩 | `ChoicePill` (큰 탭은 `ModuleTab`) | `common.dart` |
 
 **포맷:** 금액 표시는 `Won.compact` (`lib/core/format/formatters.dart:4`), D-day는 `Dates.dday` (`formatters.dart:41`), "4.5억"·"45,000만"·"760800000" 파싱은 `parseWon` (`lib/core/format/won_parse.dart`).
 

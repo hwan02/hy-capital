@@ -115,6 +115,16 @@ jobs:
         continue-on-error: true
         run: python3 scripts/airbnb_rent.py
 
+      # ── 블로그 방문자 ────────────────────────────────────
+      # 콘텐츠 › 블로그 추이(blog_stats, 0090). 공개 방문자 그래프가 최근 5일만 줘서
+      # 맥이 꺼져 있는 날도 여기서 받아 둔다. 찍히는 숫자는 누구나 보는 공개 값이다.
+      # 수수료·체험단은 이 맥에서만 된다(launchd com.ssh.hycapital.content).
+      - name: 네이버 블로그 — 방문자·이웃
+        id: blog
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/content_sync.py blog
+
       # ── 알림 ─────────────────────────────────────────────
       # 하루 한 번만. 예약이 늦어 손으로 먼저 돌렸는데 예약분이 뒤늦게
       # 뜨면 같은 알림이 두 번 온다. 오늘(KST) 이미 끝난 실행이 있으면
@@ -159,10 +169,12 @@ jobs:
           p='${{ steps.portal.outcome }}'
           c='${{ steps.cleanup.outcome }}'
           r='${{ steps.rent.outcome }}'
+          b='${{ steps.blog.outcome }}'
           echo "서울도시공간포털: $p"
           echo "정비몽땅:         $c"
           echo "에비 월세:        $r"
-          if [ "$p" != 'success' ] || [ "$c" != 'success' ] || [ "$r" != 'success' ]; then
+          echo "블로그 방문자:    $b"
+          if [ "$p" != 'success' ] || [ "$c" != 'success' ] || [ "$r" != 'success' ] || [ "$b" != 'success' ]; then
             echo '::error::동기화 실패 — 위 스텝 로그를 본다. 슬랙 알림은 별개로 나갔다.'
             exit 1
           fi

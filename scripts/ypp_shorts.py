@@ -4,6 +4,7 @@
 채널 한 줄에 구독자(subscribers)·유효 Shorts 조회수 90일(views)·읽은 날(stats_at).
 Shorts «내 채널» 탭의 수익화 카드와 총 요약이 이 값을 읽는다. Goals 에는 쓰지 않는다
 (2026-12-03 사용자: «goals에 있는거 지워»).
+같은 값을 날짜별로 shorts_stats 에도 남긴다 — «채널 추이» 그래프(0090).
 
   python3 scripts/ypp_shorts.py show
   python3 scripts/ypp_shorts.py set "생명의순간 1219 170000; 요정다이어리 51 100000"
@@ -121,6 +122,7 @@ def upsert(token, ch, subs, views, date):
     rows = call('GET', f'/rest/v1/shorts_channels?name=eq.{q}'
                 '&select=id,subscribers,views', token)
     body = {'subscribers': subs, 'views': views, 'stats_at': date}
+    history(token, ch, subs, views, date)
     if rows:
         r = rows[0]
         call('PATCH', f"/rest/v1/shorts_channels?id=eq.{r['id']}", token, body)
@@ -130,6 +132,24 @@ def upsert(token, ch, subs, views, date):
     body.update({'user_id': user_id(token), 'name': ch, 'platform': 'YouTube'})
     call('POST', '/rest/v1/shorts_channels', token, body)
     print(f'  {ch}: 새로 만듦 구독자 {subs:,} · 조회수 {views:,}')
+
+
+def history(token, ch, subs, views, date):
+    """콘텐츠 › Shorts «채널 추이»가 읽는 하루 한 줄(shorts_stats, 0090). 같은 날은 덮어쓴다.
+    표가 아직 없으면(마이그레이션 전) 한 줄 알리고 채널 값은 그대로 고친다."""
+    req = u.Request(URL + '/rest/v1/shorts_stats?on_conflict=user_id,channel,day',
+                    method='POST',
+                    data=json.dumps({'user_id': user_id(token), 'channel': ch, 'day': date,
+                                     'subscribers': subs, 'views': views}).encode(),
+                    headers={'apikey': ANON, 'Authorization': f'Bearer {token}',
+                             'Content-Type': 'application/json',
+                             'Prefer': 'resolution=merge-duplicates,return=minimal'})
+    try:
+        u.urlopen(req).read()
+    except urllib.error.HTTPError as ex:
+        if ex.code != 404:
+            raise
+        print('  (shorts_stats 표가 없다 — 0090 마이그레이션 전이라 추이는 건너뜀)')
 
 
 def show(token):

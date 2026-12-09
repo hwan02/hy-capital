@@ -2611,3 +2611,166 @@ class MarketAuction {
   /// 지분·대지권 없음·위반건축물·선순위 권리 중 하나라도 있으면 true.
   bool get hasRedFlag => isShare || noLandRight || isIllegalBldg || hasSeniorRights;
 }
+
+/// 체험단 한 건 — 드라이브 «쇼츠/체험단_관리_리스트.xlsx» 사본(campaigns, 0090).
+/// 원본은 엑셀이고 scripts/content_sync.py 가 맞춘다. 앱은 읽기만.
+class Campaign {
+  final int no;
+  final String? platform;
+  final String title;
+  final String? offer;
+  final double? amount;
+  final String? kind;
+  final String? channel;
+  final DateTime? announcedOn;
+  final String? receipt;
+  final DateTime? receivedOn;
+  final DateTime? dueOn;
+  final String? review;
+  final DateTime? uploadedOn;
+  final String? memo;
+  final String? url;
+  final DateTime? syncedAt;
+
+  Campaign({
+    required this.no,
+    this.platform,
+    required this.title,
+    this.offer,
+    this.amount,
+    this.kind,
+    this.channel,
+    this.announcedOn,
+    this.receipt,
+    this.receivedOn,
+    this.dueOn,
+    this.review,
+    this.uploadedOn,
+    this.memo,
+    this.url,
+    this.syncedAt,
+  });
+
+  bool get done => review == '업로드완료';
+
+  /// 마감까지 남은 날. 마감일이 없으면 null.
+  int? get daysLeft {
+    if (dueOn == null) return null;
+    final now = DateTime.now();
+    final d = DateTime(dueOn!.year, dueOn!.month, dueOn!.day);
+    return (d.difference(DateTime(now.year, now.month, now.day)).inHours / 24)
+        .round();
+  }
+
+  /// 엑셀 «진행 상태(자동)» 수식과 같은 규칙. 엑셀에 저장된 값은 저장한 날 기준이라
+  /// 오늘 날짜로 다시 계산한다.
+  String get status {
+    if (done) return '완료';
+    final left = daysLeft;
+    if (left != null && left < 0) return '마감지연';
+    if ((receipt ?? '').endsWith('완료')) return '후기작성대기';
+    return '수령/방문대기';
+  }
+
+  factory Campaign.fromMap(Map<String, dynamic> m) => Campaign(
+        no: _i(m['no']),
+        platform: m['platform'],
+        title: m['title'] ?? '',
+        offer: m['offer'],
+        amount: m['amount'] == null ? null : _d(m['amount']),
+        kind: m['kind'],
+        channel: m['channel'],
+        announcedOn: _date(m['announced_on']),
+        receipt: m['receipt'],
+        receivedOn: _date(m['received_on']),
+        dueOn: _date(m['due_on']),
+        review: m['review'],
+        uploadedOn: _date(m['uploaded_on']),
+        memo: m['memo'],
+        url: m['url'],
+        syncedAt: _date(m['synced_at']),
+      );
+}
+
+/// 블로그 하루 한 줄(blog_stats, 0090). [visitors] 는 공개 방문자 그래프,
+/// 나머지는 그날 읽은 값이라 지난날은 비어 있을 수 있다.
+class BlogStat {
+  final String blog;
+  final DateTime day;
+  final int? visitors;
+  final int? totalVisitors;
+  final int? neighbors;
+  final int? posts;
+
+  BlogStat({
+    required this.blog,
+    required this.day,
+    this.visitors,
+    this.totalVisitors,
+    this.neighbors,
+    this.posts,
+  });
+
+  factory BlogStat.fromMap(Map<String, dynamic> m) => BlogStat(
+        blog: m['blog'],
+        day: DateTime.parse(m['day']),
+        visitors: (m['visitors'] as num?)?.toInt(),
+        totalVisitors: (m['total_visitors'] as num?)?.toInt(),
+        neighbors: (m['neighbors'] as num?)?.toInt(),
+        posts: (m['posts'] as num?)?.toInt(),
+      );
+}
+
+/// 블로그 수수료 하루 한 줄(blog_revenue, 0090) — 브랜드커넥트 쇼핑/여행 커넥트 실적.
+/// [commission] 은 주문 기준 예상 수익이다(정산은 구매확정 뒤).
+class BlogRevenue {
+  final String blog;
+  final DateTime day;
+  final String source;
+  final int clicks;
+  final int orders;
+  final double sales;
+  final double commission;
+
+  BlogRevenue({
+    required this.blog,
+    required this.day,
+    required this.source,
+    required this.clicks,
+    required this.orders,
+    required this.sales,
+    required this.commission,
+  });
+
+  factory BlogRevenue.fromMap(Map<String, dynamic> m) => BlogRevenue(
+        blog: m['blog'],
+        day: DateTime.parse(m['day']),
+        source: m['source'],
+        clicks: _i(m['clicks']),
+        orders: _i(m['orders']),
+        sales: _d(m['sales']),
+        commission: _d(m['commission']),
+      );
+}
+
+/// 유튜브 채널 하루 한 줄(shorts_stats, 0090) — 구독자·유효 Shorts 조회수(90일).
+class ShortsStat {
+  final String channel;
+  final DateTime day;
+  final int subscribers;
+  final int views;
+
+  ShortsStat({
+    required this.channel,
+    required this.day,
+    required this.subscribers,
+    required this.views,
+  });
+
+  factory ShortsStat.fromMap(Map<String, dynamic> m) => ShortsStat(
+        channel: m['channel'],
+        day: DateTime.parse(m['day']),
+        subscribers: _i(m['subscribers']),
+        views: _i(m['views']),
+      );
+}

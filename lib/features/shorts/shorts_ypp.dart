@@ -11,7 +11,8 @@ import '../../models/models.dart';
 /// 유튜브 수익화(YPP) 기준 — 1단계와 광고 수익.
 const _stage1Subs = 500.0, _stage1Views = 3000000.0;
 const _adsSubs = 1000.0, _adsViews = 10000000.0;
-const _order = ['생명의 순간', '요정다이어리', '정치실검'];
+/// 채널 순서 — scripts/ypp_shorts.py CHANNELS 와 같게. «채널 추이»도 이 순서다.
+const kYppChannels = ['생명의 순간', '요정다이어리', '정치실검'];
 
 /// Shorts «내 채널» 맨 위 — 채널별 수익화 진행을 한 번에.
 ///
@@ -28,8 +29,8 @@ class YppProgressCard extends ConsumerWidget {
     if (channels.isEmpty) return const SizedBox.shrink();
     // 채널 순서는 scripts/ypp_shorts.py CHANNELS 와 같게. 모르는 채널은 뒤로.
     int rank(ShortsChannel c) {
-      final i = _order.indexOf(c.name);
-      return i < 0 ? _order.length : i;
+      final i = kYppChannels.indexOf(c.name);
+      return i < 0 ? kYppChannels.length : i;
     }
     channels.sort((a, b) => rank(a).compareTo(rank(b)));
     return Padding(
