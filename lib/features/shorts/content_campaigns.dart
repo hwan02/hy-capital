@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/supabase/supabase_providers.dart';
 import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -23,8 +26,8 @@ const _statusColor = {
 
 /// 콘텐츠 › 체험단 — 드라이브 체험단 리스트를 그대로 보여 준다.
 ///
-/// 엑셀이 원본이다(클립체험단 clip-apply 스킬이 선정 건을 적는다). 앱에서는 고치지 않고
-/// scripts/content_sync.py campaigns 가 하루 두 번 맞춘다(이 맥 launchd, 0090).
+/// 엑셀이 원본이다(클립체험단 clip-apply 스킬이 선정 건을 적는다). 앱에서는 고치지 않는다.
+/// 탭을 열거나 새로고침하면 맥에 «시트 다시 읽기»를 보내고(campaignSyncProvider), 끝나면 목록을 다시 읽는다.
 class CampaignsTab extends ConsumerStatefulWidget {
   const CampaignsTab({super.key});
 
@@ -34,9 +37,64 @@ class CampaignsTab extends ConsumerStatefulWidget {
 
 class _CampaignsTabState extends ConsumerState<CampaignsTab> {
   int _filter = 0; // 0=진행 중 · 1=완료 · 2=전체
+  String? _syncId; // 맥에 보낸 «시트 다시 읽기» 요청
+  String _syncState = ''; // '' · 대기 · 실행 중 · 완료 · 실패
+  String? _syncError;
+  Timer? _poll;
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// 요청이 끝날 때까지 3초마다 보고, 끝나면 체험단 목록을 다시 읽는다(2분 넘으면 그만).
+  void _watch(String id) {
+    if (id == _syncId) return;
+    _syncId = id;
+    _poll?.cancel();
+    final started = DateTime.now();
+    setState(() {
+      _syncState = '대기';
+      _syncError = null;
+    });
+    _poll = Timer.periodic(const Duration(seconds: 3), (t) async {
+      if (!mounted) return t.cancel();
+      try {
+        final r = await ref
+            .read(supabaseProvider)
+            .from('upload_commands')
+            .select('status,result')
+            .eq('id', id)
+            .single();
+        final st = r['status'] as String? ?? '';
+        if (!mounted) return t.cancel();
+        if (st == '완료' || st == '실패') {
+          t.cancel();
+          ref.invalidate(campaignsProvider);
+          setState(() {
+            _syncState = st;
+            _syncError = st == '실패' ? (r['result'] as String?) : null;
+          });
+        } else if (st != _syncState) {
+          setState(() => _syncState = st);
+        }
+      } catch (_) {}
+      if (DateTime.now().difference(started).inMinutes >= 2 && _poll == t && t.isActive) {
+        t.cancel();
+        if (mounted) setState(() => _syncState = '');
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final sync = ref.watch(campaignSyncProvider).asData?.value;
+    if (sync != null && sync != _syncId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _watch(sync);
+      });
+    }
     return ref.watch(campaignsProvider).when(
           loading: AsyncStatus.loading,
           error: AsyncStatus.error,
@@ -121,13 +179,21 @@ class _CampaignsTabState extends ConsumerState<CampaignsTab> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 8,
                   children: [
-                    Text(
-                        '드라이브 체험단_관리_리스트.xlsx 기준'
-                        '${synced == null ? '' : ' · ${Dates.md(synced.toLocal())} '
-                            '${synced.toLocal().hour}시 ${synced.toLocal().minute}분 맞춤'}',
-                        style: const TextStyle(
-                            color: AppColors.textFaint,
-                            fontSize: AppFont.caption)),
+                    if (_syncState == '대기' || _syncState == '실행 중')
+                      const Text('시트 읽는 중…',
+                          style: TextStyle(
+                              color: AppColors.gold, fontSize: AppFont.caption))
+                    else if (_syncState == '실패')
+                      Text('시트를 못 읽었어요${_syncError == null ? '' : ': ${_syncError!.split('\n').last}'}',
+                          style: const TextStyle(
+                              color: AppColors.rose, fontSize: AppFont.caption))
+                    else if (synced != null)
+                      Text(
+                          '${Dates.md(synced.toLocal())} '
+                          '${synced.toLocal().hour}:${synced.toLocal().minute.toString().padLeft(2, '0')} 시트 반영',
+                          style: const TextStyle(
+                              color: AppColors.textFaint,
+                              fontSize: AppFont.caption)),
                     TextButton.icon(
                       onPressed: () => _open(_sheetUrl),
                       icon: const Icon(Icons.open_in_new_rounded, size: 14),

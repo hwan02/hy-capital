@@ -191,6 +191,30 @@ String _contentSince() => DateTime.now()
     .toIso8601String()
     .substring(0, 10);
 
+/// 콘텐츠 › 체험단 새로고침 → 맥에 «드라이브 엑셀 다시 읽기» 요청(upload_commands '체험단'·'sync', 0093).
+/// 맥 scripts/upload_board.py 가 1분 안에 content_sync.py campaigns 를 돌린다. 반환값 = 요청 id(실패면 null).
+/// 2026-12-09 사용자: «체험단 새로고침하면 드라이브 체험단 스프레드시트보고 수정좀 해라».
+final campaignSyncProvider = FutureProvider<String?>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final open = await sb
+        .from('upload_commands')
+        .select('id')
+        .eq('channel_key', '체험단')
+        .inFilter('status', ['대기', '실행 중'])
+        .limit(1);
+    if (open.isNotEmpty) return open.first['id'] as String;
+    final row = await sb
+        .from('upload_commands')
+        .insert({'channel_key': '체험단', 'action': 'sync', 'ref': 'campaigns'})
+        .select('id')
+        .single();
+    return row['id'] as String;
+  } catch (_) {
+    return null;
+  }
+});
+
 /// 콘텐츠 › 체험단. 표(0090) 미생성이면 빈 목록.
 final campaignsProvider = FutureProvider<List<Campaign>>((ref) async {
   final sb = ref.watch(supabaseProvider);
@@ -883,6 +907,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(auctionMarksProvider);
   ref.invalidate(knowledgeProvider);
   ref.invalidate(campaignsProvider);
+  ref.invalidate(campaignSyncProvider);
   ref.invalidate(blogStatsProvider);
   ref.invalidate(blogRevenueProvider);
   ref.invalidate(shortsStatsProvider);
