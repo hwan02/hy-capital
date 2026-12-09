@@ -23,8 +23,9 @@ const kModules = <ModuleDef>[
   ModuleDef('/salary', '월급', Icons.payments_rounded, AppColors.primary,
       hidden: true),
   ModuleDef('/airbnb', '에비', Icons.house_rounded, AppColors.sky),
-  // 옛 Shorts — 체험단·Shorts·블로그를 한 메뉴에(2026-12-09). 주소는 그대로.
-  ModuleDef('/shorts', '콘텐츠', Icons.video_library_rounded, AppColors.rose),
+  // 옛 Shorts — Shorts·체험단·블로그를 한 메뉴에(2026-12-09). 주소는 그대로.
+  // 색은 화면 안 탭과 같은 네이버 초록(shorts_screen.dart _contentC).
+  ModuleDef('/shorts', '콘텐츠', Icons.video_library_rounded, Color(0xFF03C75A)),
   ModuleDef('/land', '토지', Icons.terrain_rounded, Color(0xFFB4844E),
       hidden: true),
   ModuleDef('/auction', '부동산', Icons.location_city_rounded, Color(0xFF14B8A6)),

@@ -12,10 +12,10 @@ import 'content_campaigns.dart';
 import 'shorts_trend.dart';
 import 'shorts_ypp.dart';
 
-const _campaignC = AppColors.gold;
-const _blogC = Color(0xFF03C75A); // 네이버 초록
+/// 콘텐츠 메뉴 색 하나 — 사이드 메뉴(modules.dart)·머리·세 탭이 같은 네이버 초록(12/09 «통일되게»).
+const _contentC = Color(0xFF03C75A);
 
-/// «콘텐츠» 메뉴(옛 Shorts) — 체험단 · Shorts · 블로그 세 탭.
+/// «콘텐츠» 메뉴(옛 Shorts) — Shorts · 체험단 · 블로그 세 탭. 처음 열면 Shorts.
 ///
 /// 2026-12-09 사용자: «shorts탭에 체험단이랑 shorts랑 블로그 각각 탭 하나씩 해서 볼 수 있게 해주고
 /// 메뉴명을 그거 3개다 아우를 수 있는걸로». 주소는 /shorts 그대로(메뉴 숨김 설정·대시보드 링크).
@@ -28,43 +28,32 @@ class ShortsScreen extends ConsumerStatefulWidget {
 }
 
 class _ShortsScreenState extends ConsumerState<ShortsScreen> {
-  int _section = 1; // 0=체험단 · 1=Shorts(처음 열면, 12/09) · 2=블로그
+  int _section = 0; // 0=Shorts · 1=체험단 · 2=블로그
 
   @override
   Widget build(BuildContext context) {
     return ModulePage(
       title: '콘텐츠',
       icon: Icons.video_library_rounded,
-      color: switch (_section) {
-        0 => _campaignC,
-        1 => AppColors.rose,
-        _ => _blogC,
-      },
+      color: _contentC,
       children: [
         Wrap(spacing: 8, runSpacing: 8, children: [
-          ModuleTab(
-              label: '체험단',
-              icon: Icons.card_giftcard_rounded,
-              color: _campaignC,
-              selected: _section == 0,
-              onTap: () => setState(() => _section = 0)),
-          ModuleTab(
-              label: 'Shorts',
-              icon: Icons.play_circle_fill_rounded,
-              color: AppColors.rose,
-              selected: _section == 1,
-              onTap: () => setState(() => _section = 1)),
-          ModuleTab(
-              label: '블로그',
-              icon: Icons.edit_note_rounded,
-              color: _blogC,
-              selected: _section == 2,
-              onTap: () => setState(() => _section = 2)),
+          for (final (i, label, icon) in const [
+            (0, 'Shorts', Icons.play_circle_fill_rounded),
+            (1, '체험단', Icons.card_giftcard_rounded),
+            (2, '블로그', Icons.edit_note_rounded),
+          ])
+            ModuleTab(
+                label: label,
+                icon: icon,
+                color: _contentC,
+                selected: _section == i,
+                onTap: () => setState(() => _section = i)),
         ]),
         const Gap(18),
-        if (_section == 0) const CampaignsTab(),
+        if (_section == 0) ..._myChannels(),
+        if (_section == 1) const CampaignsTab(),
         if (_section == 2) const BlogTab(),
-        if (_section == 1) ..._myChannels(),
       ],
     );
   }
