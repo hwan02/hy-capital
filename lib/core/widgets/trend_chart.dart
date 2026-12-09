@@ -61,6 +61,10 @@ class TrendChart extends StatelessWidget {
     final pad = hi > lo ? (hi - lo) * 0.15 : (hi.abs() * 0.1 + 1);
     lo = fromZero ? 0 : (lo - pad).clamp(0, double.infinity).toDouble();
     hi = hi + pad;
+    // 눈금은 1·2·5×10ⁿ 간격 — «2, 5, 7» 같은 어색한 숫자가 안 나오게 끝을 맞춘다.
+    final step = _niceStep((hi - lo) / 4);
+    lo = (lo / step).floorToDouble() * step;
+    hi = (hi / step).ceilToDouble() * step;
     final xStep = span <= 6 ? 1.0 : (span / 5).ceilToDouble();
     final dots = days.length <= 20;
 
@@ -92,7 +96,7 @@ class TrendChart extends StatelessWidget {
       ],
       gridData: FlGridData(
         drawVerticalLine: false,
-        horizontalInterval: (hi - lo) / 4,
+        horizontalInterval: step,
         getDrawingHorizontalLine: (_) =>
             const FlLine(color: AppColors.border, strokeWidth: 1),
       ),
@@ -105,7 +109,7 @@ class TrendChart extends StatelessWidget {
           sideTitles: SideTitles(
             showTitles: true,
             reservedSize: 44,
-            interval: (hi - lo) / 4,
+            interval: step,
             getTitlesWidget: (v, meta) => SideTitleWidget(
               meta: meta,
               child: Text(_f(v),
@@ -168,6 +172,21 @@ class TrendChart extends StatelessWidget {
         SizedBox(height: height, child: chart),
       ],
     );
+  }
+
+  static double _niceStep(double raw) {
+    if (raw <= 0) return 1;
+    var mag = 1.0;
+    while (mag * 10 <= raw) {
+      mag *= 10;
+    }
+    while (mag > raw) {
+      mag /= 10;
+    }
+    for (final m in const [1, 2, 5, 10]) {
+      if (m * mag >= raw) return (m * mag).clamp(1, double.infinity).toDouble();
+    }
+    return mag * 10;
   }
 
   static String _md(DateTime first, double x) {

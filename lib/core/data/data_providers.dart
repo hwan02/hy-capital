@@ -182,6 +182,7 @@ final referenceAccountsProvider =
 });
 
 /// 콘텐츠 메뉴(0090) — 추이 그래프는 최근 180일만 받는다(Supabase 한 번에 1000줄).
+/// 날짜는 «오래된 → 최근» 순 — supabase order() 기본값은 내림차순이라 ascending 을 꼭 준다.
 String _contentSince() => DateTime.now()
     .subtract(const Duration(days: 180))
     .toIso8601String()
@@ -206,7 +207,7 @@ final blogStatsProvider = FutureProvider<List<BlogStat>>((ref) async {
         .from('blog_stats')
         .select()
         .gte('day', _contentSince())
-        .order('day');
+        .order('day', ascending: true);
     return rows.map<BlogStat>(BlogStat.fromMap).toList();
   } catch (_) {
     return const <BlogStat>[];
@@ -221,7 +222,7 @@ final blogRevenueProvider = FutureProvider<List<BlogRevenue>>((ref) async {
         .from('blog_revenue')
         .select()
         .gte('day', _contentSince())
-        .order('day');
+        .order('day', ascending: true);
     return rows.map<BlogRevenue>(BlogRevenue.fromMap).toList();
   } catch (_) {
     return const <BlogRevenue>[];
@@ -236,7 +237,7 @@ final shortsStatsProvider = FutureProvider<List<ShortsStat>>((ref) async {
         .from('shorts_stats')
         .select()
         .gte('day', _contentSince())
-        .order('day');
+        .order('day', ascending: true);
     return rows.map<ShortsStat>(ShortsStat.fromMap).toList();
   } catch (_) {
     return const <ShortsStat>[];
