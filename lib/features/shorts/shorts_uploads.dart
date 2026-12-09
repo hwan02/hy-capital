@@ -122,6 +122,13 @@ class _BoardCard extends StatelessWidget {
             Pill('대기 $pending', color: AppColors.gold),
             const Gap(6),
           ],
+          if (b.driveRoot.isNotEmpty)
+            IconButton(
+              tooltip: '드라이브 폴더',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.folder_open_rounded, size: 18, color: AppColors.textSecondary),
+              onPressed: () => launchUrl(Uri.parse(b.driveRoot), webOnlyWindowName: '_blank'),
+            ),
           const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint),
         ]),
         const Gap(4),
@@ -262,6 +269,12 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
                 style: const TextStyle(fontSize: AppFont.title, fontWeight: FontWeight.w800)),
             const Gap(4),
             _SyncNote(b.syncedAt),
+            if (b.driveRoot.isNotEmpty) ...[
+              const Gap(10),
+              Align(
+                  alignment: Alignment.centerLeft,
+                  child: _LinkBtn('채널 드라이브 폴더 (완성본 영상)', b.driveRoot)),
+            ],
             const Gap(18),
             const SectionHeader('오늘', subtitle: '아침 8시 슬랙 공유와 같은 줄'),
             const Gap(8),
@@ -347,7 +360,8 @@ class _ItemCard extends ConsumerWidget {
             const Gap(10),
             Wrap(spacing: 8, runSpacing: 8, children: [
               if (i.url.isNotEmpty) _LinkBtn('영상', i.url),
-              if (i.drive.isNotEmpty) _LinkBtn('드라이브', i.drive),
+              if (i.drive.isNotEmpty)
+                _LinkBtn(i.driveName.isEmpty ? '드라이브 폴더' : '드라이브 · ${i.driveName}', i.drive),
               if (busy)
                 const Pill('맥에서 처리 중…', color: AppColors.gold)
               else ...[
@@ -461,7 +475,13 @@ class _LinkBtn extends StatelessWidget {
   Widget build(BuildContext context) => OutlinedButton.icon(
         onPressed: () => launchUrl(Uri.parse(url), webOnlyWindowName: '_blank'),
         icon: const Icon(Icons.open_in_new_rounded, size: 14),
-        label: Text(label, style: const TextStyle(fontSize: AppFont.label)),
+        label: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 240),
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: AppFont.label)),
+        ),
         style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.textSecondary,
             side: const BorderSide(color: AppColors.border),

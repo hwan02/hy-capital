@@ -2707,8 +2707,10 @@ class UploadBoard {
   final List<String> todayLines;
   final List<UploadItem> items;
   final DateTime? syncedAt;
+  final String driveRoot; // 채널 드라이브 폴더 링크
 
   UploadBoard({
+    this.driveRoot = '',
     required this.channelKey,
     required this.channelName,
     required this.plat,
@@ -2730,6 +2732,7 @@ class UploadBoard {
             .map((e) => UploadItem.fromMap(Map<String, dynamic>.from(e as Map)))
             .toList(),
         syncedAt: DateTime.tryParse((m['synced_at'] as String?) ?? '')?.toLocal(),
+        driveRoot: (m['drive_root'] as String?) ?? '',
       );
 
   /// 아직 안 올라간 칸(지금 이후 · 대기 · 실패).
@@ -2750,6 +2753,8 @@ class UploadItem {
   final String deadline;
   final String auto;
   final String drive;
+  final String driveName; // 맞춘 폴더 이름(비면 일정 파일에 적힌 링크)
+  final bool driveGuess; // 날짜·제목으로 맞춘 폴더
   final String movedFrom;
   final String ref;
   final List<String> actions; // confirm · publish_now · move
@@ -2766,6 +2771,8 @@ class UploadItem {
     required this.deadline,
     required this.auto,
     required this.drive,
+    this.driveName = '',
+    this.driveGuess = false,
     required this.movedFrom,
     required this.ref,
     required this.actions,
@@ -2787,6 +2794,8 @@ class UploadItem {
       deadline: s('deadline'),
       auto: s('auto'),
       drive: s('drive'),
+      driveName: s('drive_name'),
+      driveGuess: m['drive_guess'] == true,
       movedFrom: s('moved_from'),
       ref: s('ref'),
       actions: ((m['actions'] as List?) ?? const []).map((e) => e.toString()).toList(),
