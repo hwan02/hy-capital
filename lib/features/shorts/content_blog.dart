@@ -69,7 +69,7 @@ class BlogTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 블로그에 걸린 예약 발행 — 맥(scripts/upload_board.py BLOGS)이 올린다. 12/09
-        const SectionHeader('걸린 예약', subtitle: '누르면 상세 · 맥이 5분마다 올림'),
+        const SectionHeader('걸린 예약'),
         const Gap(10),
         const UploadBoardList(blogs: true),
         const Gap(20),

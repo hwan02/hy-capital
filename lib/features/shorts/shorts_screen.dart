@@ -63,7 +63,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   List<Widget> _myChannels() => [
         const YppProgressCard(),
         // 채널마다 걸린 예약 — 누르면 상세(바로 올리기·시간 옮기기). 12/09
-        const SectionHeader('걸린 예약', subtitle: '채널을 누르면 상세 · 맥이 5분마다 올림'),
+        const SectionHeader('걸린 예약'),
         const Gap(10),
         const UploadBoardList(),
         const Gap(20),

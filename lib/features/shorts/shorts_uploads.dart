@@ -50,7 +50,7 @@ class UploadBoardList extends ConsumerWidget {
         if (boards.isEmpty) {
           return const EmptyState(
               icon: Icons.schedule_rounded,
-              message: '아직 맥에서 올라온 예약 현황이 없습니다.\n맥이 켜져 있으면 5분 안에 채워집니다.');
+              message: '예약 현황 없음');
         }
         final now = DateTime.now();
         final synced = boards
@@ -78,14 +78,11 @@ class _SyncNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = at;
     final stale = t == null || DateTime.now().difference(t).inMinutes > 15;
+    // 평소엔 아무것도 안 적는다(2026-12-09 사용자: 설명 문구 적지 말 것). 오래된 현황일 때만 표시
+    if (!stale) return const SizedBox.shrink();
     return Text(
-      t == null
-          ? '맥 동기화 기록 없음'
-          : '맥 기준 ${_two(t.hour)}:${_two(t.minute)} 현황'
-              '${stale ? ' · 15분 넘게 안 올라옴(맥이 꺼져 있거나 잠자기)' : ''}',
-      style: TextStyle(
-          color: stale ? AppColors.gold : AppColors.textSecondary,
-          fontSize: AppFont.caption),
+      t == null ? '업데이트 안 됨' : '${_two(t.hour)}:${_two(t.minute)} 이후 업데이트 안 됨',
+      style: const TextStyle(color: AppColors.gold, fontSize: AppFont.caption),
     );
   }
 }
@@ -102,7 +99,6 @@ class _BoardCard extends StatelessWidget {
     final failed = up.where((i) => i.state == 'failed').length +
         b.todayLines.where((l) => l.startsWith('❌')).length;
     final next = up.where((i) => i.state != 'failed').toList();
-    final canAct = b.items.any((i) => i.actions.isNotEmpty);
     return GlassCard(
       padding: const EdgeInsets.all(16),
       accent: failed > 0 ? AppColors.rose : (pending > 0 ? AppColors.gold : null),
@@ -132,7 +128,7 @@ class _BoardCard extends StatelessWidget {
           const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint),
         ]),
         const Gap(4),
-        Text('${b.plat}${canAct ? ' · 앱에서 올리기·시간 옮기기 가능' : ''}',
+        Text(b.plat,
             style: const TextStyle(
                 color: AppColors.textSecondary, fontSize: AppFont.caption)),
         const Gap(10),
@@ -243,7 +239,7 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
               AsyncStatus.loading()
             else
               const EmptyState(
-                  icon: Icons.schedule_rounded, message: '이 채널의 예약 현황이 아직 없습니다.'),
+                  icon: Icons.schedule_rounded, message: '예약 현황 없음'),
           ]);
         }
         final mine = cmds.where((c) => c.channelKey == b.channelKey).toList();
@@ -273,10 +269,10 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
               const Gap(10),
               Align(
                   alignment: Alignment.centerLeft,
-                  child: _LinkBtn('채널 드라이브 폴더 (완성본 영상)', b.driveRoot)),
+                  child: _LinkBtn('드라이브 폴더', b.driveRoot)),
             ],
             const Gap(18),
-            const SectionHeader('오늘', subtitle: '아침 8시 슬랙 공유와 같은 줄'),
+            const SectionHeader('오늘'),
             const Gap(8),
             for (final l in b.todayLines)
               Padding(
@@ -285,7 +281,7 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
                     style: const TextStyle(fontSize: AppFont.label)),
               ),
             const Gap(20),
-            const SectionHeader('앞으로 걸린 예약', subtitle: '오늘부터 14일'),
+            const SectionHeader('앞으로 걸린 예약'),
             const Gap(8),
             if (up.isEmpty)
               const Text('없음',
@@ -306,7 +302,7 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
             ],
             if (mine.isNotEmpty) ...[
               const Gap(20),
-              const SectionHeader('앱에서 보낸 요청', subtitle: '맥이 1분 안에 집어 실행합니다'),
+              const SectionHeader('보낸 요청'),
               const Gap(8),
               for (final c in mine.take(6)) _CommandRow(c),
             ],
@@ -383,9 +379,8 @@ class _ItemCard extends ConsumerWidget {
 
   Future<void> _confirmAndSend(BuildContext context, WidgetRef ref, String action) async {
     final what = action == 'confirm'
-        ? '${item.atText}에 공개되도록 유튜브에 예약합니다.\n앱에서 누르는 것이 컨펌으로 처리됩니다.'
-        : '예약을 기다리지 않고 지금 바로 공개합니다.'
-            '${item.state == 'pending' ? '\n앱에서 누르는 것이 컨펌으로 처리됩니다.' : ''}';
+        ? '${item.atText} 예약'
+        : '지금 공개';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -455,7 +450,7 @@ class _ItemCard extends ConsumerWidget {
       ref.invalidate(uploadCommandsProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('보냈습니다. 맥이 1분 안에 실행합니다')));
+            const SnackBar(content: Text('보냈습니다')));
       }
     } catch (e) {
       if (context.mounted) {
