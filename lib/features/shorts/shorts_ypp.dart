@@ -42,8 +42,7 @@ class YppProgressCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SectionHeader('유튜브 수익화',
-                subtitle: '광고 수익: 구독자 1,000명, 유효 Shorts 조회수(90일) 1,000만회\n'
-                    '1단계: 구독자 500명, 조회수 300만회'),
+                subtitle: '유효 Shorts 조회수(90일) 1,000만회'),
             for (final c in channels) ...[
               const Divider(height: 28, color: AppColors.border),
               // 채널 줄을 누르면 그 채널에 걸린 예약(Shorts «예약»과 같은 시트) — 2026-12-09
