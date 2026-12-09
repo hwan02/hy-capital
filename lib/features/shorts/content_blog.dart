@@ -10,6 +10,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../core/widgets/trend_chart.dart';
 import '../../models/models.dart';
+import 'shorts_uploads.dart';
 
 /// 네이버 블로그 둘 — 순서·아이디는 scripts/content_sync.py BLOGS 와 같게.
 class _Blog {
@@ -67,6 +68,11 @@ class BlogTab extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 블로그에 걸린 예약 발행 — 맥(scripts/upload_board.py BLOGS)이 올린다. 12/09
+        const SectionHeader('걸린 예약', subtitle: '누르면 상세 · 맥이 5분마다 올림'),
+        const Gap(10),
+        const UploadBoardList(blogs: true),
+        const Gap(20),
         ResponsiveGrid(minTileWidth: 150, children: [
           StatTile(
               label: '오늘 방문자',

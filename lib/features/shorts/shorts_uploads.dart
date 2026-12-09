@@ -17,7 +17,7 @@ import '../../models/models.dart';
 /// 바로 갈지 … 예약 시간 옮기게». 예약은 맥에만 있어서 맥(scripts/upload_board.py)이 5분마다
 /// upload_board 에 올리고, 버튼은 upload_commands 에 쌓여 맥이 1분 안에 실행한다.
 
-const _plat = {'youtube': '유튜브', 'instagram': '인스타', 'threads': '쓰레드'};
+const _plat = {'youtube': '유튜브', 'instagram': '인스타', 'threads': '쓰레드', 'naver_blog': '블로그'};
 const _wd = ['월', '화', '수', '목', '금', '토', '일'];
 
 Color _stateColor(UploadItem i, DateTime now) {
@@ -33,7 +33,11 @@ String _dayLabel(DateTime d) => '${d.month}/${d.day} (${_wd[d.weekday - 1]})';
 
 /// «예약» 탭 — 채널 카드 목록. 누르면 상세 시트.
 class UploadBoardList extends ConsumerWidget {
-  const UploadBoardList({super.key});
+  /// true = 블로그만(콘텐츠 › 블로그), false = 블로그 뺀 Shorts 채널.
+  final bool blogs;
+  const UploadBoardList({super.key, this.blogs = false});
+
+  static bool isBlog(UploadBoard b) => b.plat.contains('블로그');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,7 +45,8 @@ class UploadBoardList extends ConsumerWidget {
     return async.when(
       loading: AsyncStatus.loading,
       error: AsyncStatus.error,
-      data: (boards) {
+      data: (all) {
+        final boards = all.where((b) => isBlog(b) == blogs).toList();
         if (boards.isEmpty) {
           return const EmptyState(
               icon: Icons.schedule_rounded,
@@ -163,7 +168,7 @@ class _ItemLine extends StatelessWidget {
         const Gap(6),
         Expanded(
           child: Text(
-              '${i.platform == 'youtube' ? '' : '${_plat[i.platform] ?? i.platform} · '}${i.title}',
+              '${i.platform == 'youtube' || i.platform == 'naver_blog' ? '' : '${_plat[i.platform] ?? i.platform} · '}${i.title}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
