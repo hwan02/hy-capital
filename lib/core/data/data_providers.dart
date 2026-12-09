@@ -166,21 +166,6 @@ final knowledgeProvider = FutureProvider<List<KnowledgeNote>>((ref) async {
   }
 });
 
-/// 롤모델 계정. 테이블(0020) 미생성이면 빈 목록.
-final referenceAccountsProvider =
-    FutureProvider<List<ReferenceAccount>>((ref) async {
-  final sb = ref.watch(supabaseProvider);
-  try {
-    final rows = await sb
-        .from('reference_accounts')
-        .select()
-        .order('created_at', ascending: false);
-    return rows.map<ReferenceAccount>(ReferenceAccount.fromMap).toList();
-  } catch (_) {
-    return const <ReferenceAccount>[];
-  }
-});
-
 /// 콘텐츠 메뉴(0090) — 추이 그래프는 최근 180일만 받는다(Supabase 한 번에 1000줄).
 /// 날짜는 «오래된 → 최근» 순 — supabase order() 기본값은 내림차순이라 ascending 을 꼭 준다.
 String _contentSince() => DateTime.now()
@@ -877,7 +862,6 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(marketAuctionsProvider);
   ref.invalidate(auctionMarksProvider);
   ref.invalidate(knowledgeProvider);
-  ref.invalidate(referenceAccountsProvider);
   ref.invalidate(campaignsProvider);
   ref.invalidate(blogStatsProvider);
   ref.invalidate(blogRevenueProvider);
@@ -896,7 +880,6 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(dashboardMetricsProvider);
   ref.invalidate(customModulesProvider);
   ref.invalidate(ipoProvider);
-  ref.invalidate(shortsSlotsProvider);
   ref.invalidate(zonesProvider);
   ref.invalidate(complexesProvider);
   ref.invalidate(latestSurveysProvider);
@@ -1007,13 +990,6 @@ final visitsProvider = FutureProvider<Map<String, List<Visit>>>((ref) async {
     out.putIfAbsent(v.complexId, () => []).add(v);
   }
   return out;
-});
-
-/// 숏폼 편성표 — 날짜순.
-final shortsSlotsProvider = FutureProvider<List<ShortsSlotRow>>((ref) async {
-  final sb = ref.watch(supabaseProvider);
-  final rows = await sb.from('shorts_slots').select().order('slot_date');
-  return rows.map<ShortsSlotRow>(ShortsSlotRow.fromMap).toList();
 });
 
 /// 책 트리. 테이블(0042) 미생성이면 빈 목록.
