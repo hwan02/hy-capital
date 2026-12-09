@@ -14,7 +14,7 @@ const _adsSubs = 1000.0, _adsViews = 10000000.0;
 /// 채널 순서 — scripts/ypp_shorts.py CHANNELS 와 같게. «채널 추이»도 이 순서다.
 const kYppChannels = ['생명의 순간', '요정다이어리', '정치실검'];
 
-/// Shorts «내 채널» 맨 위 — 채널별 수익화 진행을 한 번에.
+/// 콘텐츠 › Shorts 탭 맨 위 — 채널별 수익화 진행을 한 번에.
 ///
 /// shorts_channels 의 구독자(subscribers)·유효 Shorts 조회수 90일(views)을 읽는다.
 /// 매일 갱신은 scripts/ypp_shorts.py(스킬 hy-ypp).

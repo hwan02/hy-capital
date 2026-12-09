@@ -2,7 +2,7 @@
 """유튜브 채널 수익화(YPP) 진행상황을 Shorts 채널(shorts_channels)에 적는다.
 
 채널 한 줄에 구독자(subscribers)·유효 Shorts 조회수 90일(views)·읽은 날(stats_at).
-Shorts «내 채널» 탭의 수익화 카드와 총 요약이 이 값을 읽는다. Goals 에는 쓰지 않는다
+콘텐츠 › Shorts 탭의 수익화 카드와 총 요약이 이 값을 읽는다. Goals 에는 쓰지 않는다
 (2026-12-03 사용자: «goals에 있는거 지워»).
 같은 값을 날짜별로 shorts_stats 에도 남긴다 — «채널 추이» 그래프(0090).
 
@@ -208,7 +208,7 @@ def main():
     token = login()
     if a.cmd == 'show':
         if not token:
-            sys.exit('이 맥에서 앱 로그인 실패 — 앱 Shorts «내 채널»에서 본다.')
+            sys.exit('이 맥에서 앱 로그인 실패 — 앱 콘텐츠 › Shorts 탭에서 본다.')
         show(token)
         return
     rows = parse(a.values)

@@ -13,7 +13,7 @@ import 'shorts_ypp.dart';
 /// 채널 선 색 — kYppChannels 순서. 모르는 채널은 회색.
 const _channelColors = [AppColors.rose, AppColors.violet, AppColors.sky];
 
-/// Shorts «내 채널» — 채널별 구독자·유효 Shorts 조회수(90일) 추이.
+/// 콘텐츠 › Shorts 탭 — 채널별 구독자·유효 Shorts 조회수(90일) 추이.
 ///
 /// shorts_stats(0090)를 읽는다. 하루 한 줄은 scripts/ypp_shorts.py(스킬 hy-ypp)가
 /// 수익화 숫자를 고칠 때 같이 남긴다(2026-12-09 사용자: «shorts에는 추이 볼 수 있게»).

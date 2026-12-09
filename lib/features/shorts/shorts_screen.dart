@@ -69,7 +69,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     );
   }
 
-  /// Shorts «내 채널» — 채널별 수익화 진행(12/03) → 채널 추이(12/09) → 총 요약.
+  /// 콘텐츠 › Shorts 탭 — 채널별 수익화 진행(12/03) → 채널 추이(12/09) → 총 요약.
   List<Widget> _myChannels() => [
         const YppProgressCard(),
         const ShortsTrendCard(),
