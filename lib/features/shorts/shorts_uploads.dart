@@ -40,8 +40,10 @@ class UploadBoardList extends ConsumerWidget {
   static bool isBlog(UploadBoard b) => b.plat.contains('블로그');
 
   /// 맥(upload_share.CHANNELS)이 plat 앞에 '쿠팡파트너스'를 붙여 올린다(자취픽·차템픽, 12/10).
-  static String groupOf(UploadBoard b) =>
-      isBlog(b) ? 'blog' : (b.plat.contains('쿠팡파트너스') ? 'coupang' : 'shorts');
+  /// 'coupang_stats'는 채널이 아니라 쿠팡파트너스 요약 숫자(scripts/coupang_stats.py)라 어느 목록에도 안 넣는다.
+  static String groupOf(UploadBoard b) => b.channelKey == 'coupang_stats'
+      ? 'stats'
+      : isBlog(b) ? 'blog' : (b.plat.contains('쿠팡파트너스') ? 'coupang' : 'shorts');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
