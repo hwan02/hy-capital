@@ -181,6 +181,9 @@ def parse(subject, text, sent):
         m = PAID.search(flat)
         out['payout'] = int(m.group(1).replace(',', '')) if m else None
         out['paid_on'] = sent
+        # 본문에 나온 날짜들(진단·박수 찾기용) — 금액·이름은 아니다.
+        out['dates'] = sorted({d for d in (ko_date(m.group(0), sent.year) for m in re.finditer(
+            r'(?:\d{4}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일', flat)) if d})
         return out
 
     # 호스트가 «받는» 돈 — 「호스트 수령 대금」 표의 마지막 줄 「호스트 수입 ₩…」.
@@ -434,6 +437,11 @@ def main():
         if not stay:
             if p['paid_on'] - datetime.timedelta(days=1) >= START:
                 lost_days.append(p['paid_on'])
+                # 진단 — 날짜만(금액·이름·코드 없음)
+                near = [f'{a.month}/{a.day}~{b.month}/{b.day}' for a, b in stays
+                        if p['paid_on'] - datetime.timedelta(days=40) <= a <= p['paid_on']]
+                print(f"  [지급 {p['paid_on']}] 본문 날짜 {[str(d) for d in p.get('dates', [])]}"
+                      f" · 본문 박수 {p['nights']} · 앞 40일 대화 숙박 {near}")
             continue
         checkin, checkout = stay
         nights = (checkout - checkin).days
