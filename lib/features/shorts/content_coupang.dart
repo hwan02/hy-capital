@@ -56,11 +56,26 @@ class _Post {
   int get views => n(ig, 'views') + n(th, 'views');
 }
 
+/// 쿠팡파트너스 리포트의 채널 아이디 하나 — 맥이 파트너스 화면(로그인된 Orca 프로필)에서 읽는다(12/10).
+class _Sub {
+  final int clicks;
+  final int orders;
+  final int commission;
+  final String updated; // 쿠팡 «최근 업데이트» 날짜
+  _Sub(this.clicks, this.orders, this.commission, this.updated);
+  factory _Sub.fromMap(Map m) {
+    int n(String k) => (m[k] as num?)?.toInt() ?? 0;
+    return _Sub(n('clicks'), n('orders'), n('commission'), (m['updated'] ?? '').toString());
+  }
+}
+
 class _Stats {
   final List<_Post> posts;
   final String checkedAt;
   final List<String> notes;
-  _Stats(this.posts, this.checkedAt, this.notes);
+  final Map<String, _Sub>? subs; // null = 아직 못 읽음
+  final String subsFrom;
+  _Stats(this.posts, this.checkedAt, this.notes, this.subs, this.subsFrom);
 }
 
 /// 맥 scripts/coupang_stats.py 가 upload_board 의 'coupang_stats' 한 줄로 올린다(하루 4번 + 5분마다 다시 올림).
@@ -74,12 +89,19 @@ final _coupangStatsProvider = FutureProvider<_Stats?>((ref) async {
       .maybeSingle();
   if (row == null) return null;
   final lines = ((row['today_lines'] as List?) ?? const []).map((e) => e.toString()).toList();
+  final items = ((row['items'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  final cp = items.where((m) => m['kind'] == 'coupang').firstOrNull; // 쿠팡 리포트 한 칸(posts 와 같이 온다)
   return _Stats(
-    ((row['items'] as List?) ?? const [])
-        .map((e) => _Post.fromMap(Map<String, dynamic>.from(e as Map)))
-        .toList(),
+    items.where((m) => m['kind'] != 'coupang').map(_Post.fromMap).toList(),
     lines.isNotEmpty ? lines.first : '',
     lines.length > 1 ? lines.sublist(1) : const [],
+    cp == null
+        ? null
+        : {
+            for (final e in Map<String, dynamic>.from(cp['subids'] as Map? ?? const {}).entries)
+              e.key: _Sub.fromMap(e.value as Map)
+          },
+    (cp?['start'] ?? '').toString(),
   );
 });
 
@@ -87,7 +109,7 @@ String _d(DateTime? t) => t == null ? '-' : '${t.month}/${t.day} ${t.hour.toStri
 
 /// 콘텐츠 › 쿠팡파트너스 — 위에 합계, 계정 카드, 게시물별 숫자, 맨 아래 걸린 예약.
 /// 2026-12-10 사용자: «쿠팡파트너스 몇 건 올렸고 등등 요약 정보는 보여줘라, 조회수도 체크 되잖아».
-/// 클릭·주문·수익은 쿠팡파트너스 Open API 키가 생기면 채운다(지금은 자리만).
+/// 클릭·주문·수익은 맥이 쿠팡파트너스 리포트(로그인된 Orca 프로필)에서 채널 아이디별로 읽는다(12/10 «거기서 알아서 가져와서 넣어»).
 class CoupangTab extends ConsumerWidget {
   const CoupangTab({super.key});
 
@@ -125,6 +147,11 @@ class _Body extends StatelessWidget {
     final posts = s.posts;
     final total = posts.fold<int>(0, (a, p) => a + p.posts);
     final views = posts.fold<int>(0, (a, p) => a + p.views);
+    final subs = s.subs;
+    final clicks = subs?.values.fold<int>(0, (a, x) => a + x.clicks) ?? 0;
+    final orders = subs?.values.fold<int>(0, (a, x) => a + x.orders) ?? 0;
+    final commission = subs?.values.fold<int>(0, (a, x) => a + x.commission) ?? 0;
+    final updated = subs?.values.map((x) => x.updated).fold<String>('', (a, x) => x.compareTo(a) > 0 ? x : a) ?? '';
     final today = posts
         .where((p) => p.at != null && p.at!.year == now.year && p.at!.month == now.month && p.at!.day == now.day)
         .fold<int>(0, (a, p) => a + p.posts);
@@ -135,16 +162,24 @@ class _Body extends StatelessWidget {
           StatTile(label: '총 게시', value: '$total건', icon: Icons.post_add_rounded, color: AppColors.violet),
           StatTile(label: '총 조회수', value: '${Won.compact(views)}회', icon: Icons.visibility_rounded, color: AppColors.sky),
           StatTile(label: '오늘 게시', value: '$today건', icon: Icons.today_rounded, color: AppColors.primary),
-          const StatTile(label: '클릭 · 수익', value: 'API 키 발급 후 표시', icon: Icons.payments_rounded, color: AppColors.gold),
+          StatTile(
+              label: '클릭 · 수익',
+              value: subs == null ? '읽는 중' : '$clicks회 · ${Won.compact(commission)}원',
+              icon: Icons.payments_rounded,
+              color: AppColors.gold),
         ]),
         const Gap(6),
         Text('조회수는 ${s.checkedAt.isEmpty ? '-' : s.checkedAt} 기준 · 인스타 인사이트 + 스레드 글 조회',
             style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
+        if (subs != null)
+          Text(
+              '쿠팡 리포트 ${s.subsFrom.length >= 10 ? '${s.subsFrom.substring(5).replaceAll('-', '/')}부터' : ''} · 주문 $orders건 · 쿠팡 최근 업데이트 ${updated.isEmpty ? '-' : updated} (클릭·주문은 쿠팡이 늦게 반영)',
+              style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
         for (final n in s.notes)
           Text('⚠ $n', style: const TextStyle(fontSize: AppFont.caption, color: AppColors.rose)),
         const Gap(18),
         ResponsiveGrid(minTileWidth: 320, children: [
-          for (final a in _accs) _AccCard(a, posts.where((p) => p.account == a.key).toList()),
+          for (final a in _accs) _AccCard(a, posts.where((p) => p.account == a.key).toList(), subs),
         ]),
       ],
     );
@@ -154,7 +189,8 @@ class _Body extends StatelessWidget {
 class _AccCard extends StatelessWidget {
   final _Acc a;
   final List<_Post> posts;
-  const _AccCard(this.a, this.posts);
+  final Map<String, _Sub>? subs;
+  const _AccCard(this.a, this.posts, this.subs);
 
   @override
   Widget build(BuildContext context) {
@@ -185,8 +221,12 @@ class _AccCard extends StatelessWidget {
             Pill('마지막 게시 ${_d(last)}', color: AppColors.primary),
           ]),
           const Gap(6),
-          Text('클릭·주문·수익(${a.subIds.join(' · ')}): API 키 발급 후 표시',
-              style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
+          for (final id in a.subIds)
+            Text(
+                subs?[id] == null
+                    ? '$id: 쿠팡 리포트 읽는 중'
+                    : '$id: 클릭 ${subs![id]!.clicks}회 · 주문 ${subs![id]!.orders}건 · 수익 ${Won.plain(subs![id]!.commission)}',
+                style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary)),
           const Gap(12),
           if (sorted.isEmpty)
             const Text('아직 게시물 없음', style: TextStyle(fontSize: AppFont.label, color: AppColors.textFaint)),
