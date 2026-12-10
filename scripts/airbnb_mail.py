@@ -22,6 +22,7 @@
          체크인 날에는 메일이 아니라 그 표를 보고 넣는다.
       ② 그래도 없는 예약은 체크인 다음 날 오는 «대금 지급» 메일(확인 코드·수령액)과
          게스트 대화 메일 제목의 「예약(11월 12일~18일)」로 체크인일·박수를 찾아 넣는다.
+      ③ 숙박에 묶이지 않는 지급(보상금·위약금 등)은 지급일에 «추가지급»으로 넣는다.
   · 로그도 공개다 — 게스트 이름·금액은 찍지 않는다. 건수만.
 
     python3 scripts/airbnb_mail.py              # 넣는다
@@ -69,16 +70,6 @@ PAID = re.compile(r'지급 총액\s*:?\s*₩\s?([\d,]+)')
 STAY = re.compile(r'예약\((\d{1,2})월\s*(\d{1,2})일\s*~\s*(?:(\d{1,2})월\s*)?(\d{1,2})일\)')
 # 확정 메일 「게스트」 아래 줄 — 「성인 4명」「성인 2명, 어린이 1명」「2 adults」
 GUESTS = re.compile(r'(성인|어린이|유아|반려동물)\s*\d+\s*명|\d+\s*(adults?|guests?)', re.I)
-
-
-SUBJECTS = []   # (제목, Date 머리) — --diag 용
-
-
-def mask(s):
-    """공개 로그용 — 님 앞 이름·금액·확인 코드를 가린다."""
-    s = re.sub(r'\S+\s*님', '○○님', s)
-    s = re.sub(r'₩\s?[\d,]+|[\d,]{4,}\s*원', '₩…', s)
-    return CODE.sub('HM…', s)
 
 
 def env(key):
@@ -191,9 +182,6 @@ def parse(subject, text, sent):
         m = PAID.search(flat)
         out['payout'] = int(m.group(1).replace(',', '')) if m else None
         out['paid_on'] = sent
-        # 본문에 나온 날짜들(진단·박수 찾기용) — 금액·이름은 아니다.
-        out['dates'] = sorted({d for d in (ko_date(m.group(0), sent.year) for m in re.finditer(
-            r'(?:\d{4}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일', flat)) if d})
         return out
 
     # 호스트가 «받는» 돈 — 「호스트 수령 대금」 표의 마지막 줄 「호스트 수입 ₩…」.
@@ -228,7 +216,6 @@ def fetch(days):
         raw = next((x[1] for x in hd if isinstance(x, tuple)), b'')
         hdr = email.message_from_bytes(raw)
         subj = decode(hdr['Subject'])
-        SUBJECTS.append((subj, hdr['Date']))
         st = STAY.search(subj)
         if st:
             stays.add((st.groups(), hdr['Date']))
@@ -438,7 +425,7 @@ def main():
     # ③ 그래도 없는 예약 — 체크인 다음 날 오는 «대금 지급» 메일로 채운다.
     #    확인 코드·수령액은 지급 메일에서, 체크인일·박수는 게스트 대화 제목에서.
     by_payout = 0
-    lost_days = []
+    extra_days = []
     for _, p in parsed:
         if p['kind'] != 'payout' or not (p['code'] and p['payout']):
             continue
@@ -446,13 +433,24 @@ def main():
             continue                 # 확정 메일·표로 이미 다룬 예약 (표에서 취소된 것 포함)
         stay = stay_for_payout(p['paid_on'], stays)
         if not stay:
-            if p['paid_on'] - datetime.timedelta(days=1) >= START:
-                lost_days.append(p['paid_on'])
-                # 진단 — 날짜만(금액·이름·코드 없음)
-                near = [f'{a.month}/{a.day}~{b.month}/{b.day}' for a, b in stays
-                        if p['paid_on'] - datetime.timedelta(days=40) <= a <= p['paid_on']]
-                print(f"  [지급 {p['paid_on']}] 본문 날짜 {[str(d) for d in p.get('dates', [])]}"
-                      f" · 본문 박수 {p['nights']} · 앞 40일 대화 숙박 {near}")
+            # 숙박에 묶이지 않는 지급 — 게스트가 낸 보상금(해결 센터), 취소 위약금, 조정금 등.
+            # 12/5 보상금이 «숙박을 못 찾았다»며 버려져 앱에 안 보였다. 받은 돈은 받은 날
+            # «추가지급»으로 넣는다(박수 0 — 예약 건수·박수에는 안 섞인다).
+            if p['paid_on'] < START:
+                continue
+            dup = sb(f"/rest/v1/airbnb_transactions?select=id&memo=ilike.*{p['code']}*", token=tok) \
+                or sb(f"/rest/v1/airbnb_transactions?select=id&unit_id=eq.{default['id']}"
+                      f"&txn_date=eq.{p['paid_on']}&extra_income=eq.{p['payout']}", token=tok)
+            if dup:
+                continue
+            if not dry:
+                sb('/rest/v1/airbnb_transactions', 'POST', {
+                    'user_id': uid, 'unit_id': default['id'],
+                    'txn_date': p['paid_on'].isoformat(), 'nights': 0,
+                    'extra_income': p['payout'],
+                    'memo': f"지급 {p['code']} ({TAG}·지급, 숙박 없음 — 보상금 등)",
+                }, token=tok)
+            extra_days.append(p['paid_on'])
             continue
         checkin, checkout = stay
         nights = (checkout - checkin).days
@@ -480,25 +478,18 @@ def main():
         for _, p in parsed:
             if p['kind'] == 'payout' and p['code']:
                 hit = sb(f"/rest/v1/airbnb_transactions?select=txn_date&memo=ilike.*{p['code']}*", token=tok)
-                if p['code'] not in saved:
-                    for subj, dh in SUBJECTS:
-                        try:
-                            d = email.utils.parsedate_to_datetime(dh).astimezone(KST).date()
-                        except (TypeError, ValueError):
-                            continue
-                        if p['paid_on'] - datetime.timedelta(days=10) <= d <= p['paid_on']:
-                            print(f'     {d} {mask(subj)[:60]}')
                 print(f"  [지급 {p['paid_on']}] 코드가 장부 메모에 {'있음 ' + str([h['txn_date'] for h in hit]) if hit else '없음'}"
                       f" · 예약 표에 {'있음' if p['code'] in saved else '없음'}")
     pre = '[dry] ' if dry else ''
     print(f'{pre}에비 메일 {len(mails)}통 — 예약 추가 {added} · 지급 메일로 추가 {by_payout}'
+          f' · 추가지급 {len(extra_days)}'
           f' · 이미 있음 {skipped} · 체크인 전 {len(wait_days)} · 취소 반영 {removed} · 못 읽음 {unread}')
     if has_table:
         print(f'  예약 표: 새로 적음 {stored} · 메일이 밀려나 표에서 꺼냄 {from_table}')
     md = lambda ds: ', '.join(f'{d.month}/{d.day}' for d in sorted(set(ds))) or '없음'
     print(f'  체크인 기다리는 날: {md(wait_days)}')
-    if lost_days:
-        print(f'  지급 메일은 왔는데 박수를 못 찾은 날(손으로 확인): {md(lost_days)}')
+    if extra_days:
+        print(f'  숙박 없는 지급(보상금 등) → 추가지급으로 넣음: {md(extra_days)}')
     print(f'  {START.month}/{START.day} 전 체크인(손으로 넣던 것, 건너뜀) 최근: {md(sorted(early_days)[-5:])}')
 
 
