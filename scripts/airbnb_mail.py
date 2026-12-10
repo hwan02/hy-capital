@@ -457,6 +457,20 @@ def main():
                 'status': 'confirmed', 'entered_at': now}, token=tok)
         by_payout += 1
 
+    if '--diag' in sys.argv:
+        # 날짜·박수만(금액·이름·코드 없음) — 공개 로그에서 «무엇이 빠졌나»를 본다.
+        since = (today - datetime.timedelta(days=30)).isoformat()
+        tx = sb(f"/rest/v1/airbnb_transactions?select=txn_date,nights,payout,memo"
+                f"&txn_date=gte.{since}&order=txn_date", token=tok) or []
+        print('  [장부 최근 30일]', [f"{t['txn_date'][5:]}/{t['nights']}박/{'수입' if float(t['payout'] or 0) > 0 else '0'}"
+                                   f"/{'메일' if TAG in (t.get('memo') or '') else '손'}" for t in tx])
+        print('  [예약 표 최근]', sorted(f"{r['checkin'][5:]}/{r['nights']}박/{r['status'][:4]}/{'넣음' if r.get('entered_at') else '-'}"
+                                      for r in saved.values() if r['checkin'] >= since))
+        for _, p in parsed:
+            if p['kind'] == 'payout' and p['code']:
+                hit = sb(f"/rest/v1/airbnb_transactions?select=txn_date&memo=ilike.*{p['code']}*", token=tok)
+                print(f"  [지급 {p['paid_on']}] 코드가 장부 메모에 {'있음 ' + str([h['txn_date'] for h in hit]) if hit else '없음'}"
+                      f" · 예약 표에 {'있음' if p['code'] in saved else '없음'}")
     pre = '[dry] ' if dry else ''
     print(f'{pre}에비 메일 {len(mails)}통 — 예약 추가 {added} · 지급 메일로 추가 {by_payout}'
           f' · 이미 있음 {skipped} · 체크인 전 {len(wait_days)} · 취소 반영 {removed} · 못 읽음 {unread}')

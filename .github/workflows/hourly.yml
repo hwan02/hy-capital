@@ -18,6 +18,10 @@ on:
   schedule:
     - cron: '41 * * * *'     # 정각을 비껴서(정각은 GitHub 가 제일 많이 미룬다)
   workflow_dispatch:
+    inputs:
+      diag:
+        description: '에비 메일 진단(날짜·박수만 찍는다)'
+        type: boolean
 
 permissions:
   contents: read
@@ -56,7 +60,7 @@ jobs:
           KAKAO_MAIL_APP_PASSWORD: ${{ secrets.KAKAO_MAIL_APP_PASSWORD }}
         run: |
           if [ -z "$KAKAO_MAIL_APP_PASSWORD" ]; then echo '메일 시크릿 없음 — 건너뜀'; exit 0; fi
-          python3 scripts/airbnb_mail.py
+          python3 scripts/airbnb_mail.py ${{ inputs.diag && '--diag' || '' }}
 
       - name: 결과
         if: always()
