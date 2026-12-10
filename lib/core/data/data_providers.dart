@@ -201,6 +201,7 @@ final campaignSyncProvider = FutureProvider<String?>((ref) async {
         .from('upload_commands')
         .select('id')
         .eq('channel_key', '체험단')
+        .eq('action', 'sync')
         .inFilter('status', ['대기', '실행 중'])
         .limit(1);
     if (open.isNotEmpty) return open.first['id'] as String;
@@ -223,6 +224,38 @@ final campaignsProvider = FutureProvider<List<Campaign>>((ref) async {
     return rows.map<Campaign>(Campaign.fromMap).toList();
   } catch (_) {
     return const <Campaign>[];
+  }
+});
+
+/// 콘텐츠 › 체험단 › 체험단 탐색. 표(0094) 미생성이면 빈 목록.
+final trialFindsProvider = FutureProvider<List<TrialFind>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb
+        .from('trial_finds')
+        .select()
+        .order('deadline', ascending: true)
+        .limit(1000);
+    return rows.map<TrialFind>(TrialFind.fromMap).toList();
+  } catch (_) {
+    return const <TrialFind>[];
+  }
+});
+
+/// 가장 최근 «탐색» 요청 한 줄(upload_commands). 없으면 null.
+final trialScanProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb
+        .from('upload_commands')
+        .select('id,status,result,created_at,done_at')
+        .eq('channel_key', '체험단')
+        .eq('action', 'explore')
+        .order('created_at', ascending: false)
+        .limit(1);
+    return rows.isEmpty ? null : Map<String, dynamic>.from(rows.first);
+  } catch (_) {
+    return null;
   }
 });
 
@@ -908,6 +941,8 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(knowledgeProvider);
   ref.invalidate(campaignsProvider);
   ref.invalidate(campaignSyncProvider);
+  ref.invalidate(trialFindsProvider);
+  ref.invalidate(trialScanProvider);
   ref.invalidate(blogStatsProvider);
   ref.invalidate(blogRevenueProvider);
   ref.invalidate(shortsStatsProvider);

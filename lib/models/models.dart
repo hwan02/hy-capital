@@ -2844,3 +2844,87 @@ class UploadCommand {
         createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
       );
 }
+
+/// 체험단 탐색에서 찾은 «지금 신청할 수 있는» 캠페인(trial_finds, 0094). 맥 scripts/trial_board.py 가 채운다.
+class TrialFind {
+  final String id;
+  final String site;
+  final String siteName;
+  final String itemId;
+  final String title;
+  final String? url;
+  final String? kind;
+  final String? channel;
+  final String? offer;
+  final int? price;
+  final DateTime? deadline;
+  final String? region;
+  final int? quota;
+  final int? applicants;
+  final String? note;
+  final String? image;
+  final String how; // auto · claude · iphone
+  final String state; // 새로 · 신청 요청 · 신청 중 · 신청완료 · 멈춤 · 실패 · 건너뜀
+  final String? result;
+  final DateTime? scanAt;
+
+  TrialFind({
+    required this.id,
+    required this.site,
+    required this.siteName,
+    required this.itemId,
+    required this.title,
+    this.url,
+    this.kind,
+    this.channel,
+    this.offer,
+    this.price,
+    this.deadline,
+    this.region,
+    this.quota,
+    this.applicants,
+    this.note,
+    this.image,
+    required this.how,
+    required this.state,
+    this.result,
+    this.scanAt,
+  });
+
+  /// 앱에서 골라 신청할 수 있는가(아이폰 앱 전용은 밤 10시 자동, 신청 중·끝난 건 안 됨).
+  bool get selectable =>
+      how != 'iphone' && const {'새로', '멈춤', '실패'}.contains(state);
+  bool get busy => state == '신청 요청' || state == '신청 중';
+  String get ref => '$site:$itemId';
+
+  int? get daysLeft {
+    if (deadline == null) return null;
+    final now = DateTime.now();
+    return DateTime(deadline!.year, deadline!.month, deadline!.day)
+        .difference(DateTime(now.year, now.month, now.day))
+        .inDays;
+  }
+
+  factory TrialFind.fromMap(Map<String, dynamic> m) => TrialFind(
+        id: m['id'],
+        site: m['site'] ?? '',
+        siteName: m['site_name'] ?? m['site'] ?? '',
+        itemId: m['item_id'] ?? '',
+        title: m['title'] ?? '',
+        url: m['url'],
+        kind: m['kind'],
+        channel: m['channel'],
+        offer: m['offer'],
+        price: (m['price'] as num?)?.toInt(),
+        deadline: _date(m['deadline']),
+        region: m['region'],
+        quota: (m['quota'] as num?)?.toInt(),
+        applicants: (m['applicants'] as num?)?.toInt(),
+        note: m['note'],
+        image: m['image'],
+        how: m['how'] ?? 'claude',
+        state: m['state'] ?? '새로',
+        result: m['result'],
+        scanAt: _date(m['scan_at']),
+      );
+}

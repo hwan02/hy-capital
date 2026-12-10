@@ -12,6 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
+import 'content_trial_explore.dart';
 
 /// 드라이브 «쇼츠/체험단_관리_리스트.xlsx» — 체험단 원본.
 const _sheetUrl =
@@ -37,6 +38,7 @@ class CampaignsTab extends ConsumerStatefulWidget {
 
 class _CampaignsTabState extends ConsumerState<CampaignsTab> {
   int _filter = 0; // 0=진행 중 · 1=완료 · 2=전체
+  bool _explore = false; // «체험단 탐색» 화면
   String? _syncId; // 맥에 보낸 «시트 다시 읽기» 요청
   String _syncState = ''; // '' · 대기 · 실행 중 · 완료 · 실패
   String? _syncError;
@@ -87,8 +89,20 @@ class _CampaignsTabState extends ConsumerState<CampaignsTab> {
     });
   }
 
+  Widget _exploreButton() => Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          onPressed: () => setState(() => _explore = true),
+          icon: const Icon(Icons.travel_explore_rounded, size: 18),
+          label: const Text('체험단 탐색'),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    if (_explore) {
+      return TrialExploreView(onBack: () => setState(() => _explore = false));
+    }
     final sync = ref.watch(campaignSyncProvider).asData?.value;
     if (sync != null && sync != _syncId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -100,11 +114,17 @@ class _CampaignsTabState extends ConsumerState<CampaignsTab> {
           error: AsyncStatus.error,
           data: (all) {
             if (all.isEmpty) {
-              return const EmptyState(
-                icon: Icons.card_giftcard_rounded,
-                message: '체험단이 아직 없어요.\n'
-                    '드라이브 체험단 리스트를 맞추면 여기에 보여요.',
-              );
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _exploreButton(),
+                    const Gap(14),
+                    const EmptyState(
+                      icon: Icons.card_giftcard_rounded,
+                      message: '체험단이 아직 없어요.\n'
+                          '드라이브 체험단 리스트를 맞추면 여기에 보여요.',
+                    ),
+                  ]);
             }
             final todo = all.where((c) => !c.done).toList()
               ..sort((a, b) => (a.dueOn ?? DateTime(9999))
@@ -131,6 +151,8 @@ class _CampaignsTabState extends ConsumerState<CampaignsTab> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _exploreButton(),
+                const Gap(14),
                 ResponsiveGrid(minTileWidth: 150, children: [
                   StatTile(
                       label: '진행 중',

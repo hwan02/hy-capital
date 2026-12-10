@@ -1,0 +1,432 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gap/gap.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/data/data_providers.dart';
+import '../../core/format/formatters.dart';
+import '../../core/supabase/supabase_providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/common.dart';
+import '../../core/widgets/module_page.dart';
+import '../../models/models.dart';
+
+/// 콘텐츠 › 체험단 › 체험단 탐색.
+///
+/// 2026-12-10 사용자: «체험단 탐색 누르면 할 수 있는거 뿌려주고 선택선택해서 하게».
+/// «다시 찾기» → upload_commands(explore) → 맥(trial_board.py)이 쇼핑몰 7곳 + 클립 사이트를 읽어 trial_finds 를 채운다.
+/// 고르고 «신청» → upload_commands(apply, `사이트:id`) 한 줄씩 → 맥이 신청하고 칸 상태를 바꾼다.
+class TrialExploreView extends ConsumerStatefulWidget {
+  final VoidCallback onBack;
+  const TrialExploreView({super.key, required this.onBack});
+
+  @override
+  ConsumerState<TrialExploreView> createState() => _TrialExploreViewState();
+}
+
+const _kinds = ['배송형', '방문형', '구매형', '전체'];
+
+const _howLabel = {
+  'auto': '맥이 바로 신청',
+  'claude': 'Claude가 화면으로 신청',
+  'iphone': '밤 10시 아이폰 자동',
+};
+
+const _stateColor = {
+  '신청 요청': AppColors.gold,
+  '신청 중': AppColors.gold,
+  '신청완료': AppColors.primary,
+  '건너뜀': AppColors.textSecondary,
+  '멈춤': AppColors.rose,
+  '실패': AppColors.rose,
+};
+
+class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
+  final Set<String> _picked = {};
+  String _kind = '배송형';
+  String? _site; // null = 전체
+  bool _sending = false;
+  bool _autoAsked = false;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    // 진행 중인 탐색·신청이 있으면 5초마다 다시 읽는다
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted) return;
+      final scan = ref.read(trialScanProvider).asData?.value;
+      final finds = ref.read(trialFindsProvider).asData?.value ?? const [];
+      final scanning = scan != null && const {'대기', '실행 중'}.contains(scan['status']);
+      if (scanning || finds.any((f) => f.busy)) {
+        ref.invalidate(trialScanProvider);
+        ref.invalidate(trialFindsProvider);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  bool _scanning(Map<String, dynamic>? scan) =>
+      scan != null && const {'대기', '실행 중'}.contains(scan['status']);
+
+  Future<void> _scan() async {
+    final sb = ref.read(supabaseProvider);
+    try {
+      await sb
+          .from('upload_commands')
+          .insert({'channel_key': '체험단', 'action': 'explore', 'ref': 'all'});
+    } catch (e) {
+      _toast('탐색 요청을 못 보냈어요: $e');
+    }
+    ref.invalidate(trialScanProvider);
+  }
+
+  Future<void> _apply(List<TrialFind> picks) async {
+    if (picks.isEmpty) return;
+    final claude = picks.where((f) => f.how == 'claude').length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('${picks.length}개 신청할까요?'),
+        content: Text([
+          for (final f in picks.take(8)) '· [${f.siteName}] ${f.title}',
+          if (picks.length > 8) '… 외 ${picks.length - 8}개',
+          '',
+          '맥이 «체험단» 브라우저 프로필로 하나씩 신청해요.',
+          if (claude > 0) '클립 사이트 $claude개는 Claude가 화면을 보며 신청해요(몇 분씩 걸려요).',
+          '이름·주소를 새로 넣어야 하거나 광고 동의가 필수면 «멈춤»으로 남겨요.',
+        ].join('\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('취소')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('신청')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _sending = true);
+    final sb = ref.read(supabaseProvider);
+    try {
+      await sb.from('upload_commands').insert([
+        for (final f in picks)
+          {
+            'channel_key': '체험단',
+            'action': 'apply',
+            'ref': f.ref,
+            'title': f.title,
+          }
+      ]);
+      await sb
+          .from('trial_finds')
+          .update({'state': '신청 요청', 'result': null})
+          .inFilter('id', picks.map((f) => f.id).toList());
+      _picked.clear();
+      _toast('${picks.length}개 신청을 맥에 보냈어요. 1분 안에 시작해요.');
+    } catch (e) {
+      _toast('신청 요청을 못 보냈어요: $e');
+    }
+    if (mounted) setState(() => _sending = false);
+    ref.invalidate(trialFindsProvider);
+  }
+
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scanAsync = ref.watch(trialScanProvider);
+    final scan = scanAsync.asData?.value;
+    final scanning = _scanning(scan);
+    return ref.watch(trialFindsProvider).when(
+          loading: AsyncStatus.loading,
+          error: AsyncStatus.error,
+          data: (all) {
+            // 처음 열었는데 목록이 없거나 오래됐으면(1시간) 저절로 한 번 찾는다
+            final last = all
+                .map((f) => f.scanAt)
+                .whereType<DateTime>()
+                .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+            if (!_autoAsked && !scanAsync.isLoading) {
+              _autoAsked = true;
+              if (!scanning &&
+                  (last == null || DateTime.now().difference(last.toLocal()).inMinutes > 60)) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
+              }
+            }
+            final byKind = _kind == '전체'
+                ? all
+                : all.where((f) => (f.kind ?? '') == _kind).toList();
+            final sites = <String, int>{};
+            for (final f in byKind) {
+              sites[f.siteName] = (sites[f.siteName] ?? 0) + 1;
+            }
+            final list = _site == null
+                ? byKind
+                : byKind.where((f) => f.siteName == _site).toList();
+            final picks = all.where((f) => _picked.contains(f.id) && f.selectable).toList();
+            final selectable = list.where((f) => f.selectable).toList();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  TextButton.icon(
+                    onPressed: widget.onBack,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                    label: const Text('내 체험단'),
+                  ),
+                  const Spacer(),
+                  OutlinedButton.icon(
+                    onPressed: scanning ? null : _scan,
+                    icon: scanning
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.travel_explore_rounded, size: 16),
+                    label: Text(scanning ? '찾는 중…' : '다시 찾기'),
+                  ),
+                ]),
+                const Gap(6),
+                _ScanLine(scan: scan, last: last, total: all.length),
+                const Gap(14),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final k in _kinds)
+                    ChoicePill(
+                      label: k == '전체'
+                          ? '전체 ${all.length}'
+                          : '$k ${all.where((f) => f.kind == k).length}',
+                      color: AppColors.gold,
+                      selected: _kind == k,
+                      onTap: () => setState(() {
+                        _kind = k;
+                        _site = null;
+                      }),
+                    ),
+                ]),
+                const Gap(8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  ChoicePill(
+                      label: '모든 사이트',
+                      color: AppColors.sky,
+                      selected: _site == null,
+                      onTap: () => setState(() => _site = null)),
+                  for (final e in (sites.entries.toList()
+                    ..sort((a, b) => b.value.compareTo(a.value))))
+                    ChoicePill(
+                        label: '${e.key} ${e.value}',
+                        color: AppColors.sky,
+                        selected: _site == e.key,
+                        onTap: () => setState(() => _site = e.key)),
+                ]),
+                const Gap(12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: picks.isEmpty || _sending ? null : () => _apply(picks),
+                      icon: const Icon(Icons.send_rounded, size: 16),
+                      label: Text(picks.isEmpty ? '골라서 신청' : '${picks.length}개 신청'),
+                    ),
+                    if (selectable.isNotEmpty)
+                      TextButton(
+                        onPressed: () => setState(() {
+                          final allOn = selectable.every((f) => _picked.contains(f.id));
+                          for (final f in selectable) {
+                            allOn ? _picked.remove(f.id) : _picked.add(f.id);
+                          }
+                        }),
+                        child: Text(selectable.every((f) => _picked.contains(f.id))
+                            ? '보이는 것 모두 빼기'
+                            : '보이는 것 모두 고르기'),
+                      ),
+                    if (_picked.isNotEmpty)
+                      TextButton(
+                          onPressed: () => setState(_picked.clear),
+                          child: const Text('고른 것 비우기')),
+                  ],
+                ),
+                const Gap(12),
+                if (list.isEmpty)
+                  EmptyState(
+                      icon: Icons.inbox_rounded,
+                      message: scanning
+                          ? '사이트를 읽는 중이에요(5~10분).\n다 읽으면 여기에 떠요.'
+                          : all.isEmpty
+                              ? '아직 찾은 게 없어요.\n«다시 찾기»를 눌러 주세요.'
+                              : '이 조건에 맞는 체험단이 없어요.')
+                else
+                  ResponsiveGrid(minTileWidth: 320, children: [
+                    for (final f in list)
+                      _FindCard(
+                        f,
+                        picked: _picked.contains(f.id),
+                        onTap: f.selectable
+                            ? () => setState(() => _picked.contains(f.id)
+                                ? _picked.remove(f.id)
+                                : _picked.add(f.id))
+                            : null,
+                      ),
+                  ]),
+              ],
+            );
+          },
+        );
+  }
+}
+
+class _ScanLine extends StatelessWidget {
+  final Map<String, dynamic>? scan;
+  final DateTime? last;
+  final int total;
+  const _ScanLine({required this.scan, required this.last, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    final st = scan?['status'] as String?;
+    String text;
+    Color color = AppColors.textFaint;
+    if (st == '대기') {
+      text = '맥에 탐색을 보냈어요. 1분 안에 시작해요.';
+      color = AppColors.gold;
+    } else if (st == '실행 중') {
+      text = '쇼핑몰 7곳과 클립 사이트를 읽는 중이에요(5~10분).';
+      color = AppColors.gold;
+    } else if (st == '실패') {
+      text = '탐색이 멈췄어요: ${(scan?['result'] as String? ?? '').split('\n').first}';
+      color = AppColors.rose;
+    } else if (last != null) {
+      final l = last!.toLocal();
+      text = '${Dates.md(l)} ${l.hour}:${l.minute.toString().padLeft(2, '0')} 찾음 · $total건';
+      final r = scan?['result'] as String?;
+      if (r != null && r.contains('못 읽음')) {
+        text += '\n${r.substring(r.indexOf('못 읽음'))}';
+      }
+    } else {
+      text = '아직 찾은 적이 없어요.';
+    }
+    return Text(text,
+        style: TextStyle(color: color, fontSize: AppFont.caption, height: 1.45));
+  }
+}
+
+class _FindCard extends StatelessWidget {
+  final TrialFind f;
+  final bool picked;
+  final VoidCallback? onTap;
+  const _FindCard(this.f, {required this.picked, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final left = f.daysLeft;
+    final stColor = _stateColor[f.state];
+    final accent = picked ? AppColors.primary : (stColor ?? AppColors.border);
+    final facts = [
+      if (f.deadline != null)
+        '신청 마감 ${Dates.md(f.deadline!)}${left == null ? '' : left <= 0 ? ' (오늘)' : ' (D-$left)'}',
+      if (f.quota != null)
+        f.applicants != null ? '신청 ${f.applicants}/${f.quota}명' : '${f.quota}명 모집',
+      if ((f.region ?? '').isNotEmpty) f.region!,
+    ];
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: GlassCard(
+        accent: accent,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                  Pill(f.siteName, color: AppColors.sky),
+                  if ((f.kind ?? '').isNotEmpty)
+                    Pill(f.kind!,
+                        color: f.kind == '구매형' ? AppColors.rose : AppColors.textSecondary),
+                  if ((f.channel ?? '').isNotEmpty)
+                    Pill(f.channel!, color: AppColors.violet),
+                  if (f.state != '새로') Pill(f.state, color: stColor ?? AppColors.textSecondary),
+                ]),
+              ),
+              if (f.selectable)
+                Icon(
+                    picked
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    color: picked ? AppColors.primary : AppColors.textFaint),
+            ]),
+            const Gap(8),
+            Text(f.title,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: AppFont.body, fontWeight: FontWeight.w800)),
+            if ((f.offer ?? '').isNotEmpty || f.price != null) ...[
+              const Gap(4),
+              Text(
+                  [
+                    if ((f.offer ?? '').isNotEmpty) f.offer!,
+                    if (f.price != null && f.price! > 0) '${Won.compact(f.price!.toDouble())}원',
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: AppColors.textSecondary, fontSize: AppFont.caption, height: 1.45)),
+            ],
+            if (facts.isNotEmpty) ...[
+              const Gap(6),
+              Text(facts.join(' · '),
+                  style: TextStyle(
+                      fontSize: AppFont.label,
+                      fontWeight: FontWeight.w600,
+                      color: left != null && left <= 0 ? AppColors.rose : null)),
+            ],
+            if ((f.note ?? '').isNotEmpty) ...[
+              const Gap(6),
+              Text(f.note!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: AppColors.gold, fontSize: AppFont.caption, height: 1.45)),
+            ],
+            if ((f.result ?? '').isNotEmpty && f.state != '새로') ...[
+              const Gap(6),
+              Text(f.result!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: stColor ?? AppColors.textFaint,
+                      fontSize: AppFont.caption,
+                      height: 1.45)),
+            ],
+            const Gap(6),
+            Row(children: [
+              Text(_howLabel[f.how] ?? '',
+                  style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.micro)),
+              const Spacer(),
+              if ((f.url ?? '').isNotEmpty)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                  onPressed: () => launchUrl(Uri.parse(f.url!),
+                      mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank'),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                  label: const Text('보기'),
+                ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
