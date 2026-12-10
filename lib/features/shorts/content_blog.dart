@@ -71,7 +71,7 @@ class BlogTab extends ConsumerWidget {
         // 블로그에 걸린 예약 발행 — 맥(scripts/upload_board.py BLOGS)이 올린다. 12/09
         const SectionHeader('걸린 예약'),
         const Gap(10),
-        const UploadBoardList(blogs: true),
+        const UploadBoardList(group: 'blog'),
         const Gap(20),
         ResponsiveGrid(minTileWidth: 150, children: [
           StatTile(

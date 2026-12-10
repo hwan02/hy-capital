@@ -16,7 +16,7 @@ import 'shorts_ypp.dart';
 /// 콘텐츠 메뉴 색 하나 — 사이드 메뉴(modules.dart)·머리·세 탭이 같은 네이버 초록(12/09 «통일되게»).
 const _contentC = Color(0xFF03C75A);
 
-/// «콘텐츠» 메뉴(옛 Shorts) — Shorts · 체험단 · 블로그 세 탭. 처음 열면 Shorts.
+/// «콘텐츠» 메뉴(옛 Shorts) — Shorts · 체험단 · 블로그 · 쿠팡파트너스(12/10) 탭. 처음 열면 Shorts.
 ///
 /// 2026-12-09 사용자: «shorts탭에 체험단이랑 shorts랑 블로그 각각 탭 하나씩 해서 볼 수 있게 해주고
 /// 메뉴명을 그거 3개다 아우를 수 있는걸로». 주소는 /shorts 그대로(메뉴 숨김 설정·대시보드 링크).
@@ -29,7 +29,7 @@ class ShortsScreen extends ConsumerStatefulWidget {
 }
 
 class _ShortsScreenState extends ConsumerState<ShortsScreen> {
-  int _section = 0; // 0=Shorts · 1=체험단 · 2=블로그
+  int _section = 0; // 0=Shorts · 1=체험단 · 2=블로그 · 3=쿠팡파트너스
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +43,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
             (0, 'Shorts', Icons.play_circle_fill_rounded),
             (1, '체험단', Icons.card_giftcard_rounded),
             (2, '블로그', Icons.edit_note_rounded),
+            (3, '쿠팡파트너스', Icons.shopping_bag_rounded),
           ])
             ModuleTab(
                 label: label,
@@ -55,6 +56,12 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         if (_section == 0) ..._myChannels(),
         if (_section == 1) const CampaignsTab(),
         if (_section == 2) const BlogTab(),
+        // 쿠팡파트너스 인스타·쓰레드 계정(자취픽·차템픽)의 걸린 예약·올라간 것(12/10 «예약 뭐 걸렸는지 확인»)
+        if (_section == 3) ...const [
+          SectionHeader('걸린 예약'),
+          Gap(10),
+          UploadBoardList(group: 'coupang'),
+        ],
       ],
     );
   }

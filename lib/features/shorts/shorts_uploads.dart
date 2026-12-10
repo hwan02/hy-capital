@@ -33,11 +33,15 @@ String _dayLabel(DateTime d) => '${d.month}/${d.day} (${_wd[d.weekday - 1]})';
 
 /// «예약» 탭 — 채널 카드 목록. 누르면 상세 시트.
 class UploadBoardList extends ConsumerWidget {
-  /// true = 블로그만(콘텐츠 › 블로그), false = 블로그 뺀 Shorts 채널.
-  final bool blogs;
-  const UploadBoardList({super.key, this.blogs = false});
+  /// 'shorts' = Shorts 채널 · 'blog' = 블로그(콘텐츠 › 블로그) · 'coupang' = 쿠팡파트너스(콘텐츠 › 쿠팡파트너스).
+  final String group;
+  const UploadBoardList({super.key, this.group = 'shorts'});
 
   static bool isBlog(UploadBoard b) => b.plat.contains('블로그');
+
+  /// 맥(upload_share.CHANNELS)이 plat 앞에 '쿠팡파트너스'를 붙여 올린다(자취픽·차템픽, 12/10).
+  static String groupOf(UploadBoard b) =>
+      isBlog(b) ? 'blog' : (b.plat.contains('쿠팡파트너스') ? 'coupang' : 'shorts');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,7 +50,7 @@ class UploadBoardList extends ConsumerWidget {
       loading: AsyncStatus.loading,
       error: AsyncStatus.error,
       data: (all) {
-        final boards = all.where((b) => isBlog(b) == blogs).toList();
+        final boards = all.where((b) => groupOf(b) == group).toList();
         if (boards.isEmpty) {
           return const EmptyState(
               icon: Icons.schedule_rounded,
