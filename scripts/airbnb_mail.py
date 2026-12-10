@@ -71,6 +71,16 @@ STAY = re.compile(r'예약\((\d{1,2})월\s*(\d{1,2})일\s*~\s*(?:(\d{1,2})월\s*
 GUESTS = re.compile(r'(성인|어린이|유아|반려동물)\s*\d+\s*명|\d+\s*(adults?|guests?)', re.I)
 
 
+SUBJECTS = []   # (제목, Date 머리) — --diag 용
+
+
+def mask(s):
+    """공개 로그용 — 님 앞 이름·금액·확인 코드를 가린다."""
+    s = re.sub(r'\S+\s*님', '○○님', s)
+    s = re.sub(r'₩\s?[\d,]+|[\d,]{4,}\s*원', '₩…', s)
+    return CODE.sub('HM…', s)
+
+
 def env(key):
     v = os.environ.get(key)
     if v:
@@ -218,6 +228,7 @@ def fetch(days):
         raw = next((x[1] for x in hd if isinstance(x, tuple)), b'')
         hdr = email.message_from_bytes(raw)
         subj = decode(hdr['Subject'])
+        SUBJECTS.append((subj, hdr['Date']))
         st = STAY.search(subj)
         if st:
             stays.add((st.groups(), hdr['Date']))
@@ -469,6 +480,14 @@ def main():
         for _, p in parsed:
             if p['kind'] == 'payout' and p['code']:
                 hit = sb(f"/rest/v1/airbnb_transactions?select=txn_date&memo=ilike.*{p['code']}*", token=tok)
+                if p['code'] not in saved:
+                    for subj, dh in SUBJECTS:
+                        try:
+                            d = email.utils.parsedate_to_datetime(dh).astimezone(KST).date()
+                        except (TypeError, ValueError):
+                            continue
+                        if p['paid_on'] - datetime.timedelta(days=10) <= d <= p['paid_on']:
+                            print(f'     {d} {mask(subj)[:60]}')
                 print(f"  [지급 {p['paid_on']}] 코드가 장부 메모에 {'있음 ' + str([h['txn_date'] for h in hit]) if hit else '없음'}"
                       f" · 예약 표에 {'있음' if p['code'] in saved else '없음'}")
     pre = '[dry] ' if dry else ''
