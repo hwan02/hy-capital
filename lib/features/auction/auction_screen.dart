@@ -20,6 +20,7 @@ import '../questions/lecture_questions_screen.dart';
 import 'auction_finder_view.dart';
 import 'auction_paste.dart';
 import 'buy_band.dart';
+import 'flip_cases_view.dart';
 import 'calculator_tab.dart';
 import 'tax_timeline.dart';
 import 'redevelopment_flow.dart';
@@ -64,6 +65,7 @@ const kAuctionTabs = <AuctionTab>[
   AuctionTab(10, '뉴스', Icons.newspaper_rounded, AppColors.violet),
   AuctionTab(0, '매물·단지', Icons.gavel_rounded, _teal),
   AuctionTab(6, '계산기', Icons.calculate_rounded, AppColors.gold),
+  AuctionTab(15, '단타 사례', Icons.trending_up_rounded, AppColors.primary),
   AuctionTab(1, '진행', Icons.timeline_rounded, kProgressAccent),
   AuctionTab(7, '세제', Icons.receipt_long_rounded, AppColors.violet),
   AuctionTab(8, '재개발절차', Icons.account_tree_rounded, AppColors.rose),
@@ -535,6 +537,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         11 => AppColors.violet,
         12 => AppColors.gold,
         13 => _teal,
+        15 => AppColors.primary,
         _ => AppColors.violet
       },
       action: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -563,6 +566,10 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
                   onTap: () => editBuiltinRecord(context, ref, zoneSpec)),
             ]),
         4 => const KnowledgeActions(),
+        15 => AddButton(
+            color: AppColors.primary,
+            label: '사례',
+            onTap: () => editBuiltinRecord(context, ref, flipCaseSpec)),
         10 => AddButton(
             color: AppColors.violet,
             label: '링크',
@@ -594,6 +601,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         if (_tab == 8) const RedevelopmentFlow(),
         if (_tab == 7) const TaxTimeline(),
         if (_tab == 6) const CalculatorTab(),
+        if (_tab == 15) const FlipCasesView(),
         if (_tab == 5) const LectureQuestionsView(),
         if (_tab == 4) const KnowledgeView(excludeTag: '에어비앤비'),
         if (_tab == 3) const CriteriaView(),

@@ -2928,3 +2928,80 @@ class TrialFind {
         scanAt: _date(m['scan_at']),
       );
 }
+
+/// 단타 사례 한 줄(flip_cases, 0095) — 어느 단계에서 사서 어느 단계 직전에 팔았나.
+class FlipCase {
+  final String id;
+  final String title;
+  final String? who;
+  final String? course;
+  final String? source;
+  final String? url;
+  final String? zone;
+  final String? zoneKind;
+  final String? stageAtBuy;
+  final String? exitPoint;
+  final String? buyWay;
+  final String? owner;
+  final double officialPrice;
+  final double buyPrice;
+  final double sellPrice;
+  final double profit;
+  final double? holdMonths;
+  final DateTime? boughtOn;
+  final DateTime? soldOn;
+  final String? lesson;
+  final String? detail;
+  final int sortOrder;
+
+  FlipCase({
+    required this.id,
+    required this.title,
+    this.who,
+    this.course,
+    this.source,
+    this.url,
+    this.zone,
+    this.zoneKind,
+    this.stageAtBuy,
+    this.exitPoint,
+    this.buyWay,
+    this.owner,
+    this.officialPrice = 0,
+    this.buyPrice = 0,
+    this.sellPrice = 0,
+    this.profit = 0,
+    this.holdMonths,
+    this.boughtOn,
+    this.soldOn,
+    this.lesson,
+    this.detail,
+    required this.sortOrder,
+  });
+
+  factory FlipCase.fromMap(Map<String, dynamic> m) => FlipCase(
+        id: m['id'],
+        title: m['title'],
+        who: m['who'],
+        course: m['course'],
+        source: m['source'],
+        url: m['url'],
+        zone: m['zone'],
+        zoneKind: m['zone_kind'],
+        stageAtBuy: m['stage_at_buy'],
+        exitPoint: m['exit_point'],
+        buyWay: m['buy_way'],
+        owner: m['owner'],
+        officialPrice: _d(m['official_price']),
+        buyPrice: _d(m['buy_price']),
+        sellPrice: _d(m['sell_price']),
+        profit: _d(m['profit']),
+        // numeric 은 글자로 올 수도 있다.
+        holdMonths: double.tryParse('${m['hold_months'] ?? ''}'),
+        boughtOn: _date(m['bought_on']),
+        soldOn: _date(m['sold_on']),
+        lesson: m['lesson'],
+        detail: m['detail'],
+        sortOrder: _i(m['sort_order']),
+      );
+}

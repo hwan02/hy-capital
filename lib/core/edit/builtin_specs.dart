@@ -455,3 +455,34 @@ const complexSpec = BuiltinSpec(
     FieldSpec(key: 'memo', label: '메모', type: FieldType.longtext),
   ],
 );
+
+/// 단타 사례 (flip_cases, 0095). 부동산 › 단타 사례 탭.
+const flipCaseSpec = BuiltinSpec(
+  table: 'flip_cases',
+  title: '단타 사례',
+  accent: AppColors.primary,
+  draft: true,
+  fields: [
+    FieldSpec(key: 'title', label: '한 줄 (예: 은천2구역 법인 빌라 3개월 세전 2천)', type: FieldType.text, required: true),
+    FieldSpec(key: 'who', label: '누구 (닉네임)', type: FieldType.text),
+    FieldSpec(key: 'course', label: '들은 강의 (예: 서투반, 서투스 5·6기)', type: FieldType.text),
+    FieldSpec(key: 'source', label: '출처', type: FieldType.select, options: ['카페', '수업', '책', '기타']),
+    FieldSpec(key: 'url', label: '원문 링크', type: FieldType.text),
+    FieldSpec(key: 'zone', label: '지역·구역', type: FieldType.text),
+    FieldSpec(key: 'zone_kind', label: '사업', type: FieldType.select,
+        options: ['모아타운', '신통', '재개발', '가로주택', '기타']),
+    FieldSpec(key: 'stage_at_buy', label: '살 때 단계', type: FieldType.text),
+    FieldSpec(key: 'exit_point', label: '판 시점 (예: 조합설립인가 전)', type: FieldType.text),
+    FieldSpec(key: 'buy_way', label: '사는 방법', type: FieldType.select, options: ['경매', '공매', '일반매매']),
+    FieldSpec(key: 'owner', label: '명의', type: FieldType.select, options: ['법인', '개인', '공투']),
+    FieldSpec(key: 'official_price', label: '공시가', type: FieldType.money),
+    FieldSpec(key: 'buy_price', label: '낙찰가·매수가', type: FieldType.money),
+    FieldSpec(key: 'sell_price', label: '매도가', type: FieldType.money),
+    FieldSpec(key: 'profit', label: '세전 수익', type: FieldType.money),
+    FieldSpec(key: 'hold_months', label: '보유 개월', type: FieldType.number),
+    FieldSpec(key: 'bought_on', label: '산 날', type: FieldType.date),
+    FieldSpec(key: 'sold_on', label: '판 날 (잔금)', type: FieldType.date),
+    FieldSpec(key: 'lesson', label: '배울 점', type: FieldType.longtext),
+    FieldSpec(key: 'detail', label: '자세한 내용 (수업·책)', type: FieldType.longtext),
+  ],
+);

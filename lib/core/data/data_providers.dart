@@ -359,6 +359,22 @@ final assetsProvider = FutureProvider<List<Asset>>((ref) async {
   }
 });
 
+/// 단타 사례 — 0095 실행 전이면 표가 없다. 화면을 깨지 않게 빈 목록.
+final flipCasesProvider = FutureProvider<List<FlipCase>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  if (sb.auth.currentUser == null) return [];
+  try {
+    final rows = await sb
+        .from('flip_cases')
+        .select()
+        .order('sort_order', ascending: true)
+        .order('created_at', ascending: true);
+    return rows.map<FlipCase>(FlipCase.fromMap).toList();
+  } catch (_) {
+    return const <FlipCase>[];
+  }
+});
+
 /// 계획 — 0065 실행 전이면 표가 없다. 화면을 깨지 않게 빈 목록.
 final planItemsProvider = FutureProvider<List<PlanItem>>((ref) async {
   final sb = ref.watch(supabaseProvider);
@@ -951,6 +967,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(assetsProvider);
   ref.invalidate(saleItemsProvider);
   ref.invalidate(planItemsProvider);
+  ref.invalidate(flipCasesProvider);
   ref.invalidate(travelPlacesProvider);
   ref.invalidate(tasksProvider);
   ref.invalidate(doneTasksProvider);
