@@ -175,8 +175,7 @@ class _Body extends StatelessWidget {
           Text(
               '쿠팡 리포트 ${s.subsFrom.length >= 10 ? '${s.subsFrom.substring(5).replaceAll('-', '/')}부터' : ''} · 주문 $orders건 · 쿠팡 최근 업데이트 ${updated.isEmpty ? '-' : updated} (클릭·주문은 쿠팡이 늦게 반영)',
               style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
-        for (final n in s.notes)
-          Text('⚠ $n', style: const TextStyle(fontSize: AppFont.caption, color: AppColors.rose)),
+        // 못 읽음·로그인 풀림 메모(s.notes)는 화면에 띄우지 않는다 — 맥 로그와 아침 점검으로만 알린다(12/10 «이거는 왜 띄워놓은거야 없애»).
         const Gap(18),
         ResponsiveGrid(minTileWidth: 320, children: [
           for (final a in _accs) _AccCard(a, posts.where((p) => p.account == a.key).toList(), subs),
