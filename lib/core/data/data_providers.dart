@@ -216,6 +216,37 @@ final campaignSyncProvider = FutureProvider<String?>((ref) async {
   }
 });
 
+/// 콘텐츠 화면을 열거나 새로고침(머리 버튼·당겨서·브라우저 새로고침)하면 맥에 «원본 다시 읽기» 요청을 보낸다
+/// (upload_commands '콘텐츠'·'sync'·'quick'). 맥 scripts/upload_board.py 가 몇 초 안에 업로드_일정.json 들과
+/// 블로그 방문자를 다시 읽어 올린다. 반환값 = 요청 id(실패면 null).
+/// invalidateAll 에는 넣지 않는다 — 데이터가 바뀌면 SWR 이 invalidateAll 을 부르므로 요청이 되풀이된다.
+/// 머리 버튼은 ModulePage.onRefresh 로 ShortsScreen 이 직접 다시 보낸다.
+///
+/// 2026-12-11 사용자: «새로고침하면 최신 정보 가져올 수 없어? 매번 배치를 기다려야 하는지».
+/// 'quick'(예약·블로그 방문자, 몇 초) · 'deep'(«실제 상태 확인» — 쿠팡 조회수·핑펜 예약·블로그 수익, 몇 분).
+/// 같은 종류가 이미 대기·실행 중이면 그 id 를 준다.
+Future<String?> requestContentSync(SupabaseClient sb, String kind) async {
+  try {
+    final open = await sb
+        .from('upload_commands')
+        .select('id')
+        .eq('channel_key', '콘텐츠')
+        .eq('action', 'sync')
+        .eq('ref', kind)
+        .inFilter('status', ['대기', '실행 중'])
+        .limit(1);
+    if (open.isNotEmpty) return open.first['id'] as String;
+    final row = await sb
+        .from('upload_commands')
+        .insert({'channel_key': '콘텐츠', 'action': 'sync', 'ref': kind})
+        .select('id')
+        .single();
+    return row['id'] as String;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// 콘텐츠 › 체험단. 표(0090) 미생성이면 빈 목록.
 final campaignsProvider = FutureProvider<List<Campaign>>((ref) async {
   final sb = ref.watch(supabaseProvider);

@@ -20,6 +20,9 @@ class ModulePage extends ConsumerWidget {
 
   /// 화면 우하단에 고정되는 버튼. 페이지가 길어도 스크롤 없이 누를 수 있다.
   final Widget? fab;
+
+  /// 머리 새로고침(·당겨서 새로고침) 때 invalidateAll 말고 더 할 일 — 예) 콘텐츠: 맥에 원본 다시 읽기 요청.
+  final VoidCallback? onRefresh;
   final double maxWidth;
 
   const ModulePage({
@@ -32,6 +35,7 @@ class ModulePage extends ConsumerWidget {
     this.slivers,
     this.action,
     this.fab,
+    this.onRefresh,
     this.maxWidth = 1100,
   });
 
@@ -76,7 +80,10 @@ class ModulePage extends ConsumerWidget {
         ),
         IconButton(
           tooltip: '새로고침',
-          onPressed: () => invalidateAll(ref),
+          onPressed: () {
+            invalidateAll(ref);
+            onRefresh?.call();
+          },
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.refresh_rounded,
               size: 18, color: AppColors.textFaint),
@@ -131,7 +138,10 @@ class ModulePage extends ConsumerWidget {
     final width = MediaQuery.of(context).size.width;
     final body = width < 700
         ? RefreshIndicator(
-            onRefresh: () async => invalidateAll(ref), child: page)
+            onRefresh: () async {
+              invalidateAll(ref);
+              onRefresh?.call();
+            }, child: page)
         : page;
 
     if (fab == null) return body;

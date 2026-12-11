@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 
 import '../../core/data/data_providers.dart';
 import '../../core/format/formatters.dart';
+import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
@@ -32,13 +35,102 @@ class ShortsScreen extends ConsumerStatefulWidget {
 class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   int _section = 0; // 0=Shorts · 1=체험단 · 2=블로그 · 3=쿠팡파트너스
 
+  // 맥에 보낸 «원본 다시 읽기» 요청(requestContentSync). 끝나면 콘텐츠 표를 다시 읽는다.
+  final Map<String, _Sync> _syncs = {}; // 'quick' · 'deep'
+
+  @override
+  void initState() {
+    super.initState();
+    // 열 때(브라우저 새로고침 포함)와 머리 새로고침 버튼(onRefresh)마다 요청이 나간다.
+    _request('quick');
+  }
+
+  @override
+  void dispose() {
+    for (final s in _syncs.values) {
+      s.timer?.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> _request(String kind) async {
+    final id = await requestContentSync(ref.read(supabaseProvider), kind);
+    if (mounted) _watch(kind, id);
+  }
+
+  void _watch(String kind, String? id) {
+    final old = _syncs[kind];
+    if (id != null && old?.id == id && old!.timer != null) return;
+    old?.timer?.cancel();
+    final sync = _Sync(id);
+    if (id == null) {
+      sync.state = '실패';
+      sync.result = '맥에 요청을 못 보냄';
+      setState(() => _syncs[kind] = sync);
+      return;
+    }
+    final limit = kind == 'deep' ? const Duration(minutes: 20) : const Duration(minutes: 2);
+    sync.timer = Timer.periodic(const Duration(seconds: 2), (t) async {
+      if (!mounted) return t.cancel();
+      try {
+        final r = await ref
+            .read(supabaseProvider)
+            .from('upload_commands')
+            .select('status,result')
+            .eq('id', id)
+            .single();
+        if (!mounted || sync.timer != t) return t.cancel();
+        final st = r['status'] as String? ?? '';
+        setState(() {
+          sync.state = st;
+          sync.result = r['result'] as String? ?? '';
+        });
+        if (st == '완료' || st == '실패') {
+          t.cancel();
+          sync.timer = null;
+          sync.doneAt = DateTime.now();
+          ref.invalidate(uploadBoardProvider);
+          ref.invalidate(uploadCommandsProvider);
+          ref.invalidate(blogStatsProvider);
+          ref.invalidate(blogRevenueProvider);
+          ref.invalidate(shortsProvider);
+          ref.invalidate(shortsStatsProvider);
+        }
+      } catch (_) {}
+      if (DateTime.now().difference(sync.started) > limit && t.isActive) {
+        t.cancel();
+        sync.timer = null;
+        if (mounted) {
+          setState(() {
+            sync.state = '실패';
+            sync.result = '맥이 응답 없음(꺼져 있거나 잠듦) — 마지막으로 올린 현황';
+          });
+        }
+      }
+    });
+    setState(() => _syncs[kind] = sync);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final deep = _syncs['deep'];
+    final deepBusy = deep != null && deep.timer != null;
     return ModulePage(
       title: '콘텐츠',
       icon: Icons.video_library_rounded,
       color: _contentC,
+      onRefresh: () => _request('quick'),
+      action: TextButton.icon(
+        onPressed: deepBusy ? null : () => _request('deep'),
+        icon: deepBusy
+            ? const SizedBox(
+                width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.travel_explore_rounded, size: 16),
+        label: const Text('실제 상태 확인', style: TextStyle(fontSize: AppFont.label)),
+        style: TextButton.styleFrom(foregroundColor: _contentC),
+      ),
       children: [
+        _SyncLine(quick: _syncs['quick'], deep: deep),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (i, label, icon) in const [
             (0, 'Shorts', Icons.play_circle_fill_rounded),
@@ -115,4 +207,55 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
               },
             ),
       ];
+}
+
+class _Sync {
+  final String? id;
+  final DateTime started = DateTime.now();
+  Timer? timer;
+  String state = '대기';
+  String result = '';
+  DateTime? doneAt;
+  _Sync(this.id);
+}
+
+/// 새로고침 진행 한 줄. 끝나면 «HH:MM 최신»만, 실패하면 왜인지.
+class _SyncLine extends StatelessWidget {
+  final _Sync? quick;
+  final _Sync? deep;
+  const _SyncLine({this.quick, this.deep});
+
+  static String _hm(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Widget _line(String text, Color color, {bool busy = false}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(children: [
+          if (busy) ...[
+            const SizedBox(
+                width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
+            const Gap(8),
+          ],
+          Expanded(
+              child: Text(text, style: TextStyle(color: color, fontSize: AppFont.caption))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final out = <Widget>[];
+    for (final (s, name) in [(quick, '최신 정보'), (deep, '실제 상태 확인')]) {
+      if (s == null) continue;
+      if (s.timer != null) {
+        final step = s.result.isNotEmpty && s.state == '실행 중' ? ' — ${s.result}' : '';
+        out.add(_line('맥에서 $name 읽는 중$step', AppColors.textSecondary, busy: true));
+      } else if (s.state == '실패') {
+        out.add(_line('$name 실패: ${s.result.split('\n').first}', AppColors.rose));
+      } else if (s.doneAt != null) {
+        final extra = name == '실제 상태 확인' ? ' · ${s.result.replaceAll('\n', ' ')}' : '';
+        out.add(_line('${_hm(s.doneAt!)} $name 반영$extra', AppColors.textFaint));
+      }
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
+  }
 }

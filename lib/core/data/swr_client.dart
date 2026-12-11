@@ -60,10 +60,20 @@ class SwrClient extends http.BaseClient {
         r.headers['range'] ?? '',
       ].join('|');
 
+  /// 저장해 두지 않는 표 — 맥이 처리하는 «요청» 줄. 상태(대기→완료)를 몇 초마다 보는데
+  /// 저장분을 돌려주면 끝난 걸 못 보고, 뒤에서 바뀐 걸 알아채 [onChanged] 로 화면 전체를
+  /// 다시 읽혀 새로고침 요청이 되풀이됐다(2026-12-11).
+  static const _live = {'upload_commands'};
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final table = _table(request.url);
     if (table == null) return _inner.send(request);
+    if (_live.contains(table)) {
+      final res = await _inner.send(request);
+      if (request.method != 'GET' && res.statusCode < 400) _markDirty(table);
+      return res;
+    }
 
     if (request.method != 'GET') {
       final res = await _inner.send(request);
