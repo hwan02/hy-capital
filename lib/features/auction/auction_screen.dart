@@ -37,6 +37,7 @@ import '../property/inherit.dart';
 import '../property/survey_screen.dart';
 import '../../core/edit/plain_controller.dart';
 import '../../core/widgets/save_key.dart';
+import 'rights/rights_analysis_view.dart';
 
 const _teal = Color(0xFF14B8A6);
 
@@ -58,6 +59,7 @@ const _orange = Color(0xFFF97316);
 /// id 는 «고정»이다 — 숨김 설정을 id 로 저장하므로 순서를 바꿔도 안 깨진다.
 const kAuctionTabs = <AuctionTab>[
   AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
+  AuctionTab(16, '권리분석', Icons.policy_rounded, _teal),
   AuctionTab(13, '경매 순서', Icons.format_list_numbered_rounded, _teal),
   AuctionTab(9, '모아타운', Icons.map_rounded, _teal),
   AuctionTab(11, '신통기획', Icons.apartment_rounded, AppColors.violet),
@@ -538,6 +540,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         12 => AppColors.gold,
         13 => _teal,
         15 => AppColors.primary,
+        16 => _teal,
         _ => AppColors.violet
       },
       action: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -594,6 +597,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         if (_tab == 13)
           AuctionSequenceView(onGoTab: (id) => setState(() => _tab = id)),
         if (_tab == 14) const AuctionFinderView(),
+        if (_tab == 16) const RightsAnalysisView(),
         if (_tab == 10) const NewsView(),
         if (_tab == 9) const MoaTownView(kind: '모아타운'),
         if (_tab == 11) const MoaTownView(kind: '신통기획'),
