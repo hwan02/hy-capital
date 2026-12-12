@@ -222,20 +222,23 @@ def revenue(dry, days=7):
     # 실적은 하루 늦게 붙는다(«최근 업데이트»가 어제) — 어제까지 7일. 늦게 잡히는 주문·취소도 다시 받는다.
     ds = [(today() - timedelta(days=i)).isoformat() for i in range(days, 0, -1)]
     rows, failed = [], []
+    from orca_lock import profile_lock  # 같은 프로필을 다른 작업(핑펜 예약 목록 등)과 동시에 열지 않는다
     for b in BLOGS:
         page = None
         try:
-            page = open_tab(f"https://brandconnect.naver.com/{b['space']}/affiliate/sales-dashboard",
-                            profile(b['profile']))
-            time.sleep(3)
-            js = REVENUE_JS.replace('__SPACE__', json.dumps(b['space'])).replace('__DAYS__', json.dumps(ds))
-            d = json.loads(orca_eval(page, js))
-        except RuntimeError as e:
+            prof = profile(b['profile'])
+            with profile_lock(prof):
+                try:
+                    page = open_tab(f"https://brandconnect.naver.com/{b['space']}/affiliate/sales-dashboard", prof)
+                    time.sleep(3)
+                    js = REVENUE_JS.replace('__SPACE__', json.dumps(b['space'])).replace('__DAYS__', json.dumps(ds))
+                    d = json.loads(orca_eval(page, js))
+                finally:
+                    if page:
+                        close_tab(page)
+        except RuntimeError as e:  # orca_lock.Busy 도 RuntimeError
             failed.append(f"{b['id']}: {e}")
             continue
-        finally:
-            if page:
-                close_tab(page)
         errs = [x[1]['_err'] for x in d['shop'] if '_err' in x[1]] + \
                ([d['travel']['_err']] if '_err' in d['travel'] else [])
         if errs:

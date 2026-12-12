@@ -223,7 +223,8 @@ final campaignSyncProvider = FutureProvider<String?>((ref) async {
 /// 머리 버튼은 ModulePage.onRefresh 로 ShortsScreen 이 직접 다시 보낸다.
 ///
 /// 2026-12-11 사용자: «새로고침하면 최신 정보 가져올 수 없어? 매번 배치를 기다려야 하는지».
-/// 'quick'(예약·블로그 방문자, 몇 초) · 'deep'(«실제 상태 확인» — 쿠팡 조회수·핑펜 예약·블로그 수익, 몇 분).
+/// 'quick'(예약·블로그 방문자, 몇 초) · 'deep:<항목>'(«실제 상태 확인» 한 항목 — Orca 로그인 프로필).
+/// 항목 = [deepItems]. 'deep'(세 항목 한 번에)도 맥이 받지만 앱은 항목별로 따로 보낸다(12/13 «너무 오래 걸린다»).
 /// 같은 종류가 이미 대기·실행 중이면 그 id 를 준다.
 Future<String?> requestContentSync(SupabaseClient sb, String kind) async {
   try {
@@ -244,6 +245,35 @@ Future<String?> requestContentSync(SupabaseClient sb, String kind) async {
     return row['id'] as String;
   } catch (_) {
     return null;
+  }
+}
+
+/// «실제 상태 확인» 항목 (ref 'deep:<키>', 이름). 맥 scripts/upload_board.py DEEP_ITEMS 와 같게.
+const deepItems = [
+  ('coupang', '쿠팡 조회수'),
+  ('pingpen', '핑펜 예약 목록'),
+  ('revenue', '블로그 수익'),
+];
+
+/// 항목마다 가장 최근 «실제 상태 확인» 요청 한 줄(ref → {id,status,result,created_at,done_at}).
+/// 화면을 다시 열어도 마지막 확인 시각·진행 중인 확인을 이어 보이게.
+Future<Map<String, Map<String, dynamic>>> lastDeepChecks(SupabaseClient sb) async {
+  try {
+    final rows = await sb
+        .from('upload_commands')
+        .select('id,ref,status,result,created_at,done_at')
+        .eq('channel_key', '콘텐츠')
+        .eq('action', 'sync')
+        .like('ref', 'deep:%')
+        .order('created_at', ascending: false)
+        .limit(30);
+    final out = <String, Map<String, dynamic>>{};
+    for (final r in rows) {
+      out.putIfAbsent(r['ref'] as String, () => r);
+    }
+    return out;
+  } catch (_) {
+    return const {};
   }
 }
 

@@ -36,13 +36,15 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   int _section = 0; // 0=Shorts · 1=체험단 · 2=블로그 · 3=쿠팡파트너스
 
   // 맥에 보낸 «원본 다시 읽기» 요청(requestContentSync). 끝나면 콘텐츠 표를 다시 읽는다.
-  final Map<String, _Sync> _syncs = {}; // 'quick' · 'deep'
+  // 'quick' · 'deep:coupang' · 'deep:pingpen' · 'deep:revenue' (deepItems)
+  final Map<String, _Sync> _syncs = {};
 
   @override
   void initState() {
     super.initState();
     // 열 때(브라우저 새로고침 포함)와 머리 새로고침 버튼(onRefresh)마다 요청이 나간다.
     _request('quick');
+    _loadDeep();
   }
 
   @override
@@ -53,23 +55,56 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     super.dispose();
   }
 
+  /// 항목별 마지막 «실제 상태 확인» — 진행 중이면 이어서 지켜보고, 끝났으면 시각·걸린 시간만 보인다.
+  Future<void> _loadDeep() async {
+    final last = await lastDeepChecks(ref.read(supabaseProvider));
+    if (!mounted) return;
+    for (final (key, _) in deepItems) {
+      final r = last['deep:$key'];
+      if (r == null || _syncs.containsKey('deep:$key')) continue;
+      final created = DateTime.tryParse(r['created_at'] as String? ?? '')?.toLocal();
+      final st = r['status'] as String? ?? '';
+      final open = st == '대기' || st == '실행 중';
+      if (open && created != null && DateTime.now().difference(created) < _deepLimit) {
+        _watch('deep:$key', r['id'] as String, started: created);
+        continue;
+      }
+      final s = _Sync(r['id'] as String?, started: created)
+        ..state = open ? '실패' : st
+        ..result = open ? '맥이 응답 없음' : (r['result'] as String? ?? '')
+        ..doneAt = DateTime.tryParse(r['done_at'] as String? ?? '')?.toLocal();
+      setState(() => _syncs['deep:$key'] = s);
+    }
+  }
+
+  static const _deepLimit = Duration(minutes: 30);
+
+  bool _busy(String kind) => _syncs[kind]?.timer != null;
+
   Future<void> _request(String kind) async {
     final id = await requestContentSync(ref.read(supabaseProvider), kind);
     if (mounted) _watch(kind, id);
   }
 
-  void _watch(String kind, String? id) {
+  /// 전체 확인 = 항목별 요청을 한꺼번에 보낸다 → 맥이 나란히 돌리고, 끝나는 대로 한 줄씩 바뀐다.
+  void _checkAll() {
+    for (final (key, _) in deepItems) {
+      if (!_busy('deep:$key')) _request('deep:$key');
+    }
+  }
+
+  void _watch(String kind, String? id, {DateTime? started}) {
     final old = _syncs[kind];
     if (id != null && old?.id == id && old!.timer != null) return;
     old?.timer?.cancel();
-    final sync = _Sync(id);
+    final sync = _Sync(id, started: started);
     if (id == null) {
       sync.state = '실패';
       sync.result = '맥에 요청을 못 보냄';
       setState(() => _syncs[kind] = sync);
       return;
     }
-    final limit = kind == 'deep' ? const Duration(minutes: 20) : const Duration(minutes: 2);
+    final limit = kind.startsWith('deep') ? _deepLimit : const Duration(minutes: 2);
     sync.timer = Timer.periodic(const Duration(seconds: 2), (t) async {
       if (!mounted) return t.cancel();
       try {
@@ -113,16 +148,15 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final deep = _syncs['deep'];
-    final deepBusy = deep != null && deep.timer != null;
+    final allBusy = deepItems.every((e) => _busy('deep:${e.$1}'));
     return ModulePage(
       title: '콘텐츠',
       icon: Icons.video_library_rounded,
       color: _contentC,
       onRefresh: () => _request('quick'),
       action: TextButton.icon(
-        onPressed: deepBusy ? null : () => _request('deep'),
-        icon: deepBusy
+        onPressed: allBusy ? null : _checkAll,
+        icon: allBusy
             ? const SizedBox(
                 width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.travel_explore_rounded, size: 16),
@@ -130,7 +164,11 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         style: TextButton.styleFrom(foregroundColor: _contentC),
       ),
       children: [
-        _SyncLine(quick: _syncs['quick'], deep: deep),
+        _SyncLine(quick: _syncs['quick']),
+        _DeepPanel(
+          syncs: {for (final (k, _) in deepItems) k: _syncs['deep:$k']},
+          onCheck: (k) => _request('deep:$k'),
+        ),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (i, label, icon) in const [
             (0, 'Shorts', Icons.play_circle_fill_rounded),
@@ -211,22 +249,26 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
 
 class _Sync {
   final String? id;
-  final DateTime started = DateTime.now();
+  final DateTime started;
   Timer? timer;
   String state = '대기';
   String result = '';
   DateTime? doneAt;
-  _Sync(this.id);
+  _Sync(this.id, {DateTime? started}) : started = started ?? DateTime.now();
 }
 
-/// 새로고침 진행 한 줄. 끝나면 «HH:MM 최신»만, 실패하면 왜인지.
+String _hm(DateTime d) =>
+    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+String _dur(Duration d) {
+  final s = d.inSeconds < 0 ? 0 : d.inSeconds;
+  return s < 60 ? '$s초' : '${s ~/ 60}분 ${(s % 60).toString().padLeft(2, '0')}초';
+}
+
+/// 새로고침(quick) 진행 한 줄. 끝나면 «HH:MM 최신»만, 실패하면 왜인지.
 class _SyncLine extends StatelessWidget {
   final _Sync? quick;
-  final _Sync? deep;
-  const _SyncLine({this.quick, this.deep});
-
-  static String _hm(DateTime d) =>
-      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  const _SyncLine({this.quick});
 
   Widget _line(String text, Color color, {bool busy = false}) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
@@ -243,19 +285,92 @@ class _SyncLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final out = <Widget>[];
-    for (final (s, name) in [(quick, '최신 정보'), (deep, '실제 상태 확인')]) {
-      if (s == null) continue;
-      if (s.timer != null) {
-        final step = s.result.isNotEmpty && s.state == '실행 중' ? ' — ${s.result}' : '';
-        out.add(_line('맥에서 $name 읽는 중$step', AppColors.textSecondary, busy: true));
-      } else if (s.state == '실패') {
-        out.add(_line('$name 실패: ${s.result.split('\n').first}', AppColors.rose));
-      } else if (s.doneAt != null) {
-        final extra = name == '실제 상태 확인' ? ' · ${s.result.replaceAll('\n', ' ')}' : '';
-        out.add(_line('${_hm(s.doneAt!)} $name 반영$extra', AppColors.textFaint));
-      }
+    final s = quick;
+    if (s == null) return const SizedBox.shrink();
+    if (s.timer != null) {
+      return _line('맥에서 최신 정보 읽는 중', AppColors.textSecondary, busy: true);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
+    if (s.state == '실패') {
+      return _line('최신 정보 실패: ${s.result.split('\n').first}', AppColors.rose);
+    }
+    if (s.doneAt != null) return _line('${_hm(s.doneAt!)} 최신 정보 반영', AppColors.textFaint);
+    return const SizedBox.shrink();
+  }
+}
+
+/// «실제 상태 확인» 항목별 한 줄 — 상태 + 그 항목만 다시 확인하는 버튼(12/13 «콘텐츠마다 따로 확인»).
+/// 머리 «실제 상태 확인»은 세 항목을 한꺼번에 보내 나란히 돌고, 끝나는 줄부터 바뀐다.
+class _DeepPanel extends StatelessWidget {
+  final Map<String, _Sync?> syncs;
+  final void Function(String key) onCheck;
+  const _DeepPanel({required this.syncs, required this.onCheck});
+
+  /// 맥 결과 «✅ 쿠팡 조회수 210초 · 못 읽은 칸 2개» → «못 읽은 칸 2개»
+  static String _note(String result) {
+    final first = result.split('\n').first;
+    final i = first.indexOf(' · ');
+    if (i >= 0) return first.substring(i + 3);
+    return RegExp(r'^[✅⚠️⏳]').hasMatch(first) ? '' : first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (key, name) in deepItems) _row(key, name, syncs[key]),
+      ]),
+    );
+  }
+
+  Widget _row(String key, String name, _Sync? s) {
+    final busy = s?.timer != null;
+    String text;
+    Color color = AppColors.textFaint;
+    Widget lead = const Icon(Icons.radio_button_unchecked_rounded, size: 13, color: AppColors.textFaint);
+    if (s == null) {
+      text = '확인한 적 없음';
+    } else if (busy) {
+      text = s.state == '대기' ? '맥이 받기를 기다리는 중' : '읽는 중 · ${_dur(DateTime.now().difference(s.started))}';
+      color = AppColors.textSecondary;
+      lead = const SizedBox(
+          width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6));
+    } else if (s.state == '실패') {
+      final n = _note(s.result);
+      text = '실패${n.isEmpty ? '' : ' · $n'}';
+      color = AppColors.rose;
+      lead = const Icon(Icons.error_outline_rounded, size: 13, color: AppColors.rose);
+    } else {
+      final at = s.doneAt;
+      final n = _note(s.result);
+      text = [
+        if (at != null) '${_hm(at)} 확인',
+        if (at != null) _dur(at.difference(s.started)),
+        if (n.isNotEmpty) n,
+      ].join(' · ');
+      lead = Icon(Icons.check_circle_rounded, size: 13, color: _contentC.withValues(alpha: 0.8));
+    }
+    return Row(children: [
+      lead,
+      const Gap(8),
+      SizedBox(
+          width: 96,
+          child: Text(name,
+              style: const TextStyle(
+                  fontSize: AppFont.caption, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+      Expanded(
+          child: Text(text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: AppFont.caption, color: color))),
+      IconButton(
+        tooltip: '$name만 확인',
+        visualDensity: VisualDensity.compact,
+        iconSize: 17,
+        color: _contentC,
+        onPressed: busy ? null : () => onCheck(key),
+        icon: const Icon(Icons.refresh_rounded),
+      ),
+    ]);
   }
 }
