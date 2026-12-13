@@ -26,7 +26,9 @@ const _subsC = AppColors.rose, _viewsC = AppColors.sky;
 /// shorts_channels 의 subscribers·views, 증감은 shorts_stats(하루 한 줄).
 /// 구독자는 새로고침 때 공개 채널 페이지에서(scripts/yt_public.py), 조회수는 스튜디오(scripts/ypp_shorts.py, 스킬 hy-ypp).
 class YppProgressCard extends ConsumerWidget {
-  const YppProgressCard({super.key});
+  /// «유튜브 채널» 제목 옆 버튼(새로고침) — ShortsScreen 이 준다.
+  final Widget? action;
+  const YppProgressCard({super.key, this.action});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -44,14 +46,8 @@ class YppProgressCard extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // 채널 전체(월천베리·월천스님 포함) 걸린 예약은 버튼 하나로 — 12/13 «위에 세개는 중복 … 버튼 하나만»
-        SectionHeader('유튜브 채널',
-            trailing: TextButton.icon(
-              onPressed: () => showAllUploads(context),
-              icon: const Icon(Icons.event_note_rounded, size: 16),
-              label: const Text('걸린 예약', style: TextStyle(fontSize: AppFont.label)),
-              style: TextButton.styleFrom(foregroundColor: AppColors.sky),
-            )),
+        // 제목 옆엔 새로고침 버튼 하나(12/13 «유튜브 채널 옆에 리셋 버튼 하나»). 채널 예약은 카드를 누른다.
+        SectionHeader('유튜브 채널', trailing: action),
         const Gap(10),
         ResponsiveGrid(
           minTileWidth: 300,

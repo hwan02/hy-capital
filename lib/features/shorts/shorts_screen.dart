@@ -40,8 +40,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   @override
   void initState() {
     super.initState();
-    // 열 때(브라우저 새로고침 포함)와 머리 새로고침 버튼(onRefresh)마다 요청이 나간다.
-    _request('quick');
+    // 열 때 자동으로 맥에 요청하지 않는다 — 탭의 새로고침 버튼을 누를 때만(12/13 «매번 새롭게 하지말고»).
     _loadDeep();
   }
 
@@ -135,33 +134,58 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     setState(() => _syncs[kind] = sync);
   }
 
-  /// 새로고침은 머리 버튼 하나(12/13 «여기에 넣지 말라고 위에 새로고침도 있고») — 도는 동안 탭 위 얇은 막대만,
-  /// 실패했을 때만 한 줄. 블로그·쿠팡 탭엔 그 탭 «실제 상태 확인» 칩.
+  /// 탭마다 같은 새로고침 버튼 — 누르면 맥이 원본을 다시 읽어 온다(예약·블로그 방문자·유튜브 구독자, 체험단은 시트도).
+  /// 12/13 «유튜브 채널 옆에 리셋 버튼 하나 … 다른 탭들도 동일하게 그거 누르면 가져오게».
+  Widget _refreshButton() {
+    final q = _syncs['quick'];
+    final busy = q?.timer != null;
+    final done = q?.doneAt;
+    return Tooltip(
+      message: done == null ? '맥에서 최신 정보 가져오기' : '마지막 ${_hm(done)}',
+      child: TextButton.icon(
+        onPressed: busy
+            ? null
+            : () async {
+                _request('quick');
+                if (_section == 1) {
+                  await requestCampaignSync(ref.read(supabaseProvider));
+                  ref.invalidate(campaignSyncProvider);
+                }
+              },
+        icon: busy
+            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6))
+            : const Icon(Icons.refresh_rounded, size: 17),
+        label: Text(busy ? '가져오는 중' : '새로고침', style: const TextStyle(fontSize: AppFont.label)),
+        style: TextButton.styleFrom(
+            foregroundColor: _contentC, visualDensity: VisualDensity.compact),
+      ),
+    );
+  }
+
+  /// 탭 맨 위 — 실패했을 때만 한 줄, 블로그·쿠팡 탭엔 그 탭 «실제 상태 확인» 칩. Shorts 외 탭은 오른쪽에 새로고침 버튼
+  /// (Shorts 는 «유튜브 채널» 제목 옆).
   List<Widget> _tabTop(List<String> keys) {
     final q = _syncs['quick'];
     return [
-      if (q?.timer != null)
-        const Padding(
-          padding: EdgeInsets.only(bottom: 14),
-          child: LinearProgressIndicator(
-              minHeight: 3,
-              color: _contentC,
-              backgroundColor: AppColors.surfaceAlt,
-              borderRadius: BorderRadius.all(Radius.circular(3))),
-        ),
       if (q != null && q.timer == null && q.state == '실패')
         Padding(
           padding: const EdgeInsets.only(bottom: 14),
           child: Text('새로고침 실패 · ${q.result.split('\n').first}',
               style: const TextStyle(fontSize: AppFont.caption, color: AppColors.rose)),
         ),
-      if (keys.isNotEmpty) ...[
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final (k, n) in deepItems)
-            if (keys.contains(k))
-              _CheckChip(name: n, sync: _syncs['deep:$k'], onTap: () => _request('deep:$k')),
+      if (_section != 0) ...[
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final (k, n) in deepItems)
+                if (keys.contains(k))
+                  _CheckChip(name: n, sync: _syncs['deep:$k'], onTap: () => _request('deep:$k')),
+            ]),
+          ),
+          const Gap(8),
+          _refreshButton(),
         ]),
-        const Gap(18),
+        const Gap(14),
       ],
     ];
   }
@@ -172,7 +196,6 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
       title: '콘텐츠',
       icon: Icons.video_library_rounded,
       color: _contentC,
-      onRefresh: () => _request('quick'),
       children: [
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (i, label, icon) in const [
@@ -205,7 +228,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
 
   /// 콘텐츠 › Shorts 탭 — 채널 카드(구독자·조회수) → 채널 추이. 걸린 예약은 버튼, 총 요약 칸은 뺐다(12/13).
   List<Widget> _myChannels() => [
-        const YppProgressCard(),
+        YppProgressCard(action: _refreshButton()),
         // 걸린 예약 목록은 «유튜브 채널» 옆 버튼으로(12/13 «보여줄 필요없잖아 숨겨 놓거나»)
         const ShortsTrendCard(),
       ];

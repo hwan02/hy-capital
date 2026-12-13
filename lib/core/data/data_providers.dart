@@ -194,8 +194,26 @@ String _contentSince() => DateTime.now()
 /// 콘텐츠 › 체험단 새로고침 → 맥에 «드라이브 엑셀 다시 읽기» 요청(upload_commands '체험단'·'sync', 0093).
 /// 맥 scripts/upload_board.py 가 1분 안에 content_sync.py campaigns 를 돌린다. 반환값 = 요청 id(실패면 null).
 /// 2026-12-09 사용자: «체험단 새로고침하면 드라이브 체험단 스프레드시트보고 수정좀 해라».
+/// 2026-12-13 사용자: «매번 새롭게 하지말고 … 버튼 누르면 가져오게» — 열 때 자동으로 보내지 않는다.
+/// 이 프로바이더는 이미 대기·실행 중인 요청만 찾고, 보내기는 [requestCampaignSync](탭의 새로고침 버튼).
 final campaignSyncProvider = FutureProvider<String?>((ref) async {
   final sb = ref.watch(supabaseProvider);
+  try {
+    final open = await sb
+        .from('upload_commands')
+        .select('id')
+        .eq('channel_key', '체험단')
+        .eq('action', 'sync')
+        .inFilter('status', ['대기', '실행 중'])
+        .limit(1);
+    return open.isNotEmpty ? open.first['id'] as String : null;
+  } catch (_) {
+    return null;
+  }
+});
+
+/// 체험단 «시트 다시 읽기» 요청을 보낸다(같은 요청이 돌고 있으면 그 id).
+Future<String?> requestCampaignSync(SupabaseClient sb) async {
   try {
     final open = await sb
         .from('upload_commands')
@@ -214,13 +232,12 @@ final campaignSyncProvider = FutureProvider<String?>((ref) async {
   } catch (_) {
     return null;
   }
-});
+}
 
-/// 콘텐츠 화면을 열거나 새로고침(머리 버튼·당겨서·브라우저 새로고침)하면 맥에 «원본 다시 읽기» 요청을 보낸다
+/// 콘텐츠 각 탭의 새로고침 버튼을 누르면 맥에 «원본 다시 읽기» 요청을 보낸다(12/13부터 열 때 자동으론 안 보냄)
 /// (upload_commands '콘텐츠'·'sync'·'quick'). 맥 scripts/upload_board.py 가 몇 초 안에 업로드_일정.json 들과
 /// 블로그 방문자를 다시 읽어 올린다. 반환값 = 요청 id(실패면 null).
 /// invalidateAll 에는 넣지 않는다 — 데이터가 바뀌면 SWR 이 invalidateAll 을 부르므로 요청이 되풀이된다.
-/// 머리 버튼은 ModulePage.onRefresh 로 ShortsScreen 이 직접 다시 보낸다.
 ///
 /// 2026-12-11 사용자: «새로고침하면 최신 정보 가져올 수 없어? 매번 배치를 기다려야 하는지».
 /// 'quick'(예약·블로그 방문자, 몇 초) · 'deep:<항목>'(«실제 상태 확인» 한 항목 — Orca 로그인 프로필).

@@ -28,7 +28,7 @@ const _statusColor = {
 /// 콘텐츠 › 체험단 — 드라이브 체험단 리스트를 그대로 보여 준다.
 ///
 /// 엑셀이 원본이다(클립체험단 clip-apply 스킬이 선정 건을 적는다). 앱에서는 고치지 않는다.
-/// 탭을 열거나 새로고침하면 맥에 «시트 다시 읽기»를 보내고(campaignSyncProvider), 끝나면 목록을 다시 읽는다.
+/// 탭의 새로고침 버튼을 누르면 맥에 «시트 다시 읽기»를 보내고(requestCampaignSync → campaignSyncProvider), 끝나면 목록을 다시 읽는다.
 class CampaignsTab extends ConsumerStatefulWidget {
   const CampaignsTab({super.key});
 
