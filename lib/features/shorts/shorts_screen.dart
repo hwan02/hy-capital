@@ -13,7 +13,6 @@ import 'content_blog.dart';
 import 'content_campaigns.dart';
 import 'content_coupang.dart';
 import 'shorts_trend.dart';
-import 'shorts_uploads.dart';
 import 'shorts_ypp.dart';
 
 /// 콘텐츠 메뉴 색 하나 — 사이드 메뉴(modules.dart)·머리·세 탭이 같은 네이버 초록(12/09 «통일되게»).
@@ -204,14 +203,10 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     );
   }
 
-  /// 콘텐츠 › Shorts 탭 — 채널별 구독자(12/13 «계정마다 구독자수») → 걸린 예약 → 채널 추이. 총 요약 칸은 뺐다.
+  /// 콘텐츠 › Shorts 탭 — 채널 카드(구독자·조회수) → 채널 추이. 걸린 예약은 버튼, 총 요약 칸은 뺐다(12/13).
   List<Widget> _myChannels() => [
         const YppProgressCard(),
-        // 채널마다 걸린 예약 — 누르면 상세(바로 올리기·시간 옮기기). 12/09
-        const SectionHeader('걸린 예약'),
-        const Gap(10),
-        const UploadBoardList(),
-        const Gap(20),
+        // 걸린 예약 목록은 «유튜브 채널» 옆 버튼으로(12/13 «보여줄 필요없잖아 숨겨 놓거나»)
         const ShortsTrendCard(),
       ];
 }

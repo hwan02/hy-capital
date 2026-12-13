@@ -44,8 +44,14 @@ class YppProgressCard extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SectionHeader('유튜브 채널',
-            subtitle: '수익화 = 구독자 1,000명 · Shorts 조회수(90일) 1,000만회'),
+        // 채널 전체(월천베리·월천스님 포함) 걸린 예약은 버튼 하나로 — 12/13 «위에 세개는 중복 … 버튼 하나만»
+        SectionHeader('유튜브 채널',
+            trailing: TextButton.icon(
+              onPressed: () => showAllUploads(context),
+              icon: const Icon(Icons.event_note_rounded, size: 16),
+              label: const Text('걸린 예약', style: TextStyle(fontSize: AppFont.label)),
+              style: TextButton.styleFrom(foregroundColor: AppColors.sky),
+            )),
         const Gap(10),
         ResponsiveGrid(
           minTileWidth: 300,
@@ -144,8 +150,8 @@ class _ChannelCard extends StatelessWidget {
               label: '구독자',
               value: '${Won.compact(c.subsValue)}명',
               delta: d?.subs,
+              days: d?.days,
               progress: c.subsValue / _adsSubs,
-              goal: '1,000명',
               color: _subsC,
             ),
           ),
@@ -155,19 +161,11 @@ class _ChannelCard extends StatelessWidget {
               label: 'Shorts 조회수(90일)',
               value: '${Won.compact(c.viewsValue)}회',
               delta: d?.views,
+              days: d?.days,
               progress: c.viewsValue / _adsViews,
-              goal: '1,000만회',
               color: _viewsC,
             ),
           ),
-        ]),
-        const Gap(10),
-        Row(children: [
-          Text(d == null ? '' : '증감은 ${d.days}일 전과 비교',
-              style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
-          const Spacer(),
-          Text('걸린 예약 ›',
-              style: TextStyle(fontSize: AppFont.caption, color: color, fontWeight: FontWeight.w700)),
         ]),
       ]),
     );
@@ -206,8 +204,8 @@ class _Ring extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  final String label, value, goal;
-  final int? delta;
+  final String label, value;
+  final int? delta, days;
   final double progress;
   final Color color;
   const _Metric({
@@ -215,7 +213,7 @@ class _Metric extends StatelessWidget {
     required this.value,
     required this.delta,
     required this.progress,
-    required this.goal,
+    required this.days,
     required this.color,
   });
 
@@ -244,7 +242,7 @@ class _Metric extends StatelessWidget {
         Text(
           dl == null || dl == 0
               ? '변화 없음'
-              : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())}',
+              : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())} · $days일',
           style: TextStyle(
               fontSize: AppFont.caption,
               fontWeight: FontWeight.w700,
@@ -254,9 +252,6 @@ class _Metric extends StatelessWidget {
         ),
         const Gap(8),
         ProgressBar(value: progress, color: color, height: 6),
-        const Gap(4),
-        Text('목표 $goal',
-            style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
       ]),
     );
   }

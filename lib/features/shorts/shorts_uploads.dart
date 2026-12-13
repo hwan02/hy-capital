@@ -189,6 +189,27 @@ class _ItemLine extends StatelessWidget {
 }
 
 /// 채널 상세 시트. 수익화 카드의 채널 줄에서도 연다.
+/// 콘텐츠 › Shorts «유튜브 채널» 옆 «걸린 예약» 버튼 — 채널 전체 걸린 예약 목록(12/13).
+Future<void> showAllUploads(BuildContext context) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.85,
+        maxChildSize: 0.95,
+        builder: (_, sc) => ListView(
+          controller: sc,
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+          children: const [
+            SectionHeader('걸린 예약'),
+            Gap(12),
+            UploadBoardList(),
+          ],
+        ),
+      ),
+    );
+
 Future<void> showUploadSheet(BuildContext context, String channelName) =>
     showModalBottomSheet(
       context: context,
