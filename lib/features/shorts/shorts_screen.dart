@@ -136,16 +136,36 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     setState(() => _syncs[kind] = sync);
   }
 
-  /// 탭 맨 위 카드 — 모든 탭에 «새로고침»(맥에서 최신 정보 다시 읽기) 한 줄 + 그 탭 «실제 상태 확인» 항목.
-  /// 12/13 «각 탭에서 해줘야지», «새로고침하는게 각 탭마다 없는데».
-  Widget _tabCard([List<String> keys = const []]) => _DeepCard(
-        items: [
-          ('quick', '최신 정보', _syncs['quick']),
+  /// 새로고침은 머리 버튼 하나(12/13 «여기에 넣지 말라고 위에 새로고침도 있고») — 도는 동안 탭 위 얇은 막대만,
+  /// 실패했을 때만 한 줄. 블로그·쿠팡 탭엔 그 탭 «실제 상태 확인» 칩.
+  List<Widget> _tabTop(List<String> keys) {
+    final q = _syncs['quick'];
+    return [
+      if (q?.timer != null)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 14),
+          child: LinearProgressIndicator(
+              minHeight: 3,
+              color: _contentC,
+              backgroundColor: AppColors.surfaceAlt,
+              borderRadius: BorderRadius.all(Radius.circular(3))),
+        ),
+      if (q != null && q.timer == null && q.state == '실패')
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text('새로고침 실패 · ${q.result.split('\n').first}',
+              style: const TextStyle(fontSize: AppFont.caption, color: AppColors.rose)),
+        ),
+      if (keys.isNotEmpty) ...[
+        Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (k, n) in deepItems)
-            if (keys.contains(k)) ('deep:$k', '$n 실제 확인', _syncs['deep:$k']),
-        ],
-        onCheck: _request,
-      );
+            if (keys.contains(k))
+              _CheckChip(name: n, sync: _syncs['deep:$k'], onTap: () => _request('deep:$k')),
+        ]),
+        const Gap(18),
+      ],
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -170,12 +190,11 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
                 onTap: () => setState(() => _section = i)),
         ]),
         const Gap(18),
-        _tabCard(switch (_section) {
+        ..._tabTop(switch (_section) {
           2 => const ['pingpen', 'revenue'],
           3 => const ['coupang'],
           _ => const [],
         }),
-        const Gap(18),
         if (_section == 0) ..._myChannels(),
         if (_section == 1) const CampaignsTab(),
         if (_section == 2) const BlogTab(),
@@ -215,92 +234,59 @@ String _dur(Duration d) {
   return s < 60 ? '$s초' : '${s ~/ 60}분 ${(s % 60).toString().padLeft(2, '0')}초';
 }
 
-/// 탭 맨 위 카드 — «최신 정보»(새로고침) + 그 탭 «실제 상태 확인» 항목을 한 줄씩(상태·시각·걸린 시간) + 줄마다 버튼.
-/// 이름과 상태를 두 줄로 쌓아 좁은 폭에서도 글자가 눌리지 않는다.
-class _DeepCard extends StatelessWidget {
-  final List<(String, String, _Sync?)> items;
-  final void Function(String key) onCheck;
-  const _DeepCard({required this.items, required this.onCheck});
-
-  /// 맥 결과 «✅ 쿠팡 조회수 210초 · 못 읽은 칸 2개» → «못 읽은 칸 2개»
-  static String _note(String result) {
-    final first = result.split('\n').first;
-    final i = first.indexOf(' · ');
-    if (i >= 0) return first.substring(i + 3);
-    return RegExp(r'^[✅⚠️⏳]').hasMatch(first) ? '' : first;
-  }
+/// «실제 상태 확인» 칩 하나 — 아이콘(확인함·도는 중·실패) · 이름 · 마지막 확인 시각. 누르면 다시 확인.
+class _CheckChip extends StatelessWidget {
+  final String name;
+  final _Sync? sync;
+  final VoidCallback onTap;
+  const _CheckChip({required this.name, required this.sync, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (final (i, (key, name, s)) in items.indexed) ...[
-          if (i > 0) const Divider(height: 14, color: AppColors.border),
-          _row(key, name, s),
-        ],
-      ]),
-    );
-  }
-
-  Widget _row(String key, String name, _Sync? s) {
+    final s = sync;
     final busy = s?.timer != null;
-    String text;
-    Color color = AppColors.textFaint;
-    Widget lead = const Icon(Icons.radio_button_unchecked_rounded, size: 14, color: AppColors.textFaint);
-    final quick = key == 'quick';
-    if (s == null) {
-      text = quick ? '새로고침을 누르면 맥에서 다시 읽음' : '확인한 적 없음';
-    } else if (busy) {
-      text = s.state == '대기' ? '맥이 받기를 기다리는 중' : '읽는 중 · ${_dur(DateTime.now().difference(s.started))}';
-      color = AppColors.textSecondary;
-      lead = const SizedBox(
-          width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6));
-    } else if (s.state == '실패') {
-      final n = _note(s.result);
-      text = '실패${n.isEmpty ? '' : ' · $n'}';
-      color = AppColors.rose;
-      lead = const Icon(Icons.error_outline_rounded, size: 14, color: AppColors.rose);
-    } else {
-      final at = s.doneAt;
-      final n = _note(s.result);
-      text = [
-        if (at != null) quick ? '${_hm(at)} 반영' : '${_hm(at)} 확인',
-        if (at != null) _dur(at.difference(s.started)),
-        if (n.isNotEmpty) n,
-      ].join(' · ');
-      if (text.isEmpty) text = '확인함';
-      lead = Icon(Icons.check_circle_rounded, size: 14, color: _contentC.withValues(alpha: 0.8));
-    }
-    return Row(children: [
-      Padding(padding: const EdgeInsets.only(top: 1), child: lead),
-      const Gap(10),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: AppFont.label, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-          const Gap(2),
-          Text(text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: AppFont.caption, color: color)),
-        ]),
+    final failed = !busy && s?.state == '실패';
+    final color = failed ? AppColors.rose : _contentC;
+    final Widget lead = busy
+        ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6))
+        : Icon(
+            failed
+                ? Icons.error_outline_rounded
+                : (s?.doneAt != null ? Icons.check_circle_rounded : Icons.travel_explore_rounded),
+            size: 15,
+            color: color);
+    final sub = s == null
+        ? '확인하기'
+        : busy
+            ? _dur(DateTime.now().difference(s.started))
+            : failed
+                ? '실패'
+                : (s.doneAt != null ? _hm(s.doneAt!) : '');
+    return Tooltip(
+      message: failed ? s!.result.split('\n').first : '$name 실제 상태 확인',
+      child: InkWell(
+        onTap: busy ? null : onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            lead,
+            const Gap(6),
+            Text(name,
+                style: const TextStyle(
+                    fontSize: AppFont.label, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            if (sub.isNotEmpty) ...[
+              const Gap(6),
+              Text(sub, style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textFaint)),
+            ],
+          ]),
+        ),
       ),
-      const Gap(6),
-      TextButton.icon(
-        onPressed: busy ? null : () => onCheck(key),
-        icon: Icon(quick ? Icons.refresh_rounded : Icons.travel_explore_rounded, size: 15),
-        label: Text(
-            busy ? (quick ? '읽는 중' : '확인 중') : (quick ? '새로고침' : '확인'),
-            style: const TextStyle(fontSize: AppFont.label)),
-        style: TextButton.styleFrom(
-            foregroundColor: _contentC,
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 10)),
-      ),
-    ]);
+    );
   }
 }
