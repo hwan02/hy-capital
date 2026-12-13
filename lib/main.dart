@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/web/update_check.dart';
 import 'core/config/env.dart';
 import 'core/data/data_providers.dart';
 import 'core/data/swr_client.dart';
@@ -55,6 +56,7 @@ Future<void> main() async {
 
   await fonts;
   runApp(const ProviderScope(child: HyCapitalApp()));
+  startUpdateCheck(); // 새 판이 배포되면 열린 탭이 스스로 다시 불러온다
 }
 
 class HyCapitalApp extends ConsumerStatefulWidget {
