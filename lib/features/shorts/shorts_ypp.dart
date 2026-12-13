@@ -6,6 +6,7 @@ import '../../core/data/data_providers.dart';
 import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
 import 'shorts_uploads.dart';
 
@@ -14,10 +15,16 @@ const _adsSubs = 1000.0, _adsViews = 10000000.0;
 /// 채널 순서 — scripts/ypp_shorts.py CHANNELS 와 같게. «채널 추이»도 이 순서다.
 const kYppChannels = ['생명의 순간', '요정다이어리', '정치실검'];
 
-/// 콘텐츠 › Shorts 탭 맨 위 — 채널별 수익화 진행을 한 번에.
+/// 채널 카드 색 — kYppChannels 순서.
+const _chColors = [AppColors.primary, AppColors.violet, AppColors.gold];
+const _subsC = AppColors.rose, _viewsC = AppColors.sky;
+
+/// 콘텐츠 › Shorts 탭 맨 위 — 채널마다 카드 하나: 구독자·유효 Shorts 조회수(90일)를 같은 크기로 나란히,
+/// 각각 수익화 목표까지 진행바와 7일 증감, 오른쪽 위 수익화 % 고리.
 ///
-/// shorts_channels 의 구독자(subscribers)·유효 Shorts 조회수 90일(views)을 읽는다.
-/// 매일 갱신은 scripts/ypp_shorts.py(스킬 hy-ypp).
+/// 2026-12-13 사용자: «계정마다 구독자수» → «조회수도 중요한데 좀더 시각적으로».
+/// shorts_channels 의 subscribers·views, 증감은 shorts_stats(하루 한 줄).
+/// 구독자는 새로고침 때 공개 채널 페이지에서(scripts/yt_public.py), 조회수는 스튜디오(scripts/ypp_shorts.py, 스킬 hy-ypp).
 class YppProgressCard extends ConsumerWidget {
   const YppProgressCard({super.key});
 
@@ -25,6 +32,7 @@ class YppProgressCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final all = ref.watch(shortsProvider).asData?.value ??
         const <ShortsChannel>[];
+    final stats = ref.watch(shortsStatsProvider).asData?.value ?? const <ShortsStat>[];
     final channels = all.where((c) => c.platform == 'YouTube').toList();
     if (channels.isEmpty) return const SizedBox.shrink();
     // 채널 순서는 scripts/ypp_shorts.py CHANNELS 와 같게. 모르는 채널은 뒤로.
@@ -35,32 +43,31 @@ class YppProgressCard extends ConsumerWidget {
     channels.sort((a, b) => rank(a).compareTo(rank(b)));
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
-      child: GlassCard(
-        accent: AppColors.rose,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SectionHeader('유튜브 채널',
+            subtitle: '수익화 = 구독자 1,000명 · Shorts 조회수(90일) 1,000만회'),
+        const Gap(10),
+        ResponsiveGrid(
+          minTileWidth: 300,
           children: [
-            const SectionHeader('유튜브 채널',
-                subtitle: '구독자는 새로고침 때 다시 읽음 · 수익화 = 구독 1,000·조회수 1,000만 중 덜 찬 쪽'),
-            for (final c in channels) ...[
-              const Divider(height: 20, color: AppColors.border),
-              // 채널 줄을 누르면 그 채널에 걸린 예약(Shorts «예약»과 같은 시트) — 2026-12-09
-              InkWell(
+            for (final c in channels)
+              _ChannelCard(
+                _Ypp(c, stats.where((s) => s.channel == c.name).toList()),
+                color: _chColors[rank(c) % _chColors.length],
+                // 카드를 누르면 그 채널에 걸린 예약(Shorts «예약»과 같은 시트) — 2026-12-09
                 onTap: () => showUploadSheet(context, c.name),
-                borderRadius: BorderRadius.circular(8),
-                child: _YppRow(_Ypp(c)),
               ),
-            ],
           ],
         ),
-      ),
+      ]),
     );
   }
 }
 
 class _Ypp {
   final ShortsChannel ch;
-  _Ypp(this.ch);
+  final List<ShortsStat> history;
+  _Ypp(this.ch, this.history);
 
   String get name => ch.name;
   double get subsValue => ch.subscribers.toDouble();
@@ -68,19 +75,31 @@ class _Ypp {
   DateTime? get updated => ch.statsAt;
 
   /// 두 조건 중 덜 찬 쪽 — 유튜브 스튜디오가 보여 주는 %와 같다.
-  double pct(double s, double v) {
-    final a = (subsValue / s).clamp(0.0, 1.0);
-    final b = (viewsValue / v).clamp(0.0, 1.0);
+  double get pct {
+    final a = (subsValue / _adsSubs).clamp(0.0, 1.0);
+    final b = (viewsValue / _adsViews).clamp(0.0, 1.0);
     return a < b ? a : b;
+  }
+
+  /// 7일 전(없으면 기록 중 가장 오래된 날)과 비교한 증감. 비교할 날이 없으면 null.
+  ({int subs, int views, int days})? get delta {
+    if (history.isEmpty) return null;
+    final today = DateTime.now();
+    final since = DateTime(today.year, today.month, today.day).subtract(const Duration(days: 7));
+    final sorted = [...history]..sort((a, b) => a.day.compareTo(b.day));
+    final older = sorted.where((s) => !s.day.isAfter(since)).toList();
+    final base = older.isNotEmpty ? older.last : sorted.first;
+    final days = DateTime(today.year, today.month, today.day).difference(base.day).inDays;
+    if (days <= 0) return null;
+    return (subs: ch.subscribers - base.subscribers, views: ch.views - base.views, days: days);
   }
 }
 
-/// 채널 한 줄 — 이름 · 구독자(크게) / 유효 Shorts 조회수(90일) · 수익화 %(작게).
-/// 2026-12-13 사용자: «유튜브는 그 계정마다 구독자수랑 해서 보면 간단한거아니야?»
-/// 구독자는 콘텐츠 새로고침 때 공개 채널 페이지에서 다시 읽는다(scripts/yt_public.py) — 1,000명 넘으면 반올림 값.
-class _YppRow extends StatelessWidget {
+class _ChannelCard extends StatelessWidget {
   final _Ypp c;
-  const _YppRow(this.c);
+  final Color color;
+  final VoidCallback onTap;
+  const _ChannelCard(this.c, {required this.color, required this.onTap});
 
   static String _p(double v) {
     final p = v * 100;
@@ -89,32 +108,155 @@ class _YppRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ads = c.pct(_adsSubs, _adsViews);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: AppFont.body, fontWeight: FontWeight.w800)),
-            const Gap(3),
-            Text(
-                'Shorts 조회수(90일) ${Won.compact(c.viewsValue)}회 · 수익화 ${_p(ads)} · 예약 보기 ›',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary)),
-          ]),
-        ),
-        const Gap(10),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('${Won.compact(c.subsValue)}명',
-              style: const TextStyle(
-                  fontSize: AppFont.title, fontWeight: FontWeight.w800, color: AppColors.rose)),
-          const Text('구독자',
-              style: TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+    final d = c.delta;
+    final updated = c.updated;
+    return GlassCard(
+      accent: color,
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.18), shape: BoxShape.circle),
+            child: Icon(Icons.play_arrow_rounded, color: color, size: 20),
+          ),
+          const Gap(10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(c.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w800)),
+              if (updated != null)
+                Text('조회수 ${Dates.md(updated)} 기준',
+                    style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+            ]),
+          ),
+          _Ring(value: c.pct, label: _p(c.pct), color: color),
         ]),
+        const Gap(14),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: _Metric(
+              label: '구독자',
+              value: '${Won.compact(c.subsValue)}명',
+              delta: d?.subs,
+              progress: c.subsValue / _adsSubs,
+              goal: '1,000명',
+              color: _subsC,
+            ),
+          ),
+          const Gap(14),
+          Expanded(
+            child: _Metric(
+              label: 'Shorts 조회수(90일)',
+              value: '${Won.compact(c.viewsValue)}회',
+              delta: d?.views,
+              progress: c.viewsValue / _adsViews,
+              goal: '1,000만회',
+              color: _viewsC,
+            ),
+          ),
+        ]),
+        const Gap(10),
+        Row(children: [
+          Text(d == null ? '' : '증감은 ${d.days}일 전과 비교',
+              style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+          const Spacer(),
+          Text('걸린 예약 ›',
+              style: TextStyle(fontSize: AppFont.caption, color: color, fontWeight: FontWeight.w700)),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// 수익화 % 고리.
+class _Ring extends StatelessWidget {
+  final double value;
+  final String label;
+  final Color color;
+  const _Ring({required this.value, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 56,
+        height: 56,
+        child: Stack(alignment: Alignment.center, children: [
+          SizedBox.expand(
+            child: CircularProgressIndicator(
+              value: value.clamp(0.0, 1.0),
+              strokeWidth: 5,
+              strokeCap: StrokeCap.round,
+              backgroundColor: AppColors.surfaceAlt,
+              valueColor: AlwaysStoppedAnimation(color),
+            ),
+          ),
+          Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(label,
+                style: const TextStyle(fontSize: AppFont.caption, fontWeight: FontWeight.w800)),
+            const Text('수익화',
+                style: TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+          ]),
+        ]),
+      );
+}
+
+class _Metric extends StatelessWidget {
+  final String label, value, goal;
+  final int? delta;
+  final double progress;
+  final Color color;
+  const _Metric({
+    required this.label,
+    required this.value,
+    required this.delta,
+    required this.progress,
+    required this.goal,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dl = delta;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary)),
+        const Gap(4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value,
+              style: TextStyle(fontSize: AppFont.display, fontWeight: FontWeight.w800, color: color)),
+        ),
+        const Gap(2),
+        Text(
+          dl == null || dl == 0
+              ? '변화 없음'
+              : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())}',
+          style: TextStyle(
+              fontSize: AppFont.caption,
+              fontWeight: FontWeight.w700,
+              color: dl == null || dl == 0
+                  ? AppColors.textFaint
+                  : (dl > 0 ? AppColors.primary : AppColors.rose)),
+        ),
+        const Gap(8),
+        ProgressBar(value: progress, color: color, height: 6),
+        const Gap(4),
+        Text('목표 $goal',
+            style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
       ]),
     );
   }
