@@ -9,8 +9,7 @@ import '../../core/widgets/common.dart';
 import '../../models/models.dart';
 import 'shorts_uploads.dart';
 
-/// 유튜브 수익화(YPP) 기준 — 1단계와 광고 수익.
-const _stage1Subs = 500.0, _stage1Views = 3000000.0;
+/// 유튜브 수익화(YPP) 광고 수익 기준.
 const _adsSubs = 1000.0, _adsViews = 10000000.0;
 /// 채널 순서 — scripts/ypp_shorts.py CHANNELS 와 같게. «채널 추이»도 이 순서다.
 const kYppChannels = ['생명의 순간', '요정다이어리', '정치실검'];
@@ -41,10 +40,10 @@ class YppProgressCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SectionHeader('유튜브 수익화',
-                subtitle: '유효 Shorts 조회수(90일) 1,000만회'),
+            const SectionHeader('유튜브 채널',
+                subtitle: '구독자는 새로고침 때 다시 읽음 · 수익화 = 구독 1,000·조회수 1,000만 중 덜 찬 쪽'),
             for (final c in channels) ...[
-              const Divider(height: 28, color: AppColors.border),
+              const Divider(height: 20, color: AppColors.border),
               // 채널 줄을 누르면 그 채널에 걸린 예약(Shorts «예약»과 같은 시트) — 2026-12-09
               InkWell(
                 onTap: () => showUploadSheet(context, c.name),
@@ -76,6 +75,9 @@ class _Ypp {
   }
 }
 
+/// 채널 한 줄 — 이름 · 구독자(크게) / 유효 Shorts 조회수(90일) · 수익화 %(작게).
+/// 2026-12-13 사용자: «유튜브는 그 계정마다 구독자수랑 해서 보면 간단한거아니야?»
+/// 구독자는 콘텐츠 새로고침 때 공개 채널 페이지에서 다시 읽는다(scripts/yt_public.py) — 1,000명 넘으면 반올림 값.
 class _YppRow extends StatelessWidget {
   final _Ypp c;
   const _YppRow(this.c);
@@ -88,66 +90,32 @@ class _YppRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ads = c.pct(_adsSubs, _adsViews);
-    final stage1 = c.pct(_stage1Subs, _stage1Views);
-    final updated = c.updated;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(children: [
-          Expanded(
-            child: Row(children: [
-              Flexible(
-                child: Text(c.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: AppFont.body, fontWeight: FontWeight.w800)),
-              ),
-              const Gap(8),
-              if (updated != null)
-                Pill('${Dates.md(updated)} 기준', color: AppColors.textFaint),
-              const Gap(6),
-              const Pill('예약 보기 ›', color: AppColors.sky),
-            ]),
-          ),
-          const Gap(8),
-          Text(_p(ads),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: AppFont.body, fontWeight: FontWeight.w800)),
+            const Gap(3),
+            Text(
+                'Shorts 조회수(90일) ${Won.compact(c.viewsValue)}회 · 수익화 ${_p(ads)} · 예약 보기 ›',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary)),
+          ]),
+        ),
+        const Gap(10),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text('${Won.compact(c.subsValue)}명',
               style: const TextStyle(
-                  color: AppColors.rose,
-                  fontSize: AppFont.section,
-                  fontWeight: FontWeight.w800)),
+                  fontSize: AppFont.title, fontWeight: FontWeight.w800, color: AppColors.rose)),
+          const Text('구독자',
+              style: TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
         ]),
-        const Gap(10),
-        ProgressBar(value: ads, color: AppColors.rose),
-        const Gap(10),
-        Wrap(spacing: 20, runSpacing: 8, children: [
-          _metric('구독자', '${Won.compact(c.subsValue)}명',
-              c.subsValue >= _adsSubs),
-          _metric('Shorts 조회수(90일)', '${Won.compact(c.viewsValue)}회',
-              c.viewsValue >= _adsViews),
-          _metric('1단계', _p(stage1), stage1 >= 1),
-        ]),
-      ],
+      ]),
     );
   }
-
-  Widget _metric(String label, String value, bool met) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: AppFont.caption)),
-          const Gap(3),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(value,
-                style: const TextStyle(
-                    fontSize: AppFont.body, fontWeight: FontWeight.w800)),
-            if (met) ...[
-              const Gap(4),
-              const Icon(Icons.check_circle_rounded,
-                  size: 14, color: AppColors.primary),
-            ],
-          ]),
-        ],
-      );
 }

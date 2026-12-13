@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 
 import '../../core/data/data_providers.dart';
-import '../../core/format/formatters.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -186,7 +185,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     );
   }
 
-  /// 콘텐츠 › Shorts 탭 — 채널별 수익화 진행(12/03) → 채널 추이(12/09) → 총 요약.
+  /// 콘텐츠 › Shorts 탭 — 채널별 구독자(12/13 «계정마다 구독자수») → 걸린 예약 → 채널 추이. 총 요약 칸은 뺐다.
   List<Widget> _myChannels() => [
         const YppProgressCard(),
         // 채널마다 걸린 예약 — 누르면 상세(바로 올리기·시간 옮기기). 12/09
@@ -195,48 +194,6 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         const UploadBoardList(),
         const Gap(20),
         const ShortsTrendCard(),
-        const Gap(20),
-        ref.watch(shortsProvider).when(
-              loading: AsyncStatus.loading,
-              error: AsyncStatus.error,
-              // 채널별 카드·월별 추적은 뺐다(12/03).
-              data: (channels) {
-                final revenue = channels.fold(0.0, (s, c) => s + c.revenue);
-                final profit = channels.fold(0.0, (s, c) => s + c.netProfit);
-                // views = 유효 Shorts 조회수(90일) — 수익화 카드와 같은 값(0081).
-                final views = channels.fold(0, (s, c) => s + c.views);
-                return ResponsiveGrid(
-                  minTileWidth: 160,
-                  ratio: 1.3,
-                  children: [
-                    StatTile(
-                      label: '총 매출',
-                      value: '${Won.compact(revenue)}원',
-                      icon: Icons.attach_money_rounded,
-                      color: AppColors.gold,
-                    ),
-                    StatTile(
-                      label: '총 순이익',
-                      value: '${Won.compact(profit)}원',
-                      icon: Icons.trending_up_rounded,
-                      color: AppColors.primary,
-                    ),
-                    StatTile(
-                      label: 'Shorts 조회수(90일)',
-                      value: '${Won.compact(views.toDouble())}회',
-                      icon: Icons.visibility_rounded,
-                      color: AppColors.sky,
-                    ),
-                    StatTile(
-                      label: '채널 수',
-                      value: '${channels.length}개',
-                      icon: Icons.subscriptions_rounded,
-                      color: AppColors.rose,
-                    ),
-                  ],
-                );
-              },
-            ),
       ];
 }
 

@@ -11,7 +11,7 @@
   (yt_studio_action.py). 3시간 넘게 '대기'면 맥이 꺼져 있던 것이라 실행하지 않는다.
 - launchd com.hwan02.hy-capital.upload-board 가 1분마다 돈다. 현황은 5분마다, 버튼을 실행한 뒤엔 바로 올린다.
 - 앱 콘텐츠 화면을 열거나 새로고침하면 upload_commands('콘텐츠', 'sync', 'quick')가 쌓인다 → 블로그 방문자와
-  업로드_일정.json 들을 다시 읽어 바로 올린다(2026-12-11 «새로고침하면 최신 정보 가져올 수 없어?»). 한 번 돌 때 5분 동안
+  업로드_일정.json 들, 유튜브 구독자(yt_public.py)를 다시 읽어 바로 올린다(2026-12-11 «새로고침하면 최신 정보 가져올 수 없어?»). 한 번 돌 때 5분 동안
   3초마다 요청을 봐서 몇 초 안에 뜬다. '실제 상태 확인'은 Orca 로그인 프로필로 쿠팡 조회수·핑펜 예약 목록·
   블로그 수익을 읽어 올린다 — 항목별('deep:coupang' 등) 또는 전체('deep', 나란히)를 따로 띄운 프로세스
   (--deep <id> <항목,...>)가 한다. 같은 프로필은 orca_lock 으로 한 번에 하나만 연다(2026-12-13).
@@ -472,8 +472,15 @@ def run_quick(t, c):
             notes.append('블로그 방문자를 못 읽음')
     except Exception:  # noqa: BLE001
         notes.append('블로그 방문자를 못 읽음')
+    try:  # 유튜브 구독자(공개 채널 페이지, 로그인 없음) — 2026-12-13 «계정마다 구독자수»
+        import yt_public
+        _, miss = yt_public.update(t, yp.call)
+        if miss:
+            notes.append('유튜브 구독자 못 읽음: ' + ', '.join(miss))
+    except Exception:  # noqa: BLE001
+        notes.append('유튜브 구독자를 못 읽음')
     push(t, board())
-    done(t, c['id'], True, '\n'.join(['예약·블로그 최신으로 바꿈'] + notes))
+    done(t, c['id'], True, '\n'.join(['예약·블로그·유튜브 구독자 최신으로 바꿈'] + notes))
 
 
 # «실제 상태 확인» 항목(앱 upload_commands ref 'deep:<항목>'). 2026-12-13 사용자: «한 번에 몇 분씩 돌려 너무 오래 걸린다 —
