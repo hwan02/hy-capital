@@ -79,18 +79,9 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
 
   static const _deepLimit = Duration(minutes: 30);
 
-  bool _busy(String kind) => _syncs[kind]?.timer != null;
-
   Future<void> _request(String kind) async {
     final id = await requestContentSync(ref.read(supabaseProvider), kind);
     if (mounted) _watch(kind, id);
-  }
-
-  /// 전체 확인 = 항목별 요청을 한꺼번에 보낸다 → 맥이 나란히 돌리고, 끝나는 대로 한 줄씩 바뀐다.
-  void _checkAll() {
-    for (final (key, _) in deepItems) {
-      if (!_busy('deep:$key')) _request('deep:$key');
-    }
   }
 
   void _watch(String kind, String? id, {DateTime? started}) {
@@ -146,29 +137,21 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     setState(() => _syncs[kind] = sync);
   }
 
+  /// 탭 안 «실제 상태 확인» 카드 — 그 탭 항목만(12/13 «각 탭에서 해줘야지»).
+  Widget _deepCard(List<String> keys) => _DeepCard(
+        items: [for (final (k, n) in deepItems) if (keys.contains(k)) (k, n, _syncs['deep:$k'])],
+        onCheck: (k) => _request('deep:$k'),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final allBusy = deepItems.every((e) => _busy('deep:${e.$1}'));
     return ModulePage(
       title: '콘텐츠',
       icon: Icons.video_library_rounded,
       color: _contentC,
       onRefresh: () => _request('quick'),
-      action: TextButton.icon(
-        onPressed: allBusy ? null : _checkAll,
-        icon: allBusy
-            ? const SizedBox(
-                width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.travel_explore_rounded, size: 16),
-        label: const Text('실제 상태 확인', style: TextStyle(fontSize: AppFont.label)),
-        style: TextButton.styleFrom(foregroundColor: _contentC),
-      ),
       children: [
         _SyncLine(quick: _syncs['quick']),
-        _DeepPanel(
-          syncs: {for (final (k, _) in deepItems) k: _syncs['deep:$k']},
-          onCheck: (k) => _request('deep:$k'),
-        ),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (i, label, icon) in const [
             (0, 'Shorts', Icons.play_circle_fill_rounded),
@@ -186,9 +169,17 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         const Gap(18),
         if (_section == 0) ..._myChannels(),
         if (_section == 1) const CampaignsTab(),
-        if (_section == 2) const BlogTab(),
+        if (_section == 2) ...[
+          _deepCard(const ['pingpen', 'revenue']),
+          const Gap(18),
+          const BlogTab(),
+        ],
         // 쿠팡파트너스 인스타·쓰레드 계정(자취픽·차템픽) — 게시 수·조회수 요약(12/10 «몇 건 올렸고 … 조회수도») + 걸린 예약
-        if (_section == 3) const CoupangTab(),
+        if (_section == 3) ...[
+          _deepCard(const ['coupang']),
+          const Gap(18),
+          const CoupangTab(),
+        ],
       ],
     );
   }
@@ -298,12 +289,12 @@ class _SyncLine extends StatelessWidget {
   }
 }
 
-/// «실제 상태 확인» 항목별 한 줄 — 상태 + 그 항목만 다시 확인하는 버튼(12/13 «콘텐츠마다 따로 확인»).
-/// 머리 «실제 상태 확인»은 세 항목을 한꺼번에 보내 나란히 돌고, 끝나는 줄부터 바뀐다.
-class _DeepPanel extends StatelessWidget {
-  final Map<String, _Sync?> syncs;
+/// 탭 안 «실제 상태 확인» 카드 — 그 탭 항목만 한 줄씩(상태·확인 시각·걸린 시간) + 항목마다 «확인» 버튼.
+/// 이름과 상태를 두 줄로 쌓아 좁은 폭에서도 글자가 눌리지 않는다.
+class _DeepCard extends StatelessWidget {
+  final List<(String, String, _Sync?)> items;
   final void Function(String key) onCheck;
-  const _DeepPanel({required this.syncs, required this.onCheck});
+  const _DeepCard({required this.items, required this.onCheck});
 
   /// 맥 결과 «✅ 쿠팡 조회수 210초 · 못 읽은 칸 2개» → «못 읽은 칸 2개»
   static String _note(String result) {
@@ -315,10 +306,13 @@ class _DeepPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (final (key, name) in deepItems) _row(key, name, syncs[key]),
+        for (final (i, (key, name, s)) in items.indexed) ...[
+          if (i > 0) const Divider(height: 14, color: AppColors.border),
+          _row(key, name, s),
+        ],
       ]),
     );
   }
@@ -327,19 +321,19 @@ class _DeepPanel extends StatelessWidget {
     final busy = s?.timer != null;
     String text;
     Color color = AppColors.textFaint;
-    Widget lead = const Icon(Icons.radio_button_unchecked_rounded, size: 13, color: AppColors.textFaint);
+    Widget lead = const Icon(Icons.radio_button_unchecked_rounded, size: 14, color: AppColors.textFaint);
     if (s == null) {
       text = '확인한 적 없음';
     } else if (busy) {
       text = s.state == '대기' ? '맥이 받기를 기다리는 중' : '읽는 중 · ${_dur(DateTime.now().difference(s.started))}';
       color = AppColors.textSecondary;
       lead = const SizedBox(
-          width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6));
+          width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6));
     } else if (s.state == '실패') {
       final n = _note(s.result);
       text = '실패${n.isEmpty ? '' : ' · $n'}';
       color = AppColors.rose;
-      lead = const Icon(Icons.error_outline_rounded, size: 13, color: AppColors.rose);
+      lead = const Icon(Icons.error_outline_rounded, size: 14, color: AppColors.rose);
     } else {
       final at = s.doneAt;
       final n = _note(s.result);
@@ -348,28 +342,35 @@ class _DeepPanel extends StatelessWidget {
         if (at != null) _dur(at.difference(s.started)),
         if (n.isNotEmpty) n,
       ].join(' · ');
-      lead = Icon(Icons.check_circle_rounded, size: 13, color: _contentC.withValues(alpha: 0.8));
+      if (text.isEmpty) text = '확인함';
+      lead = Icon(Icons.check_circle_rounded, size: 14, color: _contentC.withValues(alpha: 0.8));
     }
     return Row(children: [
-      lead,
-      const Gap(8),
-      SizedBox(
-          width: 96,
-          child: Text(name,
-              style: const TextStyle(
-                  fontSize: AppFont.caption, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+      Padding(padding: const EdgeInsets.only(top: 1), child: lead),
+      const Gap(10),
       Expanded(
-          child: Text(text,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$name 실제 확인',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: AppFont.label, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+          const Gap(2),
+          Text(text,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: AppFont.caption, color: color))),
-      IconButton(
-        tooltip: '$name만 확인',
-        visualDensity: VisualDensity.compact,
-        iconSize: 17,
-        color: _contentC,
+              style: TextStyle(fontSize: AppFont.caption, color: color)),
+        ]),
+      ),
+      const Gap(6),
+      TextButton.icon(
         onPressed: busy ? null : () => onCheck(key),
-        icon: const Icon(Icons.refresh_rounded),
+        icon: const Icon(Icons.travel_explore_rounded, size: 15),
+        label: Text(busy ? '확인 중' : '확인', style: const TextStyle(fontSize: AppFont.label)),
+        style: TextButton.styleFrom(
+            foregroundColor: _contentC,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10)),
       ),
     ]);
   }
