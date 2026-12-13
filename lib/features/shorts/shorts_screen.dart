@@ -137,10 +137,15 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     setState(() => _syncs[kind] = sync);
   }
 
-  /// 탭 안 «실제 상태 확인» 카드 — 그 탭 항목만(12/13 «각 탭에서 해줘야지»).
-  Widget _deepCard(List<String> keys) => _DeepCard(
-        items: [for (final (k, n) in deepItems) if (keys.contains(k)) (k, n, _syncs['deep:$k'])],
-        onCheck: (k) => _request('deep:$k'),
+  /// 탭 맨 위 카드 — 모든 탭에 «새로고침»(맥에서 최신 정보 다시 읽기) 한 줄 + 그 탭 «실제 상태 확인» 항목.
+  /// 12/13 «각 탭에서 해줘야지», «새로고침하는게 각 탭마다 없는데».
+  Widget _tabCard([List<String> keys = const []]) => _DeepCard(
+        items: [
+          ('quick', '최신 정보', _syncs['quick']),
+          for (final (k, n) in deepItems)
+            if (keys.contains(k)) ('deep:$k', '$n 실제 확인', _syncs['deep:$k']),
+        ],
+        onCheck: _request,
       );
 
   @override
@@ -151,7 +156,6 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
       color: _contentC,
       onRefresh: () => _request('quick'),
       children: [
-        _SyncLine(quick: _syncs['quick']),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (i, label, icon) in const [
             (0, 'Shorts', Icons.play_circle_fill_rounded),
@@ -167,19 +171,17 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
                 onTap: () => setState(() => _section = i)),
         ]),
         const Gap(18),
+        _tabCard(switch (_section) {
+          2 => const ['pingpen', 'revenue'],
+          3 => const ['coupang'],
+          _ => const [],
+        }),
+        const Gap(18),
         if (_section == 0) ..._myChannels(),
         if (_section == 1) const CampaignsTab(),
-        if (_section == 2) ...[
-          _deepCard(const ['pingpen', 'revenue']),
-          const Gap(18),
-          const BlogTab(),
-        ],
+        if (_section == 2) const BlogTab(),
         // 쿠팡파트너스 인스타·쓰레드 계정(자취픽·차템픽) — 게시 수·조회수 요약(12/10 «몇 건 올렸고 … 조회수도») + 걸린 예약
-        if (_section == 3) ...[
-          _deepCard(const ['coupang']),
-          const Gap(18),
-          const CoupangTab(),
-        ],
+        if (_section == 3) const CoupangTab(),
       ],
     );
   }
@@ -256,40 +258,7 @@ String _dur(Duration d) {
   return s < 60 ? '$s초' : '${s ~/ 60}분 ${(s % 60).toString().padLeft(2, '0')}초';
 }
 
-/// 새로고침(quick) 진행 한 줄. 끝나면 «HH:MM 최신»만, 실패하면 왜인지.
-class _SyncLine extends StatelessWidget {
-  final _Sync? quick;
-  const _SyncLine({this.quick});
-
-  Widget _line(String text, Color color, {bool busy = false}) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Row(children: [
-          if (busy) ...[
-            const SizedBox(
-                width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
-            const Gap(8),
-          ],
-          Expanded(
-              child: Text(text, style: TextStyle(color: color, fontSize: AppFont.caption))),
-        ]),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    final s = quick;
-    if (s == null) return const SizedBox.shrink();
-    if (s.timer != null) {
-      return _line('맥에서 최신 정보 읽는 중', AppColors.textSecondary, busy: true);
-    }
-    if (s.state == '실패') {
-      return _line('최신 정보 실패: ${s.result.split('\n').first}', AppColors.rose);
-    }
-    if (s.doneAt != null) return _line('${_hm(s.doneAt!)} 최신 정보 반영', AppColors.textFaint);
-    return const SizedBox.shrink();
-  }
-}
-
-/// 탭 안 «실제 상태 확인» 카드 — 그 탭 항목만 한 줄씩(상태·확인 시각·걸린 시간) + 항목마다 «확인» 버튼.
+/// 탭 맨 위 카드 — «최신 정보»(새로고침) + 그 탭 «실제 상태 확인» 항목을 한 줄씩(상태·시각·걸린 시간) + 줄마다 버튼.
 /// 이름과 상태를 두 줄로 쌓아 좁은 폭에서도 글자가 눌리지 않는다.
 class _DeepCard extends StatelessWidget {
   final List<(String, String, _Sync?)> items;
@@ -322,8 +291,9 @@ class _DeepCard extends StatelessWidget {
     String text;
     Color color = AppColors.textFaint;
     Widget lead = const Icon(Icons.radio_button_unchecked_rounded, size: 14, color: AppColors.textFaint);
+    final quick = key == 'quick';
     if (s == null) {
-      text = '확인한 적 없음';
+      text = quick ? '새로고침을 누르면 맥에서 다시 읽음' : '확인한 적 없음';
     } else if (busy) {
       text = s.state == '대기' ? '맥이 받기를 기다리는 중' : '읽는 중 · ${_dur(DateTime.now().difference(s.started))}';
       color = AppColors.textSecondary;
@@ -338,7 +308,7 @@ class _DeepCard extends StatelessWidget {
       final at = s.doneAt;
       final n = _note(s.result);
       text = [
-        if (at != null) '${_hm(at)} 확인',
+        if (at != null) quick ? '${_hm(at)} 반영' : '${_hm(at)} 확인',
         if (at != null) _dur(at.difference(s.started)),
         if (n.isNotEmpty) n,
       ].join(' · ');
@@ -350,7 +320,7 @@ class _DeepCard extends StatelessWidget {
       const Gap(10),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$name 실제 확인',
+          Text(name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -365,8 +335,10 @@ class _DeepCard extends StatelessWidget {
       const Gap(6),
       TextButton.icon(
         onPressed: busy ? null : () => onCheck(key),
-        icon: const Icon(Icons.travel_explore_rounded, size: 15),
-        label: Text(busy ? '확인 중' : '확인', style: const TextStyle(fontSize: AppFont.label)),
+        icon: Icon(quick ? Icons.refresh_rounded : Icons.travel_explore_rounded, size: 15),
+        label: Text(
+            busy ? (quick ? '읽는 중' : '확인 중') : (quick ? '새로고침' : '확인'),
+            style: const TextStyle(fontSize: AppFont.label)),
         style: TextButton.styleFrom(
             foregroundColor: _contentC,
             visualDensity: VisualDensity.compact,
