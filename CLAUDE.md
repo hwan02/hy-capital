@@ -14,6 +14,8 @@
 
 화면은 `ModulePage`로 감싼다 (`lib/core/widgets/module_page.dart:9`) — `title` · `icon` · `color` · `action`(헤더 버튼) · `fab`(우하단 고정, 페이지가 길 때) · `children`.
 
+**설명 부제목을 달지 않는다.** `SectionHeader`·`ModulePage`의 `subtitle`에 «~마다 쌓인다»·«~기준»·«수익화 = …» 같은 설명 문구를 넣지 않는다. 제목과 숫자만(2026-12-14 사용자: «이런것좀 넣지말라니까 왜 자꾸 넣냐»).
+
 **새 위젯을 쓰기 전에 이미 있는 것을 찾는다:**
 
 | 필요한 것 | 쓸 것 | 위치 |

@@ -250,8 +250,7 @@ class _VisitorTrendState extends State<_VisitorTrend> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader('방문자 추이',
-              subtitle: '방문자는 하루 단위, 이웃·글 수는 그날 읽은 값'),
+          const SectionHeader('방문자 추이'),
           const Gap(14),
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final (i, label) in [(0, '방문자'), (1, '이웃'), (2, '글 수')])
@@ -286,7 +285,6 @@ class _RevenueCardState extends State<_RevenueCard> {
   @override
   Widget build(BuildContext context) {
     final rows = widget.revenue.where((r) => _inRange(r.day, _days)).toList();
-    final last = widget.revenue.isEmpty ? null : widget.revenue.last.day;
 
     // 블로그 × 출처(쇼핑커넥트·여행커넥트) 합계 — 아무 숫자도 없는 줄은 뺀다.
     final groups = <(String, String), List<BlogRevenue>>{};
@@ -320,8 +318,6 @@ class _RevenueCardState extends State<_RevenueCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader('수수료 수익',
-              subtitle: '네이버 브랜드커넥트 쇼핑·여행 커넥트 실적'
-                  '${last == null ? '' : ' · ${Dates.md(last)}까지'}',
               trailing: Text('${Won.compact(total)}원',
                   style: const TextStyle(
                       color: AppColors.gold,

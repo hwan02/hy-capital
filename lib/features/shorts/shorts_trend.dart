@@ -54,8 +54,7 @@ class _ShortsTrendCardState extends ConsumerState<ShortsTrendCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader('채널 추이',
-              subtitle: '수익화 숫자를 고친 날마다 한 줄씩 쌓인다'),
+          const SectionHeader('채널 추이'),
           const Gap(14),
           Wrap(spacing: 6, runSpacing: 6, children: [
             ChoicePill(
