@@ -22,6 +22,7 @@ import '../../models/models.dart';
 /// 숨긴 칸은 state '숨김'(실패·멈춤이던 칸은 '숨김:실패'처럼 원래 상태를 붙인다) — «숨김» 칩에서 되돌리면 원래 상태로.
 /// 맥 탐색은 state 를 덮지 않아 다시 찾아도 숨어 있다.
 /// 같은 날 «신청중도 빼줘 그리고 상태 선택할수있게» → 상태 칩. 기본 «신청 가능»(새로·멈춤·실패)만 보인다.
+/// 같은 날 «카카오선물하기는 어차피 하루에 한 번 씩 돌면서 신청하는데 굳이 나올필요없겠다» → [_dailySites] 는 안 보인다.
 class TrialExploreView extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   const TrialExploreView({super.key, required this.onBack});
@@ -31,6 +32,9 @@ class TrialExploreView extends ConsumerStatefulWidget {
 }
 
 const _kinds = ['배송형', '방문형', '구매형', '전체'];
+
+/// 하루 한 번 저절로 신청하는 사이트 — 탐색 목록에 안 띄운다.
+const _dailySites = {'kakao'};
 
 const _states = ['신청 가능', '새로', '멈춤', '실패', '신청 중', '신청완료', '건너뜀', '숨김'];
 
@@ -196,7 +200,8 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
     return ref.watch(trialFindsProvider).when(
           loading: AsyncStatus.loading,
           error: AsyncStatus.error,
-          data: (all) {
+          data: (rows) {
+            final all = rows.where((f) => !_dailySites.contains(f.site)).toList();
             // 처음 열었는데 목록이 없거나 오래됐으면(1시간) 저절로 한 번 찾는다
             final last = all
                 .map((f) => f.scanAt)
