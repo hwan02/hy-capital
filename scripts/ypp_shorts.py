@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from daily_slack import ANON, URL  # noqa: E402
 
 # shorts_channels.name 과 같은 글자. 순서는 앱 수익화 카드 순서(shorts_ypp.dart _order).
-CHANNELS = ['생명의 순간', '요정다이어리', '정치실검']
+CHANNELS = ['생명의 순간', '요정다이어리', '정치실검', '사실은요', '포커스온']
 ADS_SUBS, ADS_VIEWS = 1_000, 10_000_000
 WORKFLOW = 'ypp.yml'
 

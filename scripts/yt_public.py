@@ -18,6 +18,8 @@ CHANNELS = {
     '생명의 순간': 'https://www.youtube.com/channel/UCElZ-4Tr1coUU3vnNdJWB3Q',
     '요정다이어리': 'https://www.youtube.com/@fairy_diary_kr',
     '정치실검': 'https://www.youtube.com/@' + urllib.parse.quote('정치실검'),
+    '사실은요': 'https://www.youtube.com/@sasileunyo',  # 2026-12-16 추가
+    '포커스온': 'https://www.youtube.com/@focuson_kr',  # 유튜브 이름은 «포커스_온»
 }
 UNIT = {'': 1, '천': 1000, '만': 10000, '억': 100000000}
 
