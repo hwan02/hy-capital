@@ -61,7 +61,7 @@ const _orange = Color(0xFFF97316);
 const kAuctionTabs = <AuctionTab>[
   AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
   AuctionTab(17, '공시가 1억 이하', Icons.filter_alt_rounded, AppColors.rose),
-  AuctionTab(16, '권리분석', Icons.policy_rounded, _teal),
+  AuctionTab(16, '공매분석', Icons.policy_rounded, _teal),
   // 옛 사이드 메뉴 «경공매 달력» — 부동산 탭으로 다시 넣었다(2026-12-16 사용자).
   AuctionTab(18, '경공매 달력', Icons.calendar_month_rounded, AppColors.gold),
   AuctionTab(13, '경매 순서', Icons.format_list_numbered_rounded, _teal),

@@ -448,7 +448,8 @@ RightsVerdict analyzeRights(RightsSheet s) {
   for (final x in s.taxes) {
     if (x.date.isEmpty) continue;
     final span = x.end.isNotEmpty && x.end != x.date;
-    final text = '세금 법정기일${span ? ' (${x.date} ~ ${x.end})' : ''} · ${x.who}';
+    // 시작일은 날짜 칸에 있으니 끝날만 붙인다.
+    final text = '세금 법정기일${span ? ' ~ ${x.end}' : ''} · ${x.who}';
     ev.add(ref == null
         ? TimelineEvent(x.date, text, EvKind.tax, '', Tone.none)
         : x.date.compareTo(ref) >= 0

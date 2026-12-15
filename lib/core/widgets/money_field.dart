@@ -103,7 +103,8 @@ class _MoneyFieldState extends State<MoneyField> {
           widget.onSubmitted == null ? null : (v) => widget.onSubmitted!(moneyValue(v)),
       style: TextStyle(fontSize: widget.dense ? AppFont.body : AppFont.section),
       decoration: InputDecoration(
-        labelText: widget.label,
+        // 빈 라벨이면 칸 위에 이름을 따로 다는 화면(공매분석)이다.
+        labelText: widget.label.isEmpty ? null : widget.label,
         hintText: widget.hint,
         labelStyle: TextStyle(
             fontSize: widget.dense ? AppFont.caption : AppFont.label),

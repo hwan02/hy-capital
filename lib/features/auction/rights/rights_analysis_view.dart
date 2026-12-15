@@ -1,8 +1,12 @@
-// 부동산 › 권리분석 탭 — 공매 권리분석 연습지.
+// 부동산 › 공매분석 탭 — 공매 권리분석 연습지.
 //
 // 온비드 «공매재산명세서» PDF를 올리면 등기 권리·임차인·세금을 채우고,
 // 날짜순으로 줄 세워 말소기준권리와 낙찰자 인수 금액을 신호등으로 보여준다.
 // 저장하지 않는다(연습지). 탭을 옮겨 다녀도 이 브라우저 창 안에서는 내용이 남는다.
+//
+// 글자 크기는 네 가지뿐 — 카드 제목 section · 인수 금액 display · 값·내용 body ·
+// 칸 이름·판정·버튼 label. 칸 이름은 칸 위에 따로 단다(떠 있는 라벨은 0.75배로
+// 줄어 9px 가까이 작아진다). Pill(caption)은 쓰지 않는다.
 import 'dart:js_interop';
 
 import 'package:flutter/material.dart';
@@ -22,6 +26,13 @@ const _accent = Color(0xFF14B8A6);
 /// 탭을 옮겨도 남게 화면 밖에 둔다.
 final RightsSheet _sheet = RightsSheet();
 String _fileMsg = '';
+
+const _examples = [
+  (1, '① 전입이 기준보다 늦음'),
+  (2, '② 보증금이 큰 선순위'),
+  (3, '③ 배분요구 없는 선순위'),
+  (4, '④ 임차권등기 · 빈 근저당'),
+];
 
 class RightsAnalysisView extends StatefulWidget {
   const RightsAnalysisView({super.key});
@@ -81,11 +92,11 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
       final t = await readPdfLines(f);
       final head = '${t.name} · ${t.pages}쪽';
       if (t.lines.join().replaceAll(RegExp(r'\s'), '').length < 50) {
-        _fileMsg = '$head · 글자가 없는 PDF(스캔·이미지)라 자동 추출 불가 · 직접 입력';
+        _fileMsg = '$head · 글자 없는 PDF(스캔)라 자동 추출 안 됨 · 직접 입력';
       } else {
         final r = parseGongmaeSpec(t.lines);
         if (r.rights.isEmpty && r.tenants.isEmpty && r.taxes.isEmpty) {
-          _fileMsg = '$head · 명세서 표를 찾지 못함 · 온비드 «공매재산명세서» PDF인지 확인';
+          _fileMsg = '$head · 명세서 표를 못 찾음 · 온비드 «공매재산명세서»인지 확인';
         } else {
           _replace(() {
             _sheet
@@ -101,8 +112,8 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
               ..taxes = r.taxes
               ..warnings = r.warnings;
           });
-          _fileMsg = '$head · 자동 추출: 권리 ${r.rights.length}건 · 임차인 '
-              '${r.tenants.length}건 · 세금 ${r.taxes.length}건 → 원문과 꼭 대조하기';
+          _fileMsg = '$head · 권리 ${r.rights.length}건 · 임차인 ${r.tenants.length}건 · '
+              '세금 ${r.taxes.length}건 읽음 · 원문과 대조하기';
         }
       }
     } catch (e) {
@@ -191,42 +202,33 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
     final v = analyzeRights(_sheet);
     final wide = MediaQuery.sizeOf(context).width >= 1000;
 
-    final input = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _headerCard(),
-      const Gap(Insets.gap),
-      _pdfCard(),
-      const Gap(Insets.gap),
+    final inputs = [
       _rightsCard(),
-      const Gap(Insets.gap),
       _tenantsCard(),
-      if (_sheet.taxes.isNotEmpty) ...[
-        const Gap(Insets.gap),
-        _taxesCard(),
-      ],
-    ]);
-    final result = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_sheet.taxes.isNotEmpty) _taxesCard(),
+    ];
+    final results = [
       _verdictCard(v),
-      const Gap(Insets.gap),
+      if (_sheet.warnings.isNotEmpty) _warningsCard(),
       _timelineCard(v),
-      if (_sheet.warnings.isNotEmpty) ...[
-        const Gap(Insets.gap),
-        _warningsCard(),
-      ],
-    ]);
+    ];
 
-    if (!wide) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        input,
-        const Gap(Insets.gap),
-        result,
-      ]);
-    }
+    // 폰은 결론부터 — 물건 → 판정 → 날짜순 → 입력칸.
+    if (!wide) return _stack([_headerCard(), ...results, ...inputs]);
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(flex: 6, child: input),
+      Expanded(child: _stack([_headerCard(), ...inputs])),
       const Gap(Insets.gap),
-      Expanded(flex: 5, child: result),
+      Expanded(child: _stack(results)),
     ]);
   }
+
+  Widget _stack(List<Widget> cards) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var i = 0; i < cards.length; i++) ...[
+          if (i > 0) const Gap(Insets.gap),
+          cards[i],
+        ],
+      ]);
 
   // ───────────── 입력 ─────────────
 
@@ -234,60 +236,43 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
         key: ValueKey('head$_gen'),
         accent: _accent,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const SectionHeader('공매 권리분석 연습지',
-              subtitle: '공매재산명세서의 날짜·권리를 옮기면 날짜순으로 줄 세우고, 낙찰자가 인수할 금액이 있는지 보여줌'),
-          const Gap(14),
-          Wrap(spacing: 10, runSpacing: 10, children: [
-            SizedBox(
-              width: 200,
-              child: _Text(
-                  label: '공매 물건번호',
-                  initial: _sheet.no,
-                  onChanged: (s) => _sheet.no = s),
-            ),
-          ]),
-          const Gap(10),
-          _Text(
-              label: '물건지 주소',
-              initial: _sheet.addr,
-              onChanged: (s) => _sheet.addr = s),
-          if ([_sheet.agency, _sheet.use, _sheet.noticeDate, _sheet.claimDeadline]
-              .any((s) => s.isNotEmpty)) ...[
-            const Gap(10),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              if (_sheet.use.isNotEmpty) Pill(_sheet.use, color: _accent),
-              if (_sheet.agency.isNotEmpty) Pill('처분청 ${_sheet.agency}', color: AppColors.sky),
-              if (_sheet.noticeDate.isNotEmpty)
-                Pill('공고 ${_sheet.noticeDate}', color: AppColors.textSecondary),
-              if (_sheet.claimDeadline.isNotEmpty)
-                Pill('배분요구 종기 ${_sheet.claimDeadline} ${Dates.dday(DateTime.parse(_sheet.claimDeadline))}',
-                    color: AppColors.gold),
-            ]),
-          ],
+          const _Title('물건'),
           const Gap(12),
           Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            const Text('예시',
-                style: TextStyle(color: AppColors.textFaint, fontSize: AppFont.label)),
-            ChoicePill(
-                label: '① 전입이 기준보다 늦음',
-                selected: false,
-                color: _accent,
-                onTap: () => _loadExample(1)),
-            ChoicePill(
-                label: '② 보증금이 큰 선순위',
-                selected: false,
-                color: _accent,
-                onTap: () => _loadExample(2)),
-            ChoicePill(
-                label: '③ 배분요구 없는 선순위',
-                selected: false,
-                color: _accent,
-                onTap: () => _loadExample(3)),
-            ChoicePill(
-                label: '④ 임차권등기 · 빈 근저당',
-                selected: false,
-                color: _accent,
-                onTap: () => _loadExample(4)),
+            FilledButton.icon(
+              onPressed: _busy ? null : _upload,
+              style: FilledButton.styleFrom(
+                backgroundColor: _accent,
+                // 옆 칩(예시·비우기)과 높이·모양을 맞춘다.
+                shape: const StadiumBorder(),
+                visualDensity: VisualDensity.standard,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.picture_as_pdf_rounded, size: 16),
+              label: const Text('명세서 PDF',
+                  style: TextStyle(fontSize: AppFont.label, fontWeight: FontWeight.w700)),
+            ),
+            MenuAnchor(
+              style: const MenuStyle(
+                  backgroundColor: WidgetStatePropertyAll(AppColors.surfaceAlt)),
+              menuChildren: [
+                for (final (k, s) in _examples)
+                  MenuItemButton(
+                      onPressed: () => _loadExample(k),
+                      child: Text(s, style: const TextStyle(fontSize: AppFont.body))),
+              ],
+              builder: (context, menu, _) => ChoicePill(
+                  label: '예시',
+                  icon: Icons.list_alt_rounded,
+                  selected: false,
+                  color: _accent,
+                  onTap: () => menu.isOpen ? menu.close() : menu.open()),
+            ),
             ChoicePill(
                 label: '비우기',
                 icon: Icons.clear_rounded,
@@ -298,180 +283,220 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
                       _fileMsg = '';
                     })),
           ]),
-        ]),
-      );
-
-  Widget _pdfCard() => GlassCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const _Title('1. 명세서 PDF 올리기'),
-          const Gap(10),
-          Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            FilledButton.icon(
-              onPressed: _busy ? null : _upload,
-              style: FilledButton.styleFrom(backgroundColor: _accent),
-              icon: _busy
-                  ? const SizedBox(
-                      width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.picture_as_pdf_rounded, size: 18),
-              label: const Text('PDF 선택', style: TextStyle(fontSize: AppFont.label)),
-            ),
-            const Text('온비드 공매재산명세서 PDF → 권리·임차인·세금 자동 채움 (화면에 끌어놓아도 됨)',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.caption)),
-          ]),
           if (_fileMsg.isNotEmpty) ...[
             const Gap(10),
             Text(_fileMsg,
-                style: const TextStyle(color: _accent, fontSize: AppFont.label, fontWeight: FontWeight.w600)),
+                style: const TextStyle(
+                    color: _accent, fontSize: AppFont.label, fontWeight: FontWeight.w600, height: 1.4)),
           ],
-          const Gap(8),
-          const Text(
-              '파일은 이 브라우저 안에서만 읽고 어디에도 올리지 않음 · 자동 추출은 참고용이라 이름·날짜가 어긋날 수 있으니 원문과 대조 (2~4글자 이름은 ○로 가림)',
-              style: TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption)),
+          const Gap(16),
+          LayoutBuilder(builder: (context, box) {
+            final no = _Labeled('물건번호',
+                _Text(initial: _sheet.no, onChanged: (s) => _sheet.no = s));
+            final addr = _Labeled('주소',
+                _Text(initial: _sheet.addr, onChanged: (s) => _sheet.addr = s));
+            if (box.maxWidth < 480) {
+              return Column(children: [no, const Gap(12), addr]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 170, child: no),
+              const Gap(10),
+              Expanded(child: addr),
+            ]);
+          }),
+          if ([_sheet.agency, _sheet.use, _sheet.noticeDate, _sheet.claimDeadline]
+              .any((s) => s.isNotEmpty)) ...[
+            const Gap(14),
+            Wrap(spacing: 24, runSpacing: 12, children: [
+              if (_sheet.use.isNotEmpty) _Labeled('용도', _Value(_sheet.use)),
+              if (_sheet.agency.isNotEmpty) _Labeled('처분청', _Value(_sheet.agency)),
+              if (_sheet.noticeDate.isNotEmpty) _Labeled('공고', _Value(_sheet.noticeDate)),
+              if (_sheet.claimDeadline.isNotEmpty)
+                _Labeled(
+                    '배분요구 종기',
+                    _Value(
+                        '${_sheet.claimDeadline}  ${Dates.dday(DateTime.parse(_sheet.claimDeadline))}',
+                        color: AppColors.gold)),
+            ]),
+          ],
         ]),
       );
 
   Widget _rightsCard() => GlassCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Title('2. 등기부 권리 (갑구·을구)',
+          _Title('등기 권리',
               trailing: _AddRow(
                   label: '권리',
                   onTap: () => setState(() => _sheet.rights.add(RightRow())))),
-          const Gap(10),
+          const Gap(12),
           if (_sheet.rights.isEmpty)
-            const _Faint('권리 없음 · PDF를 올리거나 «+ 권리»로 추가'),
-          for (final r in _sheet.rights)
-            Padding(
-              key: ObjectKey(r),
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                SizedBox(
-                    width: 150,
-                    child: _DateField(
-                        label: '접수일',
-                        initial: r.date,
-                        onChanged: (s) => setState(() => r.date = s))),
-                SizedBox(
-                  width: 130,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: kRightTypes.contains(r.type) ? r.type : '기타',
-                    isDense: true,
-                    decoration: _deco('종류'),
-                    style: const TextStyle(fontSize: AppFont.body, color: AppColors.textPrimary),
-                    items: [
-                      for (final t in kRightTypes) DropdownMenuItem(value: t, child: Text(t)),
-                    ],
-                    onChanged: (t) => setState(() => r.type = t ?? r.type),
+            const _Faint('아직 없음')
+          else
+            LayoutBuilder(builder: (context, box) {
+              // 넓으면 한 줄 표(머리줄 한 번), 좁으면 권리마다 두 줄.
+              final table = box.maxWidth >= 500;
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (table)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Row(children: [
+                      SizedBox(width: 140, child: Text('접수일', style: _labelStyle)),
+                      Gap(8),
+                      SizedBox(width: 110, child: Text('종류', style: _labelStyle)),
+                      Gap(8),
+                      Expanded(child: Text('권리자 / 금액', style: _labelStyle)),
+                      SizedBox(width: 40),
+                    ]),
                   ),
-                ),
-                SizedBox(
-                    width: 260,
-                    child: _Text(
-                        label: '권리자 / 금액',
-                        initial: r.who,
-                        onChanged: (s) => setState(() => r.who = s))),
-                _Del(onTap: () => setState(() => _sheet.rights.remove(r))),
-              ]),
-            ),
-          const Gap(4),
-          const _Faint('말소기준권리 후보: 근저당·(가)압류·압류·담보가등기·경매(공매)개시결정 중 가장 빠른 것'),
+                for (final (i, r) in _sheet.rights.indexed)
+                  KeyedSubtree(
+                    key: ObjectKey(r),
+                    child: table
+                        ? Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(children: [
+                              SizedBox(width: 140, child: _rightDate(r)),
+                              const Gap(8),
+                              SizedBox(width: 110, child: _rightType(r)),
+                              const Gap(8),
+                              Expanded(child: _rightWho(r)),
+                              _Del(onTap: () => setState(() => _sheet.rights.remove(r))),
+                            ]),
+                          )
+                        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            if (i > 0) const Divider(height: 24, color: AppColors.border),
+                            Row(children: [
+                              Expanded(child: _rightDate(r)),
+                              const Gap(8),
+                              Expanded(child: _rightType(r)),
+                              _Del(onTap: () => setState(() => _sheet.rights.remove(r))),
+                            ]),
+                            const Gap(8),
+                            Padding(
+                                padding: const EdgeInsets.only(right: 40),
+                                child: _rightWho(r)),
+                          ]),
+                  ),
+              ]);
+            }),
         ]),
       );
 
+  Widget _rightDate(RightRow r) => _DateField(
+      hint: '접수일', initial: r.date, onChanged: (s) => setState(() => r.date = s));
+
+  Widget _rightType(RightRow r) => DropdownButtonFormField<String>(
+        initialValue: kRightTypes.contains(r.type) ? r.type : '기타',
+        isDense: true,
+        isExpanded: true,
+        // 드롭다운은 화살표 때문에 날짜 칸보다 조금 높아 위아래를 덜어 맞춘다.
+        decoration: _deco().copyWith(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+        style: const TextStyle(fontSize: AppFont.body, color: AppColors.textPrimary),
+        items: [
+          for (final t in kRightTypes) DropdownMenuItem(value: t, child: Text(t)),
+        ],
+        onChanged: (t) => setState(() => r.type = t ?? r.type),
+      );
+
+  Widget _rightWho(RightRow r) => _Text(
+      hint: '권리자 / 금액', initial: r.who, onChanged: (s) => setState(() => r.who = s));
+
   Widget _tenantsCard() => GlassCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Title('3. 임차인 (점유관계·임차인 현황)',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _Title('임차인',
               trailing: _AddRow(
                   label: '임차인',
                   onTap: () => setState(() => _sheet.tenants.add(TenantRow())))),
-          const Gap(10),
-          if (_sheet.tenants.isEmpty) const _Faint('임차인 없음 · 전입세대 열람 후 «+ 임차인»으로 추가'),
-          for (final t in _sheet.tenants)
-            Container(
-              key: ObjectKey(t),
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceAlt.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Wrap(spacing: 8, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                SizedBox(
-                    width: 110,
-                    child: _Text(
-                        label: '임차인',
-                        initial: t.name,
-                        onChanged: (s) => setState(() => t.name = s))),
-                SizedBox(
-                    width: 150,
-                    child: _DateField(
-                        label: '전입일',
-                        initial: t.move,
-                        onChanged: (s) => setState(() => t.move = s))),
-                SizedBox(
-                    width: 150,
-                    child: _DateField(
-                        label: '확정일자',
-                        initial: t.fix,
-                        onChanged: (s) => setState(() => t.fix = s))),
-                SizedBox(
-                    width: 190,
-                    child: MoneyField(
-                        label: '보증금',
+          const Gap(12),
+          if (_sheet.tenants.isEmpty) const _Faint('아직 없음'),
+          for (final (i, t) in _sheet.tenants.indexed)
+            Column(key: ObjectKey(t), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (i > 0) const Divider(height: 28, color: AppColors.border),
+              Row(children: [
+                Expanded(
+                    child: Text('임차인 ${i + 1}',
+                        style: _labelStyle.copyWith(fontWeight: FontWeight.w700))),
+                _Del(onTap: () => setState(() => _sheet.tenants.remove(t))),
+              ]),
+              const Gap(2),
+              _Grid(cols: 4, minWidth: 120, children: [
+                _Labeled('이름',
+                    _Text(initial: t.name, onChanged: (s) => setState(() => t.name = s))),
+                _Labeled('전입일',
+                    _DateField(initial: t.move, onChanged: (s) => setState(() => t.move = s))),
+                _Labeled('확정일자',
+                    _DateField(initial: t.fix, onChanged: (s) => setState(() => t.fix = s))),
+                _Labeled(
+                    '배분요구',
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      ChoicePill(
+                          label: '했음',
+                          selected: t.requested,
+                          color: AppColors.primary,
+                          onTap: () => setState(() => t.requested = true)),
+                      const Gap(6),
+                      ChoicePill(
+                          label: '안 함',
+                          selected: !t.requested,
+                          color: AppColors.rose,
+                          onTap: () => setState(() => t.requested = false)),
+                    ])),
+              ]),
+              const Gap(12),
+              _Grid(cols: t.leaseReg.isEmpty ? 2 : 3, minWidth: 170, children: [
+                _Labeled(
+                    '보증금',
+                    MoneyField(
+                        label: '',
                         dense: true,
                         accent: _accent,
-                        hint: '미상이면 비움',
+                        hint: '모르면 비움',
                         initial: t.deposit,
                         onChanged: (n) => setState(() => t.deposit = n))),
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('배분요구 ',
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label)),
-                  ChoicePill(
-                      label: '했음',
-                      selected: t.requested,
-                      color: AppColors.primary,
-                      onTap: () => setState(() => t.requested = true)),
-                  const Gap(4),
-                  ChoicePill(
-                      label: '안 함',
-                      selected: !t.requested,
-                      color: AppColors.rose,
-                      onTap: () => setState(() => t.requested = false)),
-                ]),
-                SizedBox(
-                    width: 190,
-                    child: MoneyField(
-                        label: '예상 배분액',
+                _Labeled(
+                    '예상 배분액',
+                    MoneyField(
+                        label: '',
                         dense: true,
                         accent: _accent,
                         initial: t.pay,
                         onChanged: (n) => setState(() => t.pay = n))),
-                if (t.leaseReg.isNotEmpty) Pill('임차권등기 ${t.leaseReg}', color: AppColors.gold),
-                _Del(onTap: () => setState(() => _sheet.tenants.remove(t))),
+                if (t.leaseReg.isNotEmpty)
+                  _Labeled(
+                      '임차권등기',
+                      // 입력칸과 같은 틀이라 옆 칸과 높이가 같다.
+                      InputDecorator(
+                        decoration: _deco().copyWith(
+                            fillColor: AppColors.gold.withValues(alpha: 0.12)),
+                        child: Text(t.leaseReg,
+                            style: const TextStyle(
+                                color: AppColors.gold,
+                                fontSize: AppFont.body,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: _tabular)),
+                      )),
               ]),
-            ),
-          const _Faint('예상 배분액을 비우면 0으로 계산 · 확정일자가 말소기준보다 늦거나 세금 법정기일이 앞서면 배분이 줄 수 있음'),
+            ]),
         ]),
       );
 
   Widget _taxesCard() => GlassCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const _Title('세금 법정기일 (명세서 «배분요구 및 채권신고»)'),
+          const _Title('세금 법정기일'),
           const Gap(8),
-          for (final x in _sheet.taxes)
+          for (final (i, x) in _sheet.taxes.indexed) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.border),
             Padding(
               key: ObjectKey(x),
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(children: [
-                SizedBox(
-                    width: 96,
-                    child: Text(x.end.isEmpty || x.end == x.date ? x.date : '${x.date} ~\n${x.end}',
-                        style: const TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label))),
+                _DateCol(x.date, end: x.end),
                 Expanded(child: Text(x.who, style: const TextStyle(fontSize: AppFont.body))),
                 _Del(onTap: () => setState(() => _sheet.taxes.remove(x))),
               ]),
             ),
-          const _Faint('당해세(재산세 등)는 법정기일과 상관없이 먼저 배분 — 임차인 배분이 줄 수 있음'),
+          ],
         ]),
       );
 
@@ -494,77 +519,94 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
       accent: color,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(icon, color: color, size: 22),
+          Icon(icon, color: color, size: 20),
           const Gap(8),
           Expanded(
               child: Text(v.headline,
                   style: TextStyle(color: color, fontSize: AppFont.section, fontWeight: FontWeight.w800))),
         ]),
         if (v.total > 0) ...[
-          const Gap(10),
-          Text('인수 가능 ${Won.compact(v.total)}원',
-              style: const TextStyle(fontSize: AppFont.display, fontWeight: FontWeight.w800)),
-          const Text('최저가에 더해 실투자금 계산',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.caption)),
+          const Gap(16),
+          _Labeled(
+              '인수 가능',
+              Text('${Won.compact(v.total)}원',
+                  style: const TextStyle(fontSize: AppFont.display, fontWeight: FontWeight.w800))),
         ],
         if (v.base != null) ...[
-          const Gap(10),
-          Text('말소기준권리  ${v.base!.date} · ${v.base!.type} ${v.base!.who}',
-              style: const TextStyle(color: AppColors.sky, fontSize: AppFont.label, fontWeight: FontWeight.w700)),
+          const Gap(14),
+          _Labeled(
+              '말소기준권리',
+              Text('${v.base!.date}  ${v.base!.type} ${v.base!.who}',
+                  style: const TextStyle(
+                      color: AppColors.sky, fontSize: AppFont.body, fontWeight: FontWeight.w600))),
         ],
-        const Gap(8),
-        for (final n in v.notes)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text('· $n', style: const TextStyle(fontSize: AppFont.body, height: 1.4)),
-          ),
-        const Gap(10),
-        const _Faint('연습용 계산 · 실제 입찰 전에는 명세서 원문과 담당자 확인 필수'),
+        if (v.notes.isNotEmpty) ...[
+          const Gap(16),
+          const Divider(height: 1, color: AppColors.border),
+          const Gap(14),
+          for (final n in v.notes) _Bullet(n),
+        ],
       ]),
     );
   }
 
-  Widget _timelineCard(RightsVerdict v) => GlassCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const _Title('4. 날짜순 정렬 결과'),
-          const Gap(10),
-          if (v.timeline.isEmpty) const _Faint('입력한 내용이 날짜순으로 여기에 정렬됨'),
-          for (final e in v.timeline)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: e.isBase ? AppColors.sky.withValues(alpha: 0.1) : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: e.isBase ? AppColors.sky : AppColors.border),
-              ),
-              child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text(e.date,
-                    style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: AppFont.label,
-                        fontFeatures: [FontFeature.tabularFigures()])),
-                Text(e.text,
-                    style: TextStyle(
-                        fontSize: AppFont.body,
-                        fontWeight: e.isBase ? FontWeight.w800 : FontWeight.w500)),
-                if (e.tag.isNotEmpty) Pill(e.tag, color: _toneColor(e.tone)),
-              ]),
-            ),
-        ]),
-      );
-
   Widget _warningsCard() => GlassCard(
         accent: AppColors.gold,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const _Title('명세서 «기타 유의 사항»'),
+          const _Title('명세서 유의 사항'),
+          const Gap(12),
+          for (final w in _sheet.warnings) _Bullet(w),
+        ]),
+      );
+
+  Widget _timelineCard(RightsVerdict v) => GlassCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const _Title('날짜순'),
           const Gap(8),
-          for (final w in _sheet.warnings)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text('· $w', style: const TextStyle(fontSize: AppFont.body, height: 1.4)),
+          if (v.timeline.isEmpty) const _Faint('아직 없음'),
+          for (final (i, e) in v.timeline.indexed) ...[
+            if (i > 0 && !e.isBase && !v.timeline[i - 1].isBase)
+              const Divider(height: 1, color: AppColors.border),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: e.isBase
+                  ? BoxDecoration(
+                      color: AppColors.sky.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.sky.withValues(alpha: 0.6)),
+                    )
+                  : null,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _DateCol(e.date),
+                Padding(
+                  padding: const EdgeInsets.only(top: 7, right: 10),
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: _toneColor(e.tone), shape: BoxShape.circle),
+                  ),
+                ),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(e.text,
+                        style: TextStyle(
+                            fontSize: AppFont.body,
+                            height: 1.45,
+                            fontWeight: e.isBase ? FontWeight.w700 : FontWeight.w500)),
+                    if (e.tag.isNotEmpty) ...[
+                      const Gap(2),
+                      Text(e.tag,
+                          style: TextStyle(
+                              color: _toneColor(e.tone),
+                              fontSize: AppFont.label,
+                              height: 1.4,
+                              fontWeight: FontWeight.w600)),
+                    ],
+                  ]),
+                ),
+              ]),
             ),
+          ],
         ]),
       );
 }
@@ -577,12 +619,17 @@ Color _toneColor(Tone t) => switch (t) {
       Tone.none => AppColors.textFaint,
     };
 
-InputDecoration _deco(String label, {Widget? suffix}) => InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(fontSize: AppFont.caption),
-      floatingLabelBehavior: FloatingLabelBehavior.always,
+const _tabular = [FontFeature.tabularFigures()];
+
+/// 칸 이름·표 머리줄.
+const _labelStyle =
+    TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label, fontWeight: FontWeight.w500);
+
+InputDecoration _deco({String? hint, Widget? suffix}) => InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.body),
       isDense: true,
-      contentPadding: const EdgeInsets.fromLTRB(10, 12, 8, 8),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       suffixIcon: suffix,
       suffixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       filled: true,
@@ -591,18 +638,129 @@ InputDecoration _deco(String label, {Widget? suffix}) => InputDecoration(
           borderRadius: BorderRadius.circular(9), borderSide: BorderSide.none),
     );
 
+/// 카드 제목 — 이 화면의 모든 카드가 같은 크기(section).
 class _Title extends StatelessWidget {
   final String text;
   final Widget? trailing;
   const _Title(this.text, {this.trailing});
 
   @override
-  Widget build(BuildContext context) => Row(children: [
+  Widget build(BuildContext context) => SizedBox(
+        height: 32,
+        child: Row(children: [
+          Expanded(
+              child: Text(text,
+                  style: const TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w700))),
+          ?trailing,
+        ]),
+      );
+}
+
+/// 칸 위에 이름을 단다.
+class _Labeled extends StatelessWidget {
+  final String label;
+  final Widget child;
+  const _Labeled(this.label, this.child);
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [Text(label, style: _labelStyle), const Gap(6), child],
+      );
+}
+
+/// 읽기만 하는 값(용도·처분청 등).
+class _Value extends StatelessWidget {
+  final String text;
+  final Color color;
+  const _Value(this.text, {this.color = AppColors.textPrimary});
+
+  @override
+  Widget build(BuildContext context) => Text(text,
+      style: TextStyle(
+          color: color, fontSize: AppFont.body, fontWeight: FontWeight.w600, fontFeatures: _tabular));
+}
+
+/// 칸을 한 줄에 [cols]개씩 같은 폭으로. 칸이 [minWidth]보다 좁아지면 한 줄 칸 수를 줄인다.
+class _Grid extends StatelessWidget {
+  final int cols;
+  final double minWidth;
+  final List<Widget> children;
+  const _Grid({required this.cols, required this.minWidth, required this.children});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        const gap = 10.0;
+        var n = cols;
+        while (n > 1 && (box.maxWidth - gap * (n - 1)) / n < minWidth) {
+          n--;
+        }
+        final w = ((box.maxWidth - gap * (n - 1)) / n).floorToDouble();
+        return Wrap(spacing: gap, runSpacing: 14, children: [
+          for (final c in children) SizedBox(width: w, child: c),
+        ]);
+      });
+}
+
+/// 날짜 칸(날짜순·세금) — 폭을 맞춰 줄이 세로로 가지런하게. 본문과 같은 크기라 첫 줄이 맞는다.
+class _DateCol extends StatelessWidget {
+  final String date;
+  final String end;
+  const _DateCol(this.date, {this.end = ''});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 92,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(date,
+              style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: AppFont.body,
+                  height: 1.45,
+                  fontFeatures: _tabular)),
+          if (end.isNotEmpty && end != date)
+            Text('~ $end',
+                style: const TextStyle(
+                    color: AppColors.textFaint, fontSize: AppFont.label, fontFeatures: _tabular)),
+        ]),
+      );
+}
+
+/// 판정·유의 사항 한 줄. «이름: 내용»이면 이름을 굵게.
+class _Bullet extends StatelessWidget {
+  final String text;
+  const _Bullet(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final i = text.indexOf(': ');
+    final head = i > 0 && i < 40 ? text.substring(0, i) : '';
+    final body = head.isEmpty ? text : text.substring(i + 2);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8, right: 10),
+          child: Container(
+            width: 5,
+            height: 5,
+            decoration: const BoxDecoration(color: AppColors.textFaint, shape: BoxShape.circle),
+          ),
+        ),
         Expanded(
-            child: Text(text,
-                style: const TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w700))),
-        ?trailing,
-      ]);
+          child: Text.rich(
+            TextSpan(children: [
+              if (head.isNotEmpty)
+                TextSpan(text: '$head  ', style: const TextStyle(fontWeight: FontWeight.w700)),
+              TextSpan(text: body),
+            ]),
+            style: const TextStyle(fontSize: AppFont.body, height: 1.5),
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 class _Faint extends StatelessWidget {
@@ -610,8 +768,8 @@ class _Faint extends StatelessWidget {
   const _Faint(this.text);
 
   @override
-  Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption, height: 1.4));
+  Widget build(BuildContext context) =>
+      Text(text, style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.body));
 }
 
 class _AddRow extends StatelessWidget {
@@ -623,7 +781,9 @@ class _AddRow extends StatelessWidget {
   Widget build(BuildContext context) => TextButton.icon(
         onPressed: onTap,
         icon: const Icon(Icons.add_rounded, size: 16, color: _accent),
-        label: Text(label, style: const TextStyle(color: _accent, fontSize: AppFont.label)),
+        label: Text(label,
+            style: const TextStyle(
+                color: _accent, fontSize: AppFont.label, fontWeight: FontWeight.w700)),
       );
 }
 
@@ -632,19 +792,22 @@ class _Del extends StatelessWidget {
   const _Del({required this.onTap});
 
   @override
-  Widget build(BuildContext context) => IconButton(
-        tooltip: '삭제',
-        visualDensity: VisualDensity.compact,
-        onPressed: onTap,
-        icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textFaint),
+  Widget build(BuildContext context) => SizedBox(
+        width: 40,
+        child: IconButton(
+          tooltip: '삭제',
+          visualDensity: VisualDensity.compact,
+          onPressed: onTap,
+          icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textFaint),
+        ),
       );
 }
 
 class _Text extends StatefulWidget {
-  final String label;
+  final String hint;
   final String initial;
   final ValueChanged<String> onChanged;
-  const _Text({required this.label, required this.initial, required this.onChanged});
+  const _Text({this.hint = '', required this.initial, required this.onChanged});
 
   @override
   State<_Text> createState() => _TextState();
@@ -664,16 +827,16 @@ class _TextState extends State<_Text> {
         controller: _c,
         onChanged: widget.onChanged,
         style: const TextStyle(fontSize: AppFont.body),
-        decoration: _deco(widget.label),
+        decoration: _deco(hint: widget.hint.isEmpty ? null : widget.hint),
       );
 }
 
 /// 날짜 칸 — «2020.10.19»·«20201019»도 받는다. 달력 버튼으로 골라도 된다.
 class _DateField extends StatefulWidget {
-  final String label;
+  final String hint;
   final String initial;
   final ValueChanged<String> onChanged;
-  const _DateField({required this.label, required this.initial, required this.onChanged});
+  const _DateField({this.hint = 'YYYY-MM-DD', required this.initial, required this.onChanged});
 
   @override
   State<_DateField> createState() => _DateFieldState();
@@ -716,16 +879,15 @@ class _DateFieldState extends State<_DateField> {
           if (d != _c.text) _c.text = d;
           FocusScope.of(context).unfocus();
         },
-        style: const TextStyle(fontSize: AppFont.body),
-        decoration: _deco(widget.label,
+        style: const TextStyle(fontSize: AppFont.body, fontFeatures: _tabular),
+        decoration: _deco(
+            hint: widget.hint,
             suffix: IconButton(
               tooltip: '달력',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               onPressed: _pick,
               icon: const Icon(Icons.calendar_month_rounded, size: 16, color: AppColors.textFaint),
-            )).copyWith(
-            hintText: 'YYYY-MM-DD',
-            hintStyle: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.body)),
+            )),
       );
 }
