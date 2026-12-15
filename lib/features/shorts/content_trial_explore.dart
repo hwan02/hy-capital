@@ -19,8 +19,9 @@ import '../../models/models.dart';
 /// «다시 찾기» → upload_commands(explore) → 맥(trial_board.py)이 쇼핑몰 7곳 + 클립 사이트를 읽어 trial_finds 를 채운다.
 /// 고르고 «신청» → upload_commands(apply, `사이트:id`) 한 줄씩 → 맥이 신청하고 칸 상태를 바꾼다.
 /// 2026-12-15 사용자: «체험단 신청완료는 안 보이게», «안 보고싶은거 숨기기 버튼도». 신청완료는 빼고,
-/// 숨긴 칸은 state '숨김'(실패·멈춤이던 칸은 '숨김:실패'처럼 원래 상태를 붙인다) — «숨긴 것»에서 되돌리면 원래 상태로.
+/// 숨긴 칸은 state '숨김'(실패·멈춤이던 칸은 '숨김:실패'처럼 원래 상태를 붙인다) — «숨김» 칩에서 되돌리면 원래 상태로.
 /// 맥 탐색은 state 를 덮지 않아 다시 찾아도 숨어 있다.
+/// 같은 날 «신청중도 빼줘 그리고 상태 선택할수있게» → 상태 칩. 기본 «신청 가능»(새로·멈춤·실패)만 보인다.
 class TrialExploreView extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   const TrialExploreView({super.key, required this.onBack});
@@ -30,6 +31,15 @@ class TrialExploreView extends ConsumerStatefulWidget {
 }
 
 const _kinds = ['배송형', '방문형', '구매형', '전체'];
+
+const _states = ['신청 가능', '새로', '멈춤', '실패', '신청 중', '신청완료', '건너뜀', '숨김'];
+
+bool _inState(String st, String pick) => switch (pick) {
+      '신청 가능' => const {'새로', '멈춤', '실패'}.contains(st),
+      '신청 중' => st == '신청 요청' || st == '신청 중',
+      '숨김' => st.startsWith('숨김'),
+      _ => st == pick,
+    };
 
 const _howLabel = {
   'auto': '맥이 바로 신청',
@@ -52,7 +62,7 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
   String? _site; // null = 전체
   bool _sending = false;
   bool _autoAsked = false;
-  bool _showHidden = false; // «숨긴 것» 보기
+  String _state = '신청 가능';
   final Map<String, String> _moved = {}; // 숨기기·되돌리기 누른 칸 — 다시 읽을 때까지 먼저 반영
   Timer? _poll;
 
@@ -200,12 +210,12 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
               }
             }
             String st(TrialFind f) => _moved[f.id] ?? f.state;
-            final hidden = all.where((f) => st(f).startsWith('숨김')).toList();
-            final shown = all
-                .where((f) => st(f) != '신청완료' && !st(f).startsWith('숨김'))
-                .toList();
-            final showHidden = _showHidden && hidden.isNotEmpty;
-            final base = showHidden ? hidden : shown;
+            final counts = {
+              for (final s in _states) s: all.where((f) => _inState(st(f), s)).length
+            };
+            final state = _state = counts[_state]! > 0 ? _state : '신청 가능'; // 고른 상태가 비면 기본으로
+            final showHidden = state == '숨김';
+            final base = all.where((f) => _inState(st(f), state)).toList();
             final byKind = _kind == '전체'
                 ? base
                 : base.where((f) => (f.kind ?? '') == _kind).toList();
@@ -241,8 +251,22 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                   ),
                 ]),
                 const Gap(6),
-                _ScanLine(scan: scan, last: last, total: shown.length),
+                _ScanLine(scan: scan, last: last, total: all.length),
                 const Gap(14),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final s in _states)
+                    if (s == '신청 가능' || counts[s]! > 0)
+                      ChoicePill(
+                        label: '$s ${counts[s]}',
+                        color: AppColors.primary,
+                        selected: state == s,
+                        onTap: () => setState(() {
+                          _state = s;
+                          _site = null;
+                        }),
+                      ),
+                ]),
+                const Gap(8),
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final k in _kinds)
                     ChoicePill(
@@ -279,11 +303,6 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: showHidden
                       ? [
-                          TextButton.icon(
-                            onPressed: () => setState(() => _showHidden = false),
-                            icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                            label: Text('숨긴 것 ${hidden.length}개 닫기'),
-                          ),
                           TextButton(
                               onPressed: () => _setHidden(list, false),
                               child: const Text('보이는 것 모두 되돌리기')),
@@ -315,12 +334,6 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                               onPressed: () => _setHidden(picks, true),
                               icon: const Icon(Icons.visibility_off_rounded, size: 16),
                               label: Text('${picks.length}개 숨기기'),
-                            ),
-                          if (hidden.isNotEmpty)
-                            TextButton.icon(
-                              onPressed: () => setState(() => _showHidden = true),
-                              icon: const Icon(Icons.visibility_off_outlined, size: 16),
-                              label: Text('숨긴 것 ${hidden.length}'),
                             ),
                         ],
                 ),
@@ -393,7 +406,7 @@ class _ScanLine extends StatelessWidget {
 class _FindCard extends StatelessWidget {
   final TrialFind f;
   final bool picked;
-  final bool hidden; // «숨긴 것»에서 보는 칸
+  final bool hidden; // «숨김» 칩에서 보는 칸
   final VoidCallback? onHide;
   final VoidCallback? onTap;
   const _FindCard(this.f, {required this.picked, this.hidden = false, this.onHide, this.onTap});
