@@ -18,6 +18,8 @@ import '../../models/models.dart';
 /// 2026-12-10 사용자: «체험단 탐색 누르면 할 수 있는거 뿌려주고 선택선택해서 하게».
 /// «다시 찾기» → upload_commands(explore) → 맥(trial_board.py)이 쇼핑몰 7곳 + 클립 사이트를 읽어 trial_finds 를 채운다.
 /// 고르고 «신청» → upload_commands(apply, `사이트:id`) 한 줄씩 → 맥이 신청하고 칸 상태를 바꾼다.
+/// 2026-12-15 사용자: «체험단 신청완료는 안 보이게», «안 보고싶은거 숨기기 버튼도». 신청완료는 빼고,
+/// 숨긴 칸은 state '숨김'(맥 탐색은 state 를 덮지 않아 다시 찾아도 숨어 있다) — «숨긴 것»에서 되돌린다.
 class TrialExploreView extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   const TrialExploreView({super.key, required this.onBack});
@@ -49,6 +51,8 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
   String? _site; // null = 전체
   bool _sending = false;
   bool _autoAsked = false;
+  bool _showHidden = false; // «숨긴 것» 보기
+  final Map<String, String> _moved = {}; // 숨기기·되돌리기 누른 칸 — 다시 읽을 때까지 먼저 반영
   Timer? _poll;
 
   @override
@@ -135,6 +139,30 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
     ref.invalidate(trialFindsProvider);
   }
 
+  Future<void> _setHidden(List<TrialFind> fs, bool hide) async {
+    if (fs.isEmpty) return;
+    final st = hide ? '숨김' : '새로';
+    final ids = fs.map((f) => f.id).toList();
+    setState(() {
+      for (final id in ids) {
+        _moved[id] = st;
+        _picked.remove(id);
+      }
+    });
+    try {
+      await ref
+          .read(supabaseProvider)
+          .from('trial_finds')
+          .update({'state': st, 'result': null})
+          .inFilter('id', ids);
+      ref.invalidate(trialFindsProvider);
+      await ref.read(trialFindsProvider.future);
+    } catch (e) {
+      _toast(hide ? '숨기지 못했어요: $e' : '되돌리지 못했어요: $e');
+    }
+    if (mounted) setState(() => ids.forEach(_moved.remove));
+  }
+
   void _toast(String m) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
@@ -161,9 +189,14 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                 WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
               }
             }
+            String st(TrialFind f) => _moved[f.id] ?? f.state;
+            final hidden = all.where((f) => st(f) == '숨김').toList();
+            final shown = all.where((f) => !const {'신청완료', '숨김'}.contains(st(f))).toList();
+            final showHidden = _showHidden && hidden.isNotEmpty;
+            final base = showHidden ? hidden : shown;
             final byKind = _kind == '전체'
-                ? all
-                : all.where((f) => (f.kind ?? '') == _kind).toList();
+                ? base
+                : base.where((f) => (f.kind ?? '') == _kind).toList();
             final sites = <String, int>{};
             for (final f in byKind) {
               sites[f.siteName] = (sites[f.siteName] ?? 0) + 1;
@@ -196,14 +229,14 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                   ),
                 ]),
                 const Gap(6),
-                _ScanLine(scan: scan, last: last, total: all.length),
+                _ScanLine(scan: scan, last: last, total: shown.length),
                 const Gap(14),
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final k in _kinds)
                     ChoicePill(
                       label: k == '전체'
-                          ? '전체 ${all.length}'
-                          : '$k ${all.where((f) => f.kind == k).length}',
+                          ? '전체 ${base.length}'
+                          : '$k ${base.where((f) => f.kind == k).length}',
                       color: AppColors.gold,
                       selected: _kind == k,
                       onTap: () => setState(() {
@@ -232,29 +265,52 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                   spacing: 8,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: picks.isEmpty || _sending ? null : () => _apply(picks),
-                      icon: const Icon(Icons.send_rounded, size: 16),
-                      label: Text(picks.isEmpty ? '골라서 신청' : '${picks.length}개 신청'),
-                    ),
-                    if (selectable.isNotEmpty)
-                      TextButton(
-                        onPressed: () => setState(() {
-                          final allOn = selectable.every((f) => _picked.contains(f.id));
-                          for (final f in selectable) {
-                            allOn ? _picked.remove(f.id) : _picked.add(f.id);
-                          }
-                        }),
-                        child: Text(selectable.every((f) => _picked.contains(f.id))
-                            ? '보이는 것 모두 빼기'
-                            : '보이는 것 모두 고르기'),
-                      ),
-                    if (_picked.isNotEmpty)
-                      TextButton(
-                          onPressed: () => setState(_picked.clear),
-                          child: const Text('고른 것 비우기')),
-                  ],
+                  children: showHidden
+                      ? [
+                          TextButton.icon(
+                            onPressed: () => setState(() => _showHidden = false),
+                            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                            label: Text('숨긴 것 ${hidden.length}개 닫기'),
+                          ),
+                          TextButton(
+                              onPressed: () => _setHidden(list, false),
+                              child: const Text('보이는 것 모두 되돌리기')),
+                        ]
+                      : [
+                          FilledButton.icon(
+                            onPressed: picks.isEmpty || _sending ? null : () => _apply(picks),
+                            icon: const Icon(Icons.send_rounded, size: 16),
+                            label: Text(picks.isEmpty ? '골라서 신청' : '${picks.length}개 신청'),
+                          ),
+                          if (selectable.isNotEmpty)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                final allOn = selectable.every((f) => _picked.contains(f.id));
+                                for (final f in selectable) {
+                                  allOn ? _picked.remove(f.id) : _picked.add(f.id);
+                                }
+                              }),
+                              child: Text(selectable.every((f) => _picked.contains(f.id))
+                                  ? '보이는 것 모두 빼기'
+                                  : '보이는 것 모두 고르기'),
+                            ),
+                          if (_picked.isNotEmpty)
+                            TextButton(
+                                onPressed: () => setState(_picked.clear),
+                                child: const Text('고른 것 비우기')),
+                          if (picks.isNotEmpty)
+                            TextButton.icon(
+                              onPressed: () => _setHidden(picks, true),
+                              icon: const Icon(Icons.visibility_off_rounded, size: 16),
+                              label: Text('${picks.length}개 숨기기'),
+                            ),
+                          if (hidden.isNotEmpty)
+                            TextButton.icon(
+                              onPressed: () => setState(() => _showHidden = true),
+                              icon: const Icon(Icons.visibility_off_outlined, size: 16),
+                              label: Text('숨긴 것 ${hidden.length}'),
+                            ),
+                        ],
                 ),
                 const Gap(12),
                 if (list.isEmpty)
@@ -271,7 +327,9 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
                       _FindCard(
                         f,
                         picked: _picked.contains(f.id),
-                        onTap: f.selectable
+                        hidden: showHidden,
+                        onHide: f.busy ? null : () => _setHidden([f], !showHidden),
+                        onTap: !showHidden && f.selectable
                             ? () => setState(() => _picked.contains(f.id)
                                 ? _picked.remove(f.id)
                                 : _picked.add(f.id))
@@ -323,8 +381,10 @@ class _ScanLine extends StatelessWidget {
 class _FindCard extends StatelessWidget {
   final TrialFind f;
   final bool picked;
+  final bool hidden; // «숨긴 것»에서 보는 칸
+  final VoidCallback? onHide;
   final VoidCallback? onTap;
-  const _FindCard(this.f, {required this.picked, this.onTap});
+  const _FindCard(this.f, {required this.picked, this.hidden = false, this.onHide, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -356,10 +416,11 @@ class _FindCard extends StatelessWidget {
                         color: f.kind == '구매형' ? AppColors.rose : AppColors.textSecondary),
                   if ((f.channel ?? '').isNotEmpty)
                     Pill(f.channel!, color: AppColors.violet),
-                  if (f.state != '새로') Pill(f.state, color: stColor ?? AppColors.textSecondary),
+                  if (f.state != '새로' && f.state != '숨김')
+                    Pill(f.state, color: stColor ?? AppColors.textSecondary),
                 ]),
               ),
-              if (f.selectable)
+              if (f.selectable && !hidden)
                 Icon(
                     picked
                         ? Icons.check_box_rounded
@@ -414,6 +475,17 @@ class _FindCard extends StatelessWidget {
               Text(_howLabel[f.how] ?? '',
                   style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.micro)),
               const Spacer(),
+              if (onHide != null)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: AppColors.textSecondary),
+                  onPressed: onHide,
+                  icon: Icon(hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                      size: 14),
+                  label: Text(hidden ? '되돌리기' : '숨기기'),
+                ),
               if ((f.url ?? '').isNotEmpty)
                 TextButton.icon(
                   style: TextButton.styleFrom(
