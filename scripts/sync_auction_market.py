@@ -219,26 +219,44 @@ def to_row(x):
     }
 
 
-def step_list(page, token):
-    t0 = NOW()
+ONBID_ID = 10_000_000_000  # 공매 id = 행크 공매 id + 100억. 2026-12-15 행크 경매 목록이 공매를 이 번호로 섞어 줬다
+
+
+def onbid_row(x):
+    """행크 공매 목록 한 줄 → auction_market 줄. 입찰 «마감» 시각을 입찰일로, 공매 기관을 법원 칸에 둔다."""
+    return to_row({**x, 'id': ONBID_ID + x['id'], 'bid_dttm': x.get('bid_end_dttm'),
+                   'court_name': x.get('organization'), 'rt_sqm': x.get('land_sqm')})
+
+
+def fetch_list(page, kind):
+    """서울 진행 목록 전부 (원래 줄들, 전체 건수). kind = realestate(경매) | onbid(공매)."""
     base = {'page_size': 100, 'addr1': '서울특별시', 'status': '진행'}
-    first = hank_get(page, [f'{HANK}/v1/auction/realestate?' + urllib.parse.urlencode({**base, 'page': 1})])[0]
+    first = hank_get(page, [f'{HANK}/v1/auction/{kind}?' + urllib.parse.urlencode({**base, 'page': 1})])[0]
     total = first['count']
     pages = (total + 99) // 100
     items = list(first['results'])
     for s in range(2, pages + 1, 5):
-        urls = [f'{HANK}/v1/auction/realestate?' + urllib.parse.urlencode({**base, 'page': p})
+        urls = [f'{HANK}/v1/auction/{kind}?' + urllib.parse.urlencode({**base, 'page': p})
                 for p in range(s, min(s + 5, pages + 1))]
         for j in hank_get(page, urls, 0.6):
             items += j.get('results', [])
-        print(f'  목록 {len(items)}/{total}', flush=True)
-    rows = list({r['id']: r for r in map(to_row, items)}.values())
-    upsert('auction_market', rows, token, 'id')
-    print(f'list: auction_market 에 {len(rows)}건', flush=True)
-    # 이번 목록에 없는 물건 = 낙찰·취하·변경 → gone_at. 목록을 덜 받았으면(95% 미만) 찍지 않는다.
-    if len(rows) >= total * 0.95:
-        rest(f'auction_market?gone_at=is.null&fetched_at=lt.{urllib.parse.quote(t0)}', 'PATCH',
-             {'gone_at': NOW()}, token, 'return=minimal')
+        print(f'  {kind} 목록 {len(items)}/{total}', flush=True)
+    return items, total
+
+
+def step_list(page, token):
+    t0 = NOW()
+    # 공매는 2026-12-16부터 경매 목록에 안 온다 → 공매 목록을 따로 받는다. 매각만(임대·대부는 뺀다).
+    for kind, typ, conv, keep in (('realestate', '경매', to_row, lambda x: True),
+                                  ('onbid', '공매', onbid_row, lambda x: x.get('dpsl_method') == '매각')):
+        items, total = fetch_list(page, kind)
+        rows = list({r['id']: r for r in map(conv, filter(keep, items))}.values())
+        upsert('auction_market', rows, token, 'id')
+        print(f'list: auction_market 에 {typ} {len(rows)}건', flush=True)
+        # 이번 목록에 없는 물건 = 낙찰·취하·변경 → gone_at. 목록을 덜 받았으면(95% 미만) 찍지 않는다.
+        if len(items) >= total * 0.95:
+            rest(f'auction_market?auction_type=eq.{typ}&gone_at=is.null&fetched_at=lt.{urllib.parse.quote(t0)}',
+                 'PATCH', {'gone_at': NOW()}, token, 'return=minimal')
 
 
 def market_of(same, area):
@@ -576,7 +594,7 @@ def step_detail(page, token, limit, max_age_days=3):
     cats = ','.join(f'"{c}"' for c in HOUSING)
     since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
     todo = [r['id'] for r in select_all(
-        f'auction_market?select=id&category=in.({cats})&gone_at=is.null'
+        f'auction_market?select=id&category=in.({cats})&gone_at=is.null&auction_type=eq.경매'
         f'&or=(rights_at.is.null,rights_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
     # 행크는 빠르게 800건쯤 받으면 한 건에 9초씩 늦춘다(2026-12-06) → 한 번에 limit 건만, 입찰 가까운 순.
     print(f'detail: 상세 읽을 물건 {len(todo)}건 — 이번엔 {min(limit, len(todo))}건', flush=True)

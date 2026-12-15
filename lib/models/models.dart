@@ -2427,7 +2427,12 @@ class MarketAuction {
         isMoa: _b(m['is_moa']), isSintong: _b(m['is_sintong']), isRedev: _b(m['is_redev']),
         isRebuild: _b(m['is_rebuild']), isGaro: _b(m['is_garo']), inZone: _b(m['in_zone']),
         zoneNames: _ls(m['zone_names']),
-        hankUrl: m['hank_url'] ?? '', courtUrl: m['court_url'],
+        // 공매(id = 행크 공매 id + 100억, scripts/sync_auction_market.py)는 행크 공매 검색으로 연다.
+        hankUrl: _i(m['id'])! >= 10000000000
+            ? 'https://www.hauction.co.kr/search/public-auction'
+                '?unique_id=${Uri.encodeComponent('${m['case_no'] ?? ''}')}&status=%EC%A0%84%EC%B2%B4%EB%B3%B4%EA%B8%B0'
+            : m['hank_url'] ?? '',
+        courtUrl: m['court_url'],
         officialEst: _n(m['official_est']), officialKnown: _b(m['official_known']),
         officialMin: _n(m['official_min']), officialMax: _n(m['official_max']),
         rpAptCode: _i(m['rp_apt_code']), rpDongCode: _i(m['rp_dong_code']), rpHoCode: _i(m['rp_ho_code']), rpError: m['rp_error'] as String?,
