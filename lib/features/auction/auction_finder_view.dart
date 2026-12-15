@@ -398,7 +398,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   }
 }
 
-/// «기준 물건» — 2026-12-16 사용자: «공주가 1억 이하로 하고 단계가 통합심의 예정지 또는 막 심의가 된 곳,
+/// «공시가 1억 이하»(처음 이름 «기준 물건») — 2026-12-16 사용자: «공주가 1억 이하로 하고 단계가 통합심의 예정지 또는 막 심의가 된 곳,
 /// 조합설립인가 진행 중인 것들로만 해서 경공매 보자. 이거만 볼 수 있는 탭».
 ///   공시가: 해당 호 1억 이하. 해당 호를 모르면 같은 건물 공시가가 전부 1억 이하일 때만.
 ///   단계: 모아 = 주민공람·통합심의·승인고시·조합 동의서 징구(5~8), 신통 = 기획 완료·정비구역 지정고시·동의서 징구(5~7).
@@ -487,7 +487,7 @@ class AuctionPickView extends ConsumerWidget {
             Pill('조합설립인가 전', color: AppColors.rose),
           ]),
           const Gap(16),
-          SectionHeader('기준 물건 ${hit.length}건'),
+          SectionHeader('공시가 1억 이하 ${hit.length}건'),
           const Gap(10),
           if (hit.isEmpty)
             const EmptyState(icon: Icons.search_off_rounded, message: '지금은 기준에 맞는 물건이 없어요.')
@@ -553,7 +553,7 @@ class _Card extends ConsumerWidget {
   final int radius;
   /// 구역 칩에서 고른 것(모아·신통…). 비면 전부 보인다. 고른 종류의 구역만 카드에 보인다.
   final Set<String> keys;
-  /// 배지 줄 맨 앞에 더 붙일 것(«기준 물건» 탭의 공매·중과 표시).
+  /// 배지 줄 맨 앞에 더 붙일 것(«공시가 1억 이하» 탭의 공매·중과 표시).
   final List<Widget> extra;
   const _Card(this.a, this.radius, this.keys, {this.extra = const []});
 
