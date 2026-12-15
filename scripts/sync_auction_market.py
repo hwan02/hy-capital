@@ -28,6 +28,7 @@
     python3 scripts/sync_auction_market.py                    # 전부
     python3 scripts/sync_auction_market.py --steps price,zones
     python3 scripts/sync_auction_market.py --page <browserPageId>
+    python3 scripts/sync_auction_market.py --install          # 이 맥 launchd 매일 06:40 (멈추면 슬랙)
 """
 import argparse
 import json
@@ -43,7 +44,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from import_moa_pdf import ANON, SB, login  # noqa: E402
+from import_moa_pdf import ANON, SB, app_password, login  # noqa: E402
 
 ORCA = '/Applications/Orca.app/Contents/Resources/bin/orca'
 HANK = 'https://api.hauction.co.kr/api'
@@ -61,6 +62,15 @@ NOW = lambda: time.strftime('%Y-%m-%dT%H:%M:%S+09:00')
 
 # ── Supabase ───────────────────────────────────────────────
 _TOKEN = {}  # Supabase 앱 토큰은 1시간이면 만료된다 — 401 이면 다시 로그인해 여기 바꿔 둔다
+_OPENED = []  # find_page 가 연 탭 — 끝나면 닫는다
+
+
+def app_token():
+    """키체인 비밀번호로 로그인. 없으면 Orca «HY CAPITAL» 앱 탭의 세션 토큰(content_sync) — 이 맥 launchd 용."""
+    if app_password():
+        return login()[0]
+    from content_sync import app_tab_token
+    return app_tab_token()
 
 
 def rest(path, method='GET', body=None, token=None, prefer=None):
@@ -80,7 +90,7 @@ def rest(path, method='GET', body=None, token=None, prefer=None):
         except urllib.error.HTTPError as e:
             if e.code != 401 or attempt:
                 raise
-            _TOKEN['v'] = login()[0]
+            _TOKEN['v'] = app_token()
 
 
 def upsert(table, rows, token, key):
@@ -148,15 +158,25 @@ def hank_get(page, urls, gap=0.35, par=1):
 
 def find_page():
     """행크 본 페이지는 1~2분마다 저절로 새로고침돼 긴 fetch 가 끊긴다(2026-12-06).
-    같은 사이트의 robots.txt 탭은 새로고침이 없고 로그인 쿠키도 보인다 → 그 탭을 먼저 쓴다."""
+    같은 사이트의 robots.txt 탭은 새로고침이 없고 로그인 쿠키도 보인다 → 그 탭을 먼저 쓴다.
+    행크는 한 계정 한 세션이라 마지막에 로그인한 탭만 산다 — 프로필을 가리지 않고 쿠키 access 가 있는 탭을 고른다.
+    탭이 하나도 없으면(매일 launchd) HY CAPITAL 프로필로 robots.txt 탭을 열고 끝나면 닫는다."""
     p = subprocess.run([ORCA, 'tab', 'list', '--json'], capture_output=True, text=True)
     tabs = [t for t in json.loads(p.stdout).get('result', {}).get('tabs', [])
             if 'hauction.co.kr' in (t.get('url') or '')]
     tabs.sort(key=lambda t: 'robots.txt' not in t.get('url', ''))
+    for t in tabs:
+        try:
+            if orca_eval(t['browserPageId'], "document.cookie.includes('access=')?'yes':''") == 'yes':
+                return t['browserPageId']
+        except (SystemExit, TimeoutError):
+            continue
     if tabs:
-        return tabs[0].get('browserPageId')
-    sys.exit('행크옥션 탭이 없다. orca tab create --url https://www.hauction.co.kr/ 로 열어 로그인하고, '
-             '같은 프로필로 https://www.hauction.co.kr/robots.txt 탭도 연다.')
+        return tabs[0].get('browserPageId')  # 다 로그아웃 — hank_get 이 «다시 로그인» 으로 멈춘다
+    from content_sync import APP_PROFILE, open_tab, profile
+    page = open_tab('https://www.hauction.co.kr/robots.txt', profile(APP_PROFILE))
+    _OPENED.append(page)
+    return page
 
 
 def pnu_of(a):
@@ -605,6 +625,49 @@ def step_rooms(token, scope):
                 print(f'  감정평가서 {n}/{len(rows)}', flush=True)
 
 
+LABEL = 'com.ssh.hycapital.auction'
+PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>{label}</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string>
+    <string>{script}</string>
+    <string>--notify</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>40</integer></dict>
+  <key>StandardOutPath</key><string>{log}</string>
+  <key>StandardErrorPath</key><string>{log}</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/Applications/Orca.app/Contents/Resources/bin:/usr/bin:/bin</string>
+    <key>PYTHONIOENCODING</key><string>utf-8</string>
+  </dict>
+</dict></plist>
+"""
+
+
+def install():
+    """이 맥 launchd 에 매일 06:40 전체 동기화를 건다. 앱 «경매 › 기준 물건» 탭이 이걸 읽는다(2026-12-16 사용자 «매번 업데이트하자»)."""
+    path = os.path.expanduser(f'~/Library/LaunchAgents/{LABEL}.plist')
+    with open(path, 'w') as fh:
+        fh.write(PLIST.format(label=LABEL, script=os.path.abspath(__file__),
+                              log=os.path.expanduser('~/Library/Logs/hy_capital_auction.log')))
+    dom = f'gui/{os.getuid()}'
+    subprocess.run(['launchctl', 'bootout', f'{dom}/{LABEL}'], capture_output=True)
+    subprocess.run(['launchctl', 'bootstrap', dom, path], check=True)
+    print(f'깔았다: {path} — 매일 06:40. 멈추기: launchctl bootout {dom}/{LABEL}')
+
+
+def notify(text):
+    """슬랙(env.local.json 의 SLACK_WEBHOOK)에 한 줄. 매일 돌다 멈추면 사용자가 알아야 행크에 다시 로그인한다."""
+    path = os.path.join(os.path.dirname(HERE), 'env.local.json')
+    hook = os.environ.get('SLACK_WEBHOOK') or (json.load(open(path)).get('SLACK_WEBHOOK') if os.path.exists(path) else None)
+    if not hook:
+        return
+    req = urllib.request.Request(hook, json.dumps({'text': text}).encode(), {'Content-Type': 'application/json'})
+    urllib.request.urlopen(req, timeout=20).read()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--page')
@@ -612,9 +675,25 @@ def main():
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
+    ap.add_argument('--notify', action='store_true', help='멈추면 슬랙으로 알린다(launchd)')
+    ap.add_argument('--install', action='store_true', help='이 맥 launchd 에 매일 06:40 실행을 건다')
     a = ap.parse_args()
+    if a.install:
+        return install()
+    try:
+        run(a)
+    except BaseException as e:  # noqa: BLE001  sys.exit(«다시 로그인») 도 여기서 잡아 알린다
+        if a.notify and not (isinstance(e, SystemExit) and not e.code):
+            notify(f'⚠️ 경매 DB 동기화가 멈췄어요 — {e}'[:500])
+        raise
+    finally:
+        for page in _OPENED:
+            subprocess.run([ORCA, 'tab', 'close', '--page', page], capture_output=True)
+
+
+def run(a):
     steps = a.steps.split(',')
-    token, _uid = login()
+    token = app_token()
     page = a.page or (find_page() if {'list', 'price', 'detail'} & set(steps) else None)
     t0 = time.time()
     if 'list' in steps:

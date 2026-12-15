@@ -59,7 +59,10 @@ const _orange = Color(0xFFF97316);
 /// id 는 «고정»이다 — 숨김 설정을 id 로 저장하므로 순서를 바꿔도 안 깨진다.
 const kAuctionTabs = <AuctionTab>[
   AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
+  AuctionTab(17, '기준 물건', Icons.filter_alt_rounded, AppColors.rose),
   AuctionTab(16, '권리분석', Icons.policy_rounded, _teal),
+  // 옛 사이드 메뉴 «경공매 달력» — 부동산 탭으로 다시 넣었다(2026-12-16 사용자).
+  AuctionTab(18, '경공매 달력', Icons.calendar_month_rounded, AppColors.gold),
   AuctionTab(13, '경매 순서', Icons.format_list_numbered_rounded, _teal),
   AuctionTab(9, '모아타운', Icons.map_rounded, _teal),
   AuctionTab(11, '신통기획', Icons.apartment_rounded, AppColors.violet),
@@ -597,6 +600,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         if (_tab == 13)
           AuctionSequenceView(onGoTab: (id) => setState(() => _tab = id)),
         if (_tab == 14) const AuctionFinderView(),
+        if (_tab == 17) const AuctionPickView(),
         if (_tab == 16) const RightsAnalysisView(),
         if (_tab == 10) const NewsView(),
         if (_tab == 9) const MoaTownView(kind: '모아타운'),

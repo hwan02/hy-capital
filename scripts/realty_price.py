@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, __import__('os').path.dirname(__file__))
-from sync_auction_market import NOW, login, rest, select_all  # noqa: E402
+from sync_auction_market import NOW, app_token, rest, select_all  # noqa: E402
 
 RP = 'https://www.realtyprice.kr/notice/search/'
 GAP = 0.25
@@ -365,5 +365,5 @@ if __name__ == '__main__':
         print(parse_unit(ad))
         print(lookup(p, ad, bn))  # 전용면적 확인은 --ids 로
         sys.exit()
-    t, _ = login()
+    t = app_token()
     step_realty(t, a.limit, a.all, [int(x) for x in a.ids.split(',')] if a.ids else None, a.recheck)

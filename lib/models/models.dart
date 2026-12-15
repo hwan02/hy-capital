@@ -2531,6 +2531,9 @@ class MarketAuction {
     return false;
   }
 
+  /// 공매(온비드) — 행크 목록에 경매와 같이 온다. 사건번호가 «2026-02835-001»꼴이다.
+  bool get isPublicSale => RegExp(r'^\d{4}-\d+-\d+$').hasMatch(caseNo ?? '');
+
   /// 지분·대지권 없음·위반건축물·선순위 권리 중 하나라도 있으면 true.
   bool get hasRedFlag => isShare || noLandRight || isIllegalBldg || hasSeniorRights;
 }

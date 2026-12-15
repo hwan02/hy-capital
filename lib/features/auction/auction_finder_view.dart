@@ -398,6 +398,113 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   }
 }
 
+/// «기준 물건» — 2026-12-16 사용자: «공주가 1억 이하로 하고 단계가 통합심의 예정지 또는 막 심의가 된 곳,
+/// 조합설립인가 진행 중인 것들로만 해서 경공매 보자. 이거만 볼 수 있는 탭».
+///   공시가: 해당 호 1억 이하. 해당 호를 모르면 같은 건물 공시가가 전부 1억 이하일 때만.
+///   단계: 모아 = 주민공람·통합심의·승인고시·조합 동의서 징구(5~8), 신통 = 기획 완료·정비구역 지정고시·동의서 징구(5~7).
+///          지도 경계 안 물건만, 단계는 300m 안 같은 종류 앱 구역(경매 찾기 카드와 같은 규칙).
+///          앱 구역이 없으면 서울시 지도 단계 글(모아 위원회심의·관리지역고시, 신통 기획완료, 재개발·재건축 구역지정·추진위구성).
+///   지도 단계 글로 조합설립인가가 난 곳(가로주택 조합 등)은 뺀다.
+/// 목록은 scripts/sync_auction_market.py 가 매일 새로 받는다(이 맥 launchd «com.ssh.hycapital.auction»).
+const _pickMoa = {5, 6, 7, 8};
+const _pickSin = {5, 6, 7};
+const _pickMapStages = {'위원회심의', '관리지역고시', '기획완료', '구역지정', '추진위구성'};
+const _pickHousing = {'다세대/빌라', '아파트', '도시형생활주택', '주거용 기타', '다가구', '주택'};
+
+/// 기준 단계 구역 안이면 «정비구역으로 지정됐나», 아니면 null.
+/// 정비구역으로 지정·고시된 곳은 공시가 1억 이하여도 취득세 중과 예외가 안 된다(지방세법 시행령 28조의2 1호 단서).
+bool? _pickZone(MarketAuction a) {
+  if (a.unionDone(-1)) return null;
+  if (a.mapMoa) {
+    final i = a.nearestApp(300, {'모아타운'});
+    if (i >= 0 && _pickMoa.contains(a.appZoneStages[i])) return false;
+  }
+  if (a.mapSintong) {
+    final i = a.nearestApp(300, {'신통기획'});
+    if (i >= 0 && _pickSin.contains(a.appZoneStages[i])) return a.appZoneStages[i] >= 6;
+  }
+  for (var i = 0; i < a.zoneNames.length; i++) {
+    final k = i < a.zoneKinds.length ? MarketAuction.zoneKey(a.zoneKinds[i]) : null;
+    final st = i < a.zoneStages.length ? a.zoneStages[i] : '';
+    if (k == null || k == '가로' || !_pickMapStages.contains(st)) continue;
+    // 앱 구역이 있으면 위에서 그 단계로 봤다 — 지도 글로 다시 넣지 않는다.
+    if (k == '모아' && a.nearestApp(300, {'모아타운'}) >= 0) continue;
+    if (k == '신통' && a.nearestApp(300, {'신통기획'}) >= 0) continue;
+    return k == '재개발' || k == '재건축';
+  }
+  return null;
+}
+
+bool _pickPrice(MarketAuction a) =>
+    a.officialKnown ? a.officialPrice! <= 1e8 : (a.officialMax != null && a.officialMax! <= 1e8);
+
+/// 공시가를 아직 몰라 1억 이하일 수도 있는 주거용. 공시가 1억 집이 최저가 3억을 넘는 일은 드물어 3억에서 자른다.
+bool _pickMaybe(MarketAuction a) =>
+    !a.officialKnown &&
+    !a.officialNone &&
+    _pickHousing.contains(a.category) &&
+    (a.officialMin == null || a.officialMin! <= 1e8) &&
+    (a.minPrice ?? double.infinity) <= 3e8;
+
+class AuctionPickView extends ConsumerWidget {
+  const AuctionPickView({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(marketAuctionsProvider);
+    return async.when(
+      loading: AsyncStatus.loading,
+      error: AsyncStatus.error,
+      data: (all) {
+        final marks = ref.watch(auctionMarksProvider).value ?? const <int, AuctionMark>{};
+        final now = DateTime.now();
+        final d0 = DateTime(now.year, now.month, now.day);
+        final hit = <(MarketAuction, bool)>[];
+        final maybe = <(MarketAuction, bool)>[];
+        for (final a in all) {
+          if (a.bidDate != null && a.bidDate!.isBefore(d0)) continue;
+          if (marks[a.id]?.status == '패스') continue;
+          final designated = _pickZone(a);
+          if (designated == null) continue;
+          if (_pickPrice(a)) {
+            hit.add((a, designated));
+          } else if (_pickMaybe(a)) {
+            maybe.add((a, designated));
+          }
+        }
+        Widget card((MarketAuction, bool) e) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _Card(e.$1, -1, const {}, extra: [
+                if (e.$1.isPublicSale) const Pill('공매', color: AppColors.gold),
+                if (e.$2) const Pill('정비구역 지정됨: 1억 중과 예외 없음', color: AppColors.rose),
+              ]),
+            );
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Wrap(spacing: 6, runSpacing: 6, children: [
+            Pill('공시가 1억 이하', color: AppColors.gold),
+            Pill('모아 주민공람 ~ 조합 동의서', color: AppColors.violet),
+            Pill('신통 기획 완료 ~ 동의서 징구', color: AppColors.violet),
+            Pill('조합설립인가 전', color: AppColors.rose),
+          ]),
+          const Gap(16),
+          SectionHeader('기준 물건 ${hit.length}건'),
+          const Gap(10),
+          if (hit.isEmpty)
+            const EmptyState(icon: Icons.search_off_rounded, message: '지금은 기준에 맞는 물건이 없어요.')
+          else
+            for (final e in hit) card(e),
+          if (maybe.isNotEmpty) ...[
+            const Gap(8),
+            SectionHeader('공시가 확인 필요 ${maybe.length}건'),
+            const Gap(10),
+            for (final e in maybe) card(e),
+          ],
+        ]);
+      },
+    );
+  }
+}
+
 /// 떠안을 보증금 배지 — 0(안전)·금액(위험)·미상·상세 안 읽음.
 Widget _assumePill(MarketAuction a) {
   if (!a.hasRights) return const Pill('권리 미확인', color: AppColors.textFaint);
@@ -446,7 +553,9 @@ class _Card extends ConsumerWidget {
   final int radius;
   /// 구역 칩에서 고른 것(모아·신통…). 비면 전부 보인다. 고른 종류의 구역만 카드에 보인다.
   final Set<String> keys;
-  const _Card(this.a, this.radius, this.keys);
+  /// 배지 줄 맨 앞에 더 붙일 것(«기준 물건» 탭의 공매·중과 표시).
+  final List<Widget> extra;
+  const _Card(this.a, this.radius, this.keys, {this.extra = const []});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -503,6 +612,7 @@ class _Card extends ConsumerWidget {
         Text(meta, style: const TextStyle(fontSize: AppFont.label, color: AppColors.textSecondary)),
         const Gap(8),
         Wrap(spacing: 6, runSpacing: 6, children: [
+          ...extra,
           _assumePill(a),
           InkWell(
             borderRadius: BorderRadius.circular(999),
