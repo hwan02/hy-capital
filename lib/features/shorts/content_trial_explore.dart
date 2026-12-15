@@ -19,7 +19,8 @@ import '../../models/models.dart';
 /// «다시 찾기» → upload_commands(explore) → 맥(trial_board.py)이 쇼핑몰 7곳 + 클립 사이트를 읽어 trial_finds 를 채운다.
 /// 고르고 «신청» → upload_commands(apply, `사이트:id`) 한 줄씩 → 맥이 신청하고 칸 상태를 바꾼다.
 /// 2026-12-15 사용자: «체험단 신청완료는 안 보이게», «안 보고싶은거 숨기기 버튼도». 신청완료는 빼고,
-/// 숨긴 칸은 state '숨김'(맥 탐색은 state 를 덮지 않아 다시 찾아도 숨어 있다) — «숨긴 것»에서 되돌린다.
+/// 숨긴 칸은 state '숨김'(실패·멈춤이던 칸은 '숨김:실패'처럼 원래 상태를 붙인다) — «숨긴 것»에서 되돌리면 원래 상태로.
+/// 맥 탐색은 state 를 덮지 않아 다시 찾아도 숨어 있다.
 class TrialExploreView extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   const TrialExploreView({super.key, required this.onBack});
@@ -141,20 +142,29 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
 
   Future<void> _setHidden(List<TrialFind> fs, bool hide) async {
     if (fs.isEmpty) return;
-    final st = hide ? '숨김' : '새로';
+    String to(TrialFind f) {
+      final cur = _moved[f.id] ?? f.state;
+      if (hide) return cur == '새로' ? '숨김' : '숨김:$cur';
+      return cur.startsWith('숨김:') ? cur.substring(3) : '새로';
+    }
     final ids = fs.map((f) => f.id).toList();
+    final byState = <String, List<String>>{};
+    for (final f in fs) {
+      (byState[to(f)] ??= []).add(f.id);
+    }
     setState(() {
-      for (final id in ids) {
-        _moved[id] = st;
-        _picked.remove(id);
+      for (final e in byState.entries) {
+        for (final id in e.value) {
+          _moved[id] = e.key;
+          _picked.remove(id);
+        }
       }
     });
     try {
-      await ref
-          .read(supabaseProvider)
-          .from('trial_finds')
-          .update({'state': st, 'result': null})
-          .inFilter('id', ids);
+      final sb = ref.read(supabaseProvider);
+      for (final e in byState.entries) {
+        await sb.from('trial_finds').update({'state': e.key}).inFilter('id', e.value);
+      }
       ref.invalidate(trialFindsProvider);
       await ref.read(trialFindsProvider.future);
     } catch (e) {
@@ -190,8 +200,10 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
               }
             }
             String st(TrialFind f) => _moved[f.id] ?? f.state;
-            final hidden = all.where((f) => st(f) == '숨김').toList();
-            final shown = all.where((f) => !const {'신청완료', '숨김'}.contains(st(f))).toList();
+            final hidden = all.where((f) => st(f).startsWith('숨김')).toList();
+            final shown = all
+                .where((f) => st(f) != '신청완료' && !st(f).startsWith('숨김'))
+                .toList();
             final showHidden = _showHidden && hidden.isNotEmpty;
             final base = showHidden ? hidden : shown;
             final byKind = _kind == '전체'
@@ -416,7 +428,7 @@ class _FindCard extends StatelessWidget {
                         color: f.kind == '구매형' ? AppColors.rose : AppColors.textSecondary),
                   if ((f.channel ?? '').isNotEmpty)
                     Pill(f.channel!, color: AppColors.violet),
-                  if (f.state != '새로' && f.state != '숨김')
+                  if (f.state != '새로' && !f.state.startsWith('숨김'))
                     Pill(f.state, color: stColor ?? AppColors.textSecondary),
                 ]),
               ),

@@ -2864,7 +2864,7 @@ class TrialFind {
   final String? note;
   final String? image;
   final String how; // auto · claude · iphone
-  final String state; // 새로 · 신청 요청 · 신청 중 · 신청완료 · 멈춤 · 실패 · 건너뜀 · 숨김(앱에서 숨김)
+  final String state; // 새로 · 신청 요청 · 신청 중 · 신청완료 · 멈춤 · 실패 · 건너뜀 · 숨김(앱에서 숨김, 실패였으면 숨김:실패)
   final String? result;
   final DateTime? scanAt;
 

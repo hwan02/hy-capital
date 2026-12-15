@@ -306,14 +306,21 @@ final campaignsProvider = FutureProvider<List<Campaign>>((ref) async {
 });
 
 /// 콘텐츠 › 체험단 › 체험단 탐색. 표(0094) 미생성이면 빈 목록.
+/// 서버가 한 번에 1000줄까지만 줘서(2026-12-15 1,093줄) 나눠 읽는다.
 final trialFindsProvider = FutureProvider<List<TrialFind>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   try {
-    final rows = await sb
-        .from('trial_finds')
-        .select()
-        .order('deadline', ascending: true)
-        .limit(1000);
+    final rows = <Map<String, dynamic>>[];
+    for (var from = 0;; from += 1000) {
+      final page = await sb
+          .from('trial_finds')
+          .select()
+          .order('deadline', ascending: true)
+          .order('id')
+          .range(from, from + 999);
+      rows.addAll(page);
+      if (page.length < 1000) break;
+    }
     return rows.map<TrialFind>(TrialFind.fromMap).toList();
   } catch (_) {
     return const <TrialFind>[];
