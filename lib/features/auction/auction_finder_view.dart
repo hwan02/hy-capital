@@ -411,26 +411,46 @@ const _pickSin = {5, 6, 7};
 const _pickMapStages = {'위원회심의', '관리지역고시', '기획완료', '구역지정', '추진위구성'};
 const _pickHousing = {'다세대/빌라', '아파트', '도시형생활주택', '주거용 기타', '다가구', '주택'};
 
+/// 구역 이름 → «동(숫자 뺀)|본번». «독산4동 1022번지 일대»와 «독산동 1022 (행크)»가 같아진다. 번지가 없으면 null.
+String? _zoneNo(String name) {
+  final m = RegExp(r'([가-힣]+?)\d*동\s*(\d+)').firstMatch(name);
+  return m == null ? null : '${m.group(1)}|${m.group(2)}';
+}
+
+String _zoneNorm(String name) => name.replaceAll(RegExp(r'\(행크\)|번지|일대|일원|\s'), '');
+
+/// 지도 구역 [mapName]과 이름이 같은 앱 구역 번호(종류 [kind]). 이름은 거리와 상관없이 맞춘다 — 큰 구역은
+/// 대표 번지가 300m 넘게 떨어져 있다. 이름에 번지가 없어 못 맞추면 300m 안 가장 가까운 것.
+/// 번지가 있는데 맞는 앱 구역이 없으면 -1 — 앱에 없는 다른 구역이다
+/// (2026-12-16 «개봉동 66-15» 후보지 안 공매가 266m 옆 «개봉동 49»(기획 완료) 단계로 잡혔다).
+int _appFor(MarketAuction a, String mapName, String kind) {
+  final no = _zoneNo(mapName), norm = _zoneNorm(mapName);
+  for (var i = 0; i < a.appZoneNames.length; i++) {
+    if (a.appZoneKinds[i] != kind) continue;
+    final n = a.appZoneNames[i];
+    if (_zoneNorm(n) == norm || (no != null && _zoneNo(n) == no)) return i;
+  }
+  return no == null ? a.nearestApp(300, {kind}) : -1;
+}
+
 /// 기준 단계 구역 안이면 «정비구역으로 지정됐나», 아니면 null.
 /// 정비구역으로 지정·고시된 곳은 공시가 1억 이하여도 취득세 중과 예외가 안 된다(지방세법 시행령 28조의2 1호 단서).
 bool? _pickZone(MarketAuction a) {
   if (a.unionDone(-1)) return null;
-  if (a.mapMoa) {
-    final i = a.nearestApp(300, {'모아타운'});
-    if (i >= 0 && _pickMoa.contains(a.appZoneStages[i])) return false;
-  }
-  if (a.mapSintong) {
-    final i = a.nearestApp(300, {'신통기획'});
-    if (i >= 0 && _pickSin.contains(a.appZoneStages[i])) return a.appZoneStages[i] >= 6;
-  }
   for (var i = 0; i < a.zoneNames.length; i++) {
     final k = i < a.zoneKinds.length ? MarketAuction.zoneKey(a.zoneKinds[i]) : null;
+    if (k == null || k == '가로') continue;
+    if (k == '모아' || k == '신통') {
+      // 앱 구역 단계가 지도 글보다 새롭다 — 맞는 앱 구역이 있으면 그 단계로만 본다.
+      final j = _appFor(a, a.zoneNames[i], k == '모아' ? '모아타운' : '신통기획');
+      if (j >= 0) {
+        final st = a.appZoneStages[j];
+        if ((k == '모아' ? _pickMoa : _pickSin).contains(st)) return k == '신통' && st >= 6;
+        continue;
+      }
+    }
     final st = i < a.zoneStages.length ? a.zoneStages[i] : '';
-    if (k == null || k == '가로' || !_pickMapStages.contains(st)) continue;
-    // 앱 구역이 있으면 위에서 그 단계로 봤다 — 지도 글로 다시 넣지 않는다.
-    if (k == '모아' && a.nearestApp(300, {'모아타운'}) >= 0) continue;
-    if (k == '신통' && a.nearestApp(300, {'신통기획'}) >= 0) continue;
-    return k == '재개발' || k == '재건축';
+    if (_pickMapStages.contains(st)) return k == '재개발' || k == '재건축';
   }
   return null;
 }
@@ -529,7 +549,7 @@ List<(String, bool)> _zoneTags(MarketAuction a, int radius, Set<String> keys) {
     var stage = i < a.zoneStages.length ? a.zoneStages[i] : '';
     var blocked = MarketAuction.stageTextUnionDone(stage);
     if (k == '모아' || k == '신통') {
-      final j = a.nearestApp(radius < 300 ? 300 : radius, {k == '모아' ? '모아타운' : '신통기획'});
+      final j = _appFor(a, a.zoneNames[i], k == '모아' ? '모아타운' : '신통기획');
       if (j >= 0) {
         stage = a.appStageLabel(j);
         blocked = a.appUnionDone(j);
