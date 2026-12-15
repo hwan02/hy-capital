@@ -23,6 +23,7 @@ import '../../models/models.dart';
 /// 맥 탐색은 state 를 덮지 않아 다시 찾아도 숨어 있다.
 /// 같은 날 «신청중도 빼줘 그리고 상태 선택할수있게» → 상태 칩. 기본 «신청 가능»(새로·멈춤·실패)만 보인다.
 /// 같은 날 «카카오선물하기는 어차피 하루에 한 번 씩 돌면서 신청하는데 굳이 나올필요없겠다» → [_dailySites] 는 안 보인다.
+/// 밤 10시 아이폰 자동(무신사·29CM)도 앱에서 못 고르니 같이 뺀다(«ㅇㅇ 빼줘»).
 class TrialExploreView extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   const TrialExploreView({super.key, required this.onBack});
@@ -33,8 +34,8 @@ class TrialExploreView extends ConsumerStatefulWidget {
 
 const _kinds = ['배송형', '방문형', '구매형', '전체'];
 
-/// 하루 한 번 저절로 신청하는 사이트 — 탐색 목록에 안 띄운다.
-const _dailySites = {'kakao'};
+/// 하루 한 번 저절로 신청하는 사이트(카카오 선물하기, 밤 10시 아이폰 자동) — 탐색 목록에 안 띄운다.
+const _dailySites = {'kakao', 'musinsa', '29cm'};
 
 const _states = ['신청 가능', '새로', '멈춤', '실패', '신청 중', '신청완료', '건너뜀', '숨김'];
 
