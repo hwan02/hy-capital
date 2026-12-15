@@ -160,7 +160,7 @@ def find_page():
     """행크 본 페이지는 1~2분마다 저절로 새로고침돼 긴 fetch 가 끊긴다(2026-12-06).
     같은 사이트의 robots.txt 탭은 새로고침이 없고 로그인 쿠키도 보인다 → 그 탭을 먼저 쓴다.
     행크는 한 계정 한 세션이라 마지막에 로그인한 탭만 산다 — 프로필을 가리지 않고 쿠키 access 가 있는 탭을 고른다.
-    탭이 하나도 없으면(매일 launchd) HY CAPITAL 프로필로 robots.txt 탭을 열고 끝나면 닫는다."""
+    로그인된 탭이 없으면(매일 launchd) HY CAPITAL 프로필로 robots.txt 탭을 열고 끝나면 닫는다."""
     p = subprocess.run([ORCA, 'tab', 'list', '--json'], capture_output=True, text=True)
     tabs = [t for t in json.loads(p.stdout).get('result', {}).get('tabs', [])
             if 'hauction.co.kr' in (t.get('url') or '')]
@@ -171,8 +171,7 @@ def find_page():
                 return t['browserPageId']
         except (SystemExit, TimeoutError):
             continue
-    if tabs:
-        return tabs[0].get('browserPageId')  # 다 로그아웃 — hank_get 이 «다시 로그인» 으로 멈춘다
+    # 로그인된 탭이 없으면 HY CAPITAL 프로필 탭을 새로 연다. 거기도 로그아웃이면 hank_get 이 «다시 로그인» 으로 멈춘다.
     from content_sync import APP_PROFILE, open_tab, profile
     page = open_tab('https://www.hauction.co.kr/robots.txt', profile(APP_PROFILE))
     _OPENED.append(page)
