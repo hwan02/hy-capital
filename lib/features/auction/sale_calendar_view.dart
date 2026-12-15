@@ -118,6 +118,10 @@ final _sheetBtn = OutlinedButton.styleFrom(
   textStyle: const TextStyle(fontSize: AppFont.label, fontWeight: FontWeight.w700),
 );
 
+/// 「오답노트」·「분석」 — 2026-12-16 사용자가 숨겼다. 켜면 달력 위 전환 버튼과
+/// 물건 창의 오답노트 버튼이 돌아온다.
+const _kShowReview = false;
+
 /// 감정가·최저가를 종이 달력처럼 «억» 두 자리로. 348000000 → 3.48
 String _eok(double v) => (v / 100000000).toStringAsFixed(2);
 
@@ -301,8 +305,9 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                     ),
                   ),
                 ]),
-                const Gap(8),
                 // 오답노트 — 예상·결과·왜·다시 보기. 지금 고친 태그·메모도 같이 저장하고 연다.
+                if (_kShowReview) ...[
+                const Gap(8),
                 OutlinedButton.icon(
                   style: _sheetBtn.copyWith(
                     foregroundColor: const WidgetStatePropertyAll(_accent),
@@ -317,6 +322,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                           ? '오답노트 보기'
                           : '오답노트 쓰기 — 예상 낙찰가부터'),
                 ),
+                ],
                 const Gap(14),
                 Row(children: [
                   for (final e in kSaleTags.entries) ...[
@@ -562,8 +568,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
         final top = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            toggle,
-            const Gap(12),
+            if (_kShowReview) ...[toggle, const Gap(12)],
             // ── 달 이동 + 건수 + 추가 ── 폰 폭에서는 줄을 바꾼다(Wrap).
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,

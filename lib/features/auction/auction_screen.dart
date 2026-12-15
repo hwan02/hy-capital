@@ -31,6 +31,7 @@ import 'auction_detail_screen.dart' show matchZoneForAddress;
 import 'progress.dart'
     show kProgressAccent, kStatusLabel, kStatusColor, kStatusOptions;
 import 'progress_screen.dart';
+import 'sale_calendar_view.dart';
 import 'sequence_view.dart';
 import '../property/criteria_screen.dart';
 import '../property/inherit.dart';
@@ -81,16 +82,28 @@ const kAuctionTabs = <AuctionTab>[
 
 /// 처음부터 숨겨두는 탭 — 참고 자료라 매번 보이면 방해된다.
 /// 「탭」 버튼으로 언제든 켠다.
-const _kHiddenByDefault = <int>{0, 7, 8, 3, 4};
+const _kHiddenByDefault = <int>{0, 7, 8, 3, 4, 13, 12, 15, 1, 5};
 const _kHiddenKey = 'auction_hidden_tabs';
+
+/// 경매 순서·임장예정·단타 사례·진행·강의 질문 — 2026-12-16 사용자가 숨겼다.
+/// 숨김 목록을 이미 저장한 브라우저엔 기본값이 안 먹으니 한 번만 더해 준다.
+const _kHiddenAdded = <int>{13, 12, 15, 1, 5};
+const _kHiddenAddedKey = 'auction_hidden_tabs_1216';
 
 /// 숨김 목록은 «이 브라우저»에만 둔다 — 화면 취향이라 기기마다 달라도 된다.
 Set<int> _loadHidden() {
   try {
-    final raw = html.window.localStorage[_kHiddenKey];
+    final s = html.window.localStorage;
+    final raw = s[_kHiddenKey];
+    final first = s[_kHiddenAddedKey] == null;
+    s[_kHiddenAddedKey] = '1';
     if (raw == null) return {..._kHiddenByDefault};
-    if (raw.isEmpty) return {};
-    return raw.split(',').map(int.parse).toSet();
+    final v = raw.isEmpty ? <int>{} : raw.split(',').map(int.parse).toSet();
+    if (first) {
+      v.addAll(_kHiddenAdded);
+      _saveHidden(v);
+    }
+    return v;
   } catch (_) {
     return {..._kHiddenByDefault};
   }
@@ -384,10 +397,10 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
   String _zone = 'all'; // all | <zoneId> | __none__ (구역 필터)
   // 0=매물·단지 · 1=진행 · 3=기준 · 4=자료실 · 5=강의 질문 · 6=계산기 · 7=세제
   // · 8=재개발절차 · 9=모아타운 · 10=뉴스 · 11=신통 · 12=임장예정 · 13=경매 순서
-  // 「경매 순서」가 입구다 — 물건을 고르고 11단계를 순서대로 밟는다.
+  // · 18=경공매 달력
   int _tab = 14; // 경매 찾기
 
-  /// 숨긴 탭 id. 기본값은 참고 탭 5개.
+  /// 숨긴 탭 id. 기본값은 참고 탭 5개 + 12-16 사용자가 숨긴 5개.
   late Set<int> _hidden = _loadHidden();
 
   /// 물건이 속한 구역 — 소속 단지(complex.zoneId) 우선, 없으면 주소로 매칭.
@@ -524,6 +537,18 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
     final complexById = {for (final c in complexesList) c.id: c};
     const amber = Color(0xFFF59E0B);
     const orange = Color(0xFFF97316); // 강의 질문
+    // 탭 전환 (좁은 화면에서 줄바꿈)
+    // 프로세스 순서: 발굴(모아타운·매물) → 판단(계산기) → 실행(진행) → 참고(세제·절차·기준·자료실·강의)
+    final tabBar = Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final t in kAuctionTabs)
+        if (!_hidden.contains(t.id))
+          ModuleTab(
+              label: t.label,
+              icon: t.icon,
+              color: t.color,
+              selected: _tab == t.id,
+              onTap: () => setState(() => _tab = t.id)),
+    ]);
     return ModulePage(
       // 이 화면이 제일 빽빽하다 — 사다리 11~12칸에 구역 카드까지 들어간다.
       // 기본 1100 이면 칸이 좁아 글씨를 못 키운다.
@@ -544,6 +569,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         13 => _teal,
         15 => AppColors.primary,
         16 => _teal,
+        18 => AppColors.gold,
         _ => AppColors.violet
       },
       action: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -583,19 +609,18 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         _ => null,
       },
       ]),
+      // 경공매 달력은 한 달 200건이라 보이는 줄만 그린다(sliver) — 이 탭만 slivers 로.
+      slivers: _tab == 18
+          ? [
+              SliverToBoxAdapter(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [tabBar, const Gap(18)])),
+              const SaleCalendarView(),
+            ]
+          : null,
       children: [
-        // 물건 / 자료실 / 강의 질문 전환 (좁은 화면에서 줄바꿈)
-        // 프로세스 순서: 발굴(모아타운·매물) → 판단(계산기) → 실행(진행) → 참고(세제·절차·기준·자료실·강의)
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final t in kAuctionTabs)
-            if (!_hidden.contains(t.id))
-              ModuleTab(
-                  label: t.label,
-                  icon: t.icon,
-                  color: t.color,
-                  selected: _tab == t.id,
-                  onTap: () => setState(() => _tab = t.id)),
-        ]),
+        tabBar,
         const Gap(18),
         if (_tab == 13)
           AuctionSequenceView(onGoTab: (id) => setState(() => _tab = id)),
