@@ -12,14 +12,15 @@ const kBaseRightTypes = ['근저당', '가압류', '압류', '담보가등기', 
 
 /// 등기 권리 종류 고르기.
 const kRightTypes = [
-  '근저당', '가압류', '압류', '담보가등기', '경매개시결정', '전세권', '소유권이전', '기타',
+  '근저당', '가압류', '압류', '담보가등기', '경매개시결정', '전세권', '임차권', '소유권이전', '기타',
 ];
 
 class RightRow {
   String date; // yyyy-MM-dd, 비면 정렬에서 빠진다
   String type;
   String who; // 권리자 / 금액
-  RightRow({this.date = '', this.type = '근저당', this.who = ''});
+  double? claim; // 명세서 «배분요구 채권액» (모르면 null)
+  RightRow({this.date = '', this.type = '근저당', this.who = '', this.claim});
 }
 
 class TenantRow {
@@ -27,8 +28,9 @@ class TenantRow {
   String move; // 전입일
   String fix; // 확정일자
   double deposit; // 보증금 (0 = 모름)
-  bool requested; // 배분요구 했음
+  bool requested; // 배분요구 했음 (공매공고 전 임차권등기도 배분 대상이라 '했음')
   double pay; // 예상 배분액
+  String leaseReg; // 임차권등기 접수일 (없으면 '')
   TenantRow({
     this.name = '',
     this.move = '',
@@ -36,13 +38,15 @@ class TenantRow {
     this.deposit = 0,
     this.requested = true,
     this.pay = 0,
+    this.leaseReg = '',
   });
 }
 
 class TaxRow {
-  String date; // 법정기일(납부기한 범위의 첫날)
+  String date; // 법정기일 — 납부기한 범위의 첫날
+  String end; // 범위의 끝날 (한 날이면 date 와 같다)
   String who;
-  TaxRow(this.date, this.who);
+  TaxRow(this.date, this.who, {String? end}) : end = end ?? date;
 }
 
 /// 한 물건의 연습지 전체.
@@ -121,6 +125,7 @@ const _keyType = {
   '압류': '압류',
   '담보가등기': '담보가등기',
   '전세권': '전세권',
+  '임차권': '임차권',
   '경매개시결정': '경매개시결정',
 };
 
@@ -184,7 +189,8 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
     if (iNote < 0 && RegExp(r'기타\s*유의\s*사항').hasMatch(l)) iNote = i;
   }
 
-  // 등기 권리 + 세금(법정기일)
+  // 등기 권리 + 세금(법정기일). 임차권등기는 아래에서 임차인과 합친다.
+  final leases = <(String, double, String)>[];
   if (iRt >= 0) {
     for (var i = iRt + 1; i < iEnd; i++) {
       final mm = RegExp(r'^\s*(\d{1,3})\s+(\S+)\s*(.*)$').firstMatch(lines[i]);
@@ -218,7 +224,8 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
         }
       }
       final reg = pre.isEmpty ? '' : pre.first;
-      nm = maskName(nm, org: true);
+      // 칸이 좁아 다음 줄로 넘어간 괄호(«강**(개명전 :» …)는 떼어 낸다.
+      nm = maskName(nm.replaceFirst(RegExp(r'\s*\([^)]*$'), ''), org: true);
       if (nm.isEmpty) nm = '(권리자 원문 확인)';
       final isPublic =
           RegExp(r'^(교부청구|위임기관|단체|물건지지방자치단체)$').hasMatch(key);
@@ -233,10 +240,12 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
           who: nm +
               (sa > 0 ? ' ${_won(sa)}' : '') +
               (typ == '기타' ? ' ($key)' : ''),
+          claim: amts.length > 1 ? ca : null,
         ));
+        if (typ == '임차권') leases.add((nm, sa, reg));
       }
       if (rng != null) {
-        out.taxes.add(TaxRow(rng[0], nm + (ca > 0 ? ' ${_won(ca)}' : '')));
+        out.taxes.add(TaxRow(rng[0], nm + (ca > 0 ? ' ${_won(ca)}' : ''), end: rng[1]));
       }
     }
   }
@@ -301,6 +310,31 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
   if (iTen >= 0) scan(iTen + 1, iRt >= 0 ? iRt : lines.length, 'ten');
   if (iOcc >= 0) {
     scan(iOcc + 1, iTen >= 0 ? iTen : (iRt >= 0 ? iRt : lines.length), 'occ');
+  }
+
+  // 임차권등기 — 공매공고 전에 등기됐으면 배분요구가 없어도 등기된 보증금으로 배분
+  // 대상이다(국세징수법 제76조⑤⑥). 임차인 표에 없으면 임차인으로 넣는다 — 전입일·
+  // 확정일자는 명세서에 없어 등기부(임차권 칸)에서 채운다.
+  for (final (nm, amt, reg) in leases) {
+    final name = maskName(nm.split(RegExp(r'[\s(]')).first);
+    TenantRow? t;
+    for (final x in out.tenants) {
+      if (x.name.isNotEmpty &&
+          name.isNotEmpty &&
+          x.name[0] == name[0] &&
+          (x.deposit <= 0 || amt <= 0 || x.deposit == amt)) {
+        t = x;
+        break;
+      }
+    }
+    if (t == null) {
+      out.tenants.add(TenantRow(name: name, deposit: amt, leaseReg: reg));
+    } else {
+      t
+        ..leaseReg = reg
+        ..requested = true;
+      if (t.deposit <= 0) t.deposit = amt;
+    }
   }
 
   if (iNote >= 0) {
@@ -378,6 +412,16 @@ RightsVerdict analyzeRights(RightsSheet s) {
       ev.add(TimelineEvent(r.date, text, EvKind.right, '', Tone.none));
     } else if (identical(r, base)) {
       ev.add(TimelineEvent(r.date, text, EvKind.right, '말소기준권리', Tone.base, isBase: true));
+    } else if (r.type == '임차권' && r.date.compareTo(bd) >= 0) {
+      // 등기는 기준보다 늦어도 대항력은 전입일로 정해진다.
+      final mv = s.tenants
+          .firstWhere((t) => t.leaseReg == r.date, orElse: TenantRow.new)
+          .move;
+      ev.add(mv.isEmpty
+          ? TimelineEvent(r.date, text, EvKind.right, '전입일 확인 · 기준보다 빠르면 대항력 (임차인 칸)', Tone.warn)
+          : mv.compareTo(bd) < 0
+              ? TimelineEvent(r.date, text, EvKind.right, '대항력 있음 (전입이 기준보다 빠름) · 인수 확인', Tone.stop)
+              : TimelineEvent(r.date, text, EvKind.right, '소멸 (전입도 기준 뒤)', Tone.go));
     } else if (r.date.compareTo(bd) >= 0) {
       ev.add(TimelineEvent(r.date, text, EvKind.right, '소멸 (인수 없음)', Tone.go));
     } else {
@@ -403,13 +447,17 @@ RightsVerdict analyzeRights(RightsSheet s) {
   }
   for (final x in s.taxes) {
     if (x.date.isEmpty) continue;
+    final span = x.end.isNotEmpty && x.end != x.date;
+    final text = '세금 법정기일${span ? ' (${x.date} ~ ${x.end})' : ''} · ${x.who}';
     ev.add(ref == null
-        ? TimelineEvent(x.date, '세금 법정기일 · ${x.who}', EvKind.tax, '', Tone.none)
-        : x.date.compareTo(ref) < 0
-            ? TimelineEvent(x.date, '세금 법정기일 · ${x.who}', EvKind.tax,
-                '임차인보다 빠름 · 당해세 여부 확인', Tone.warn)
-            : TimelineEvent(x.date, '세금 법정기일 · ${x.who}', EvKind.tax,
-                '임차인 우선 (법정기일 늦음)', Tone.go));
+        ? TimelineEvent(x.date, text, EvKind.tax, '', Tone.none)
+        : x.date.compareTo(ref) >= 0
+            ? TimelineEvent(x.date, text, EvKind.tax,
+                '최초 법정기일도 임차인보다 늦음 · 임차인 우선 (당해세 여부만 확인)', Tone.go)
+            : span && x.end.compareTo(ref) >= 0
+                ? TimelineEvent(x.date, text, EvKind.tax,
+                    '일부 건만 임차인보다 빠를 수 있음 · 건별 법정기일 · 당해세 확인', Tone.warn)
+                : TimelineEvent(x.date, text, EvKind.tax, '임차인보다 빠름 · 당해세 여부 확인', Tone.warn));
   }
   // 날짜가 같으면 권리 → 전입 → 확정 → 세금 순 (입력 순서와 상관없이 고정)
   ev.sort((a, b) {
@@ -427,13 +475,19 @@ RightsVerdict analyzeRights(RightsSheet s) {
   for (final t in s.tenants) {
     final nm = t.name.isEmpty ? '임차인' : t.name;
     if (t.move.isEmpty) {
-      notes.add('$nm: 전입일 없음 → 전입세대 열람 내용과 비교 필요 (전화 확인)');
+      notes.add(t.leaseReg.isNotEmpty
+          ? '$nm: 임차권등기(${t.leaseReg}) → 전입일·확정일자를 등기부 임차권 칸에서 확인해 입력 (전입이 말소기준보다 빠르면 대항력)'
+          : '$nm: 전입일 없음 → 전입세대 열람 내용과 비교 필요 (전화 확인)');
       if (worst < 1) worst = 1;
       continue;
     }
     if (t.move.compareTo(bd!) >= 0) {
       notes.add('$nm: 전입이 말소기준보다 늦음 → 대항력 없음, 인수 없음');
       continue;
+    }
+    if (t.leaseReg.isNotEmpty && t.requested) {
+      notes.add('$nm: 임차권등기(${t.leaseReg}) → 배분요구가 없어도 등기된 보증금으로 배분 대상 '
+          '(국세징수법 제76조⑥) · 배분에 넣는지 담당자 확인');
     }
     if (t.deposit <= 0) {
       worst = 2;
@@ -462,6 +516,12 @@ RightsVerdict analyzeRights(RightsSheet s) {
       worst = 2;
       notes.add('$nm: 대항력 있음 + 배분요구 함 · 예상 배분액 미입력 → 최악이면 ${_won(t.deposit)} 인수 (배분표 예상해 입력)');
     }
+  }
+  // 말소기준 근저당의 신고 채권이 0 — 이미 갚은 빈 근저당이면 매각 전에 말소될 수 있다.
+  if (base.type == '근저당' && base.claim == 0) {
+    if (worst < 1) worst = 1;
+    notes.add('말소기준 근저당 ${base.who}: 신고 채권 0 → 빈 근저당이면 매각 전에 말소될 수 있음 · '
+        '그러면 다음 권리가 말소기준이 되어 그 사이 권리(가등기 등)·전입이 인수될 수 있음 (등기부·담당자 확인)');
   }
   if (s.tenants.isEmpty) {
     notes.add('임차인 정보 없음 → 전입세대 열람·점유관계 확인 후 입력');

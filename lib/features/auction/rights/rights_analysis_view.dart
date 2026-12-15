@@ -3,8 +3,11 @@
 // 온비드 «공매재산명세서» PDF를 올리면 등기 권리·임차인·세금을 채우고,
 // 날짜순으로 줄 세워 말소기준권리와 낙찰자 인수 금액을 신호등으로 보여준다.
 // 저장하지 않는다(연습지). 탭을 옮겨 다녀도 이 브라우저 창 안에서는 내용이 남는다.
+import 'dart:js_interop';
+
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:web/web.dart' as web;
 
 import '../../../core/edit/plain_controller.dart';
 import '../../../core/format/formatters.dart';
@@ -37,9 +40,39 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
         _gen++;
       });
 
+  // PDF 끌어놓기 — 이 탭이 열려 있는 동안만 창 전체에서 받는다(다른 탭에선 브라우저 기본 동작).
+  late final web.EventListener _onDragOver = ((web.Event e) => e.preventDefault()).toJS;
+  late final web.EventListener _onDrop = ((web.DragEvent e) {
+    e.preventDefault();
+    final f = e.dataTransfer?.files.item(0);
+    if (f == null || _busy) return;
+    if (f.type == 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')) {
+      _read(f);
+    } else {
+      setState(() => _fileMsg = '${f.name} · PDF만 읽을 수 있음');
+    }
+  }).toJS;
+
+  @override
+  void initState() {
+    super.initState();
+    web.window.addEventListener('dragover', _onDragOver);
+    web.window.addEventListener('drop', _onDrop);
+  }
+
+  @override
+  void dispose() {
+    web.window.removeEventListener('dragover', _onDragOver);
+    web.window.removeEventListener('drop', _onDrop);
+    super.dispose();
+  }
+
   Future<void> _upload() async {
     final f = await pickPdfFile();
-    if (f == null) return;
+    if (f != null) await _read(f);
+  }
+
+  Future<void> _read(web.File f) async {
     setState(() {
       _busy = true;
       _fileMsg = '${f.name} 읽는 중…';
@@ -118,6 +151,37 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
               ]
               ..tenants = [
                 TenantRow(name: '이○○', move: '2020-02-27', deposit: 60000000, requested: false),
+              ];
+          case 4:
+            _sheet
+              ..no = '예시 ④ 불광동'
+              ..addr = '서울 은평구 불광동 (예시)'
+              ..agency = '서울특별시'
+              ..rights = [
+                RightRow(date: '1998-01-05', type: '근저당', who: '(주)국민은행 36,000,000원', claim: 0),
+                RightRow(date: '1999-03-12', type: '가압류', who: '신용보증기금 40,000,000원'),
+                RightRow(date: '2000-11-23', type: '압류', who: '서부수도사업소'),
+                RightRow(date: '2001-03-22', type: '압류', who: '서울특별시'),
+                RightRow(date: '2002-11-13', type: '압류', who: '이천세무서'),
+                RightRow(date: '2005-05-27', type: '임차권', who: '강○○ 20,000,000원'),
+                RightRow(date: '2007-05-11', type: '압류', who: '은평구청'),
+              ]
+              ..tenants = [
+                TenantRow(
+                    name: '강○○',
+                    move: '1995-05-15',
+                    fix: '1999-10-29',
+                    deposit: 20000000,
+                    leaseReg: '2005-05-27'),
+              ]
+              ..taxes = [
+                TaxRow('1999-06-10', '은평구청 283,350원', end: '2005-09-10'),
+                TaxRow('2001-04-10', '서울특별시 30,063,180원', end: '2001-12-10'),
+                TaxRow('2002-01-05', '이천세무서 17,044,290원'),
+              ]
+              ..warnings = [
+                '압류에 우선하는 가등기(가처분)가 등재되어 있으나, 대금 완납 후 소유권이전등기 시 권리자가 가등기말소 협조 약속한 사항임.',
+                '말소여부를 확인할 수 없는 임차권이 등재되어 있으므로, 사전 조사후 입찰바람.',
               ];
         }
       });
@@ -220,6 +284,11 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
                 color: _accent,
                 onTap: () => _loadExample(3)),
             ChoicePill(
+                label: '④ 임차권등기 · 빈 근저당',
+                selected: false,
+                color: _accent,
+                onTap: () => _loadExample(4)),
+            ChoicePill(
                 label: '비우기',
                 icon: Icons.clear_rounded,
                 selected: false,
@@ -246,7 +315,7 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
                   : const Icon(Icons.picture_as_pdf_rounded, size: 18),
               label: const Text('PDF 선택', style: TextStyle(fontSize: AppFont.label)),
             ),
-            const Text('온비드 공매재산명세서 PDF → 권리·임차인·세금 자동 채움',
+            const Text('온비드 공매재산명세서 PDF → 권리·임차인·세금 자동 채움 (화면에 끌어놓아도 됨)',
                 style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.caption)),
           ]),
           if (_fileMsg.isNotEmpty) ...[
@@ -377,6 +446,7 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
                         accent: _accent,
                         initial: t.pay,
                         onChanged: (n) => setState(() => t.pay = n))),
+                if (t.leaseReg.isNotEmpty) Pill('임차권등기 ${t.leaseReg}', color: AppColors.gold),
                 _Del(onTap: () => setState(() => _sheet.tenants.remove(t))),
               ]),
             ),
@@ -395,7 +465,7 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
               child: Row(children: [
                 SizedBox(
                     width: 96,
-                    child: Text(x.date,
+                    child: Text(x.end.isEmpty || x.end == x.date ? x.date : '${x.date} ~\n${x.end}',
                         style: const TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label))),
                 Expanded(child: Text(x.who, style: const TextStyle(fontSize: AppFont.body))),
                 _Del(onTap: () => setState(() => _sheet.taxes.remove(x))),
