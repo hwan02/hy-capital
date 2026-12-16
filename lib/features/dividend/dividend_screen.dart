@@ -146,6 +146,8 @@ class DividendScreen extends ConsumerWidget {
                     const Gap(20),
                     _DividendMonthly(holdings: holdings, entries: entries, rate: rate),
                   ],
+                  const Gap(20),
+                  const _YieldTable(portfolioYield: 0),
                 ],
               );
             }
@@ -216,6 +218,8 @@ class DividendScreen extends ConsumerWidget {
                   ),
                 const Gap(4),
                 _DividendMonthly(holdings: holdings, entries: entries, rate: rate),
+                const Gap(20),
+                _YieldTable(portfolioYield: yieldPct),
               ],
             );
           },
@@ -625,6 +629,156 @@ class _DividendMonthly extends ConsumerWidget {
                 ],
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 투자금별 예상 배당 — 2천만·5천만·1억~10억. 세후는 배당소득세 15.4%를 뺀 값.
+/// 연 배당(세전)이 2천만 원을 넘으면 금융소득종합과세 대상이다.
+class _YieldTable extends StatefulWidget {
+  final double portfolioYield; // 내 포트폴리오 평균 배당률(%), 없으면 0
+  const _YieldTable({required this.portfolioYield});
+
+  @override
+  State<_YieldTable> createState() => _YieldTableState();
+}
+
+class _YieldTableState extends State<_YieldTable> {
+  static const _taxRate = 0.154;
+  static const _comprehensiveLimit = 20000000.0;
+  static const _defaultYield = 5.0;
+  static const _presets = [3.0, 5.0, 7.0, 10.0];
+  static final _amounts = [
+    20000000.0,
+    50000000.0,
+    for (var i = 1; i <= 10; i++) i * 100000000.0,
+  ];
+
+  double? _custom; // 사용자가 고른 배당률(%)
+
+  bool get _hasPortfolio => widget.portfolioYield > 0;
+  double get _yield =>
+      _custom ?? (_hasPortfolio ? widget.portfolioYield : _defaultYield);
+
+  String _fmt(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1);
+
+  Future<void> _enter() async {
+    final values = await showRecordForm(context,
+        title: '배당률 직접 입력',
+        fields: const [
+          FieldSpec(key: 'y', label: '연 배당률', type: FieldType.percent, required: true),
+        ],
+        initial: {'y': _yield},
+        accent: AppColors.primary);
+    final v = (values?['y'] as num?)?.toDouble();
+    if (v != null && v > 0) setState(() => _custom = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final y = _yield;
+    final source = _custom != null
+        ? '직접 선택'
+        : (_hasPortfolio ? '내 포트폴리오 평균' : '기본값');
+    const head = TextStyle(
+        color: AppColors.textFaint, fontSize: AppFont.caption, fontWeight: FontWeight.w600);
+
+    Widget cell(String t, {TextStyle? style, int flex = 1}) => Expanded(
+          flex: flex,
+          child: Text(t,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style),
+        );
+
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader('투자금별 예상 배당'),
+          const Gap(12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (_hasPortfolio)
+                ChoicePill(
+                  label: '내 평균 ${Pct.of(widget.portfolioYield, digits: 1)}',
+                  selected: _custom == null,
+                  color: AppColors.primary,
+                  onTap: () => setState(() => _custom = null),
+                ),
+              for (final p in _presets)
+                ChoicePill(
+                  label: '${_fmt(p)}%',
+                  selected: _custom == p || (!_hasPortfolio && _custom == null && p == _defaultYield),
+                  color: AppColors.primary,
+                  onTap: () => setState(() => _custom = p),
+                ),
+              ChoicePill(
+                label: _custom != null && !_presets.contains(_custom)
+                    ? '직접 ${_fmt(_custom!)}%'
+                    : '직접',
+                icon: Icons.edit_rounded,
+                selected: _custom != null && !_presets.contains(_custom),
+                color: AppColors.primary,
+                onTap: _enter,
+              ),
+            ],
+          ),
+          const Gap(10),
+          Text('배당률 ${Pct.of(y, digits: 1)} ($source) · 배당소득세 15.4%',
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: AppFont.label)),
+          const Gap(14),
+          Row(children: [
+            const Expanded(flex: 5, child: Text('투자금', style: head)),
+            cell('연(세전)', style: head, flex: 4),
+            cell('연(세후)', style: head, flex: 4),
+            cell('월(세후)', style: head, flex: 4),
+          ]),
+          const Divider(height: 16, color: AppColors.border),
+          for (final a in _amounts)
+            Builder(builder: (context) {
+              final gross = a * y / 100;
+              final net = gross * (1 - _taxRate);
+              final over = gross > _comprehensiveLimit;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  Expanded(
+                    flex: 5,
+                    child: Row(children: [
+                      Text('${Won.compact(a)}원',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: AppFont.body)),
+                      if (over) ...[
+                        const Gap(6),
+                        const Flexible(child: Pill('종합과세', color: AppColors.rose)),
+                      ],
+                    ]),
+                  ),
+                  cell('${Won.compact(gross)}원',
+                      flex: 4,
+                      style: TextStyle(
+                          color: over ? AppColors.rose : AppColors.textSecondary,
+                          fontSize: AppFont.label)),
+                  cell('${Won.compact(net)}원',
+                      flex: 4,
+                      style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: AppFont.label)),
+                  cell('${Won.compact(net / 12)}원',
+                      flex: 4,
+                      style: const TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: AppFont.body)),
+                ]),
+              );
+            }),
         ],
       ),
     );
