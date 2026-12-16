@@ -7,6 +7,7 @@
 // 글자 크기는 네 가지뿐 — 카드 제목 section · 인수 금액 display · 값·내용 body ·
 // 칸 이름·판정·버튼 label. 칸 이름은 칸 위에 따로 단다(떠 있는 라벨은 0.75배로
 // 줄어 9px 가까이 작아진다). Pill(caption)은 쓰지 않는다.
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:flutter/material.dart';
@@ -50,29 +51,26 @@ final auctionTabRequest = ValueNotifier<int?>(null);
 
 /// 공매 물건 하나로 연습지를 채우고 공매분석 탭(16)으로 간다(2026-12-16 사용자).
 /// 경매 찾기 카드는 [id], 경공매 달력은 [caseNo](관리번호)로 찾는다.
-/// 명세서 내용은 이 맥의 매일 동기화가 행크 공매 상세에서 받아 둔다(auction_market.onbid_spec, 0098).
+/// 명세서 내용은 이 맥의 매일 동기화가 행크 공매 상세에서 받아 앱 파일 저장소에 둔다
+/// (knowledge 버킷 «사용자 id/onbid/auction_market id.json» — scripts/sync_auction_market.py «onbid»).
 /// 아직 없으면 관리번호·주소만 넣고 «명세서 PDF»로 채우게 둔다.
 Future<void> openGongmaeAnalysis(WidgetRef ref, {int? id, String? caseNo}) async {
   final sb = ref.read(supabaseProvider);
-  Future<List<Map<String, dynamic>>> get(String cols) {
-    var q = sb.from('auction_market').select(cols);
-    q = id != null ? q.eq('id', id) : q.eq('case_no', caseNo ?? '').eq('auction_type', '공매');
-    return q.order('bid_at', ascending: false).limit(1);
-  }
-
-  Map<String, dynamic>? row;
+  Map<String, dynamic>? row, spec;
   try {
-    row = (await get('case_no,address,category,onbid_spec,onbid_spec_at')).firstOrNull;
-  } catch (_) {
-    try {
-      row = (await get('case_no,address,category')).firstOrNull; // 0098 실행 전 — 칸이 없다
-    } catch (_) {}
-  }
-  final spec = row?['onbid_spec'];
-  if (spec is Map<String, dynamic>) {
+    var q = sb.from('auction_market').select('id,case_no,address,category');
+    q = id != null ? q.eq('id', id) : q.eq('case_no', caseNo ?? '').eq('auction_type', '공매');
+    row = (await q.order('bid_at', ascending: false).limit(1)).firstOrNull;
+    final uid = sb.auth.currentUser?.id;
+    if (row != null && uid != null) {
+      final bytes = await sb.storage.from('knowledge').download('$uid/onbid/${row['id']}.json');
+      spec = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    }
+  } catch (_) {/* 파일이 없으면(지난 회차 등) 아래에서 관리번호만 */}
+  if (spec != null) {
     final r = sheetFromHankOnbid(spec);
     _fill(r);
-    final at = (row?['onbid_spec_at'] as String? ?? '').split('T').first;
+    final at = (spec['fetched'] as String? ?? '').split('T').first;
     _fileMsg = '행크 공매 상세 $at · 권리 ${r.rights.length}건 · 임차인 ${r.tenants.length}건 · '
         '세금 ${r.taxes.length}건 · 원문과 대조하기';
   } else {

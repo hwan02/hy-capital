@@ -229,7 +229,7 @@ void main() {
     expect(normalizeDate('abc'), 'abc');
   });
 
-  // 행크 공매 상세(auction_market.onbid_spec)의 모양 그대로 — 값은 지어낸 것.
+  // 행크 공매 상세(매일 동기화가 받아 두는 onbid json)의 모양 그대로 — 값은 지어낸 것.
   test('행크 공매 상세 → 명세서와 같은 연습지', () {
     final s = sheetFromHankOnbid({
       'base': {

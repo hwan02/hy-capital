@@ -391,7 +391,7 @@ List<String> _notes(String s) {
   return out;
 }
 
-/// 행크 공매 상세(auction_market.onbid_spec — 이 맥의 매일 동기화가 받는다, 0098) → 연습지.
+/// 행크 공매 상세(이 맥의 매일 동기화가 받아 앱 파일 저장소에 둔다 — knowledge 버킷 «사용자 id/onbid/물건 id.json») → 연습지.
 /// 명세서 PDF와 같은 표라 [parseGongmaeSpec]과 같은 규칙으로 채운다.
 ///   dstb 배분요구 및 채권신고 → 등기 권리 + 세금(법정기일)
 ///   leas 임대차 → 임차인, ocpy 전입세대 중 임대차에 없는 사람도 임차인(보증금 모름)

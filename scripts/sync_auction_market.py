@@ -10,8 +10,8 @@
   detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
          행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
-  onbid  행크 공매 상세 → auction_market.onbid_spec (주거용 공매, 3일 지나면 다시). 공매재산명세서의 표
-         (배분요구·채권신고, 등기, 임대차, 점유)라 앱 «공매분석» 버튼이 그 물건 권리분석을 바로 채운다(0098).
+  onbid  행크 공매 상세 → 앱 파일 저장소 knowledge/<user id>/onbid/<id>.json (주거용 공매, 3일 지나면 다시).
+         공매재산명세서의 표(배분요구·채권신고, 등기, 임대차, 점유)라 앱 «공매분석» 버튼이 그 물건 권리분석을 채운다.
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
   hank   행크옥션 지도 구역(로그인 없음) → parcel_zones.hank_* — 서울시 지도에 없는 선정 전 후보지 경계(0087)
   realty 주거용 새 물건 전부 → 부동산공시가격알리미에서 해당 호 공시가·단지/동/호 코드
@@ -623,33 +623,64 @@ def onbid_spec(d):
     return {'base': {k: b.get(k) for k in ('mgmtNo', 'cltrNm', 'ctgrNm', 'orgNm', 'dptNm', 'dlgtOrg',
                                            'dstbEndDt', 'etcDtl')},
             'dstb': items('dstb_req_info'), 'rg': items('rg_bldg_info'),
-            'leas': items('leas_info'), 'ocpy': items('ocpy_info')}
+            'leas': items('leas_info'), 'ocpy': items('ocpy_info'), 'fetched': NOW()}
+
+
+# 공매 명세서는 DB 칸 대신 앱의 비공개 파일 저장소에 둔다 — knowledge 버킷 <user id>/onbid/<auction_market id>.json.
+# 칸을 새로 만들려면 사용자가 SQL 을 돌려야 해서, 그 사이 «명세서 못 받음»만 떴다(2026-12-16). 버킷은 이미 있고
+# 내 폴더는 앱 토큰으로 쓸 수 있다(0021 정책). 앱 «공매분석» 버튼이 이 파일을 읽는다(rights_analysis_view.dart).
+ONBID_BUCKET = 'knowledge'
+
+
+def _storage(path, token, body=None, method='GET', upsert=False):
+    req = urllib.request.Request(f'{SB}/storage/v1/{path}', method=method)
+    req.add_header('apikey', ANON)
+    req.add_header('Authorization', f"Bearer {_TOKEN.get('v') or token}")
+    req.add_header('Content-Type', 'application/json')
+    if upsert:
+        req.add_header('x-upsert', 'true')
+    data = json.dumps(body, ensure_ascii=False).encode() if body is not None else None
+    with urllib.request.urlopen(req, data, timeout=60) as r:
+        raw = r.read()
+        return json.loads(raw) if raw else None
+
+
+def _uid(token):
+    p = token.split('.')[1]
+    return json.loads(__import__('base64').urlsafe_b64decode(p + '=' * (-len(p) % 4)))['sub']
 
 
 def step_onbid(page, token, max_age_days=3):
-    try:
-        rest('auction_market?select=onbid_spec_at&limit=1', token=token)
-    except urllib.error.HTTPError:  # 0098 실행 전 — 칸이 없다. 동기화 전체를 멈추지 않는다
-        print('onbid: auction_market.onbid_spec 칸이 없다(0098 실행 전) — 건너뜀', flush=True)
-        return
-    cats = ','.join(f'"{c}"' for c in HOUSING + ('주거용 기타',))
+    uid = _uid(token)
     since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
+    done, off = {}, 0
+    while True:  # 이미 받은 파일 — 3일 안에 받은 건 건너뛴다
+        got = _storage(f'object/list/{ONBID_BUCKET}', token,
+                       {'prefix': f'{uid}/onbid/', 'limit': 1000, 'offset': off}, 'POST') or []
+        done.update({o['name']: o.get('updated_at') or '' for o in got})
+        if len(got) < 1000:
+            break
+        off += 1000
+    cats = ','.join(f'"{c}"' for c in HOUSING + ('주거용 기타',))
     todo = [r['id'] for r in select_all(
         f'auction_market?select=id&category=in.({cats})&gone_at=is.null&auction_type=eq.공매'
-        f'&or=(onbid_spec_at.is.null,onbid_spec_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
-    print(f'onbid: 공매 상세 읽을 물건 {len(todo)}건', flush=True)
+        f'&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)
+            if done.get(f"{r['id']}.json", '') < since]
+    print(f'onbid: 공매 상세 읽을 물건 {len(todo)}건 (받아 둔 것 {len(done)}건)', flush=True)
+    ok = 0
     for i in range(0, len(todo), 20):
         chunk = todo[i:i + 20]
         try:
             got = hank_get(page, [f'{HANK}/v3/auction/onbid/{x - ONBID_ID}?is_privacy=false' for x in chunk], 0.2, 4)
-        except TimeoutError:  # onbid_spec_at 이 비어 있으니 다음 실행에서 다시 읽힌다
+        except TimeoutError:  # 파일이 없으니 다음 실행에서 다시 읽힌다
             print(f'  공매 상세 {i}~ 묶음 시간 초과 — 건너뜀', flush=True)
             continue
         for x, d in zip(chunk, got):
             if isinstance(d, dict) and not d.get('_err'):
-                rest(f'auction_market?id=eq.{x}', 'PATCH', {'onbid_spec': onbid_spec(d), 'onbid_spec_at': NOW()},
-                     token, 'return=minimal')
+                _storage(f'object/{ONBID_BUCKET}/{uid}/onbid/{x}.json', token, onbid_spec(d), 'POST', upsert=True)
+                ok += 1
         print(f'  공매 상세 {min(i + 20, len(todo))}/{len(todo)}', flush=True)
+    print(f'onbid: 끝 — 받음 {ok}/{len(todo)}', flush=True)
 
 
 def step_rooms(token, scope):
