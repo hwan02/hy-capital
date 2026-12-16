@@ -21,6 +21,13 @@ const _chColors = [
 ];
 const _subsC = AppColors.rose, _viewsC = AppColors.sky;
 
+/// 채널 프로필 사진 — scripts/yt_public.py --avatars 가 유튜브 공개 페이지에서 web/yt/ 에 받아 둔다(이름도 거기와 같게).
+/// 2026-12-16 사용자: «세모 프로필 말고 실제 그 채널의 프로필».
+const _avatars = {
+  '생명의 순간': 'yt/life.jpg', '요정다이어리': 'yt/fairy.jpg', '정치실검': 'yt/politics.jpg',
+  '사실은요': 'yt/sasileunyo.jpg', '포커스온': 'yt/focuson.jpg',
+};
+
 /// 콘텐츠 › Shorts 탭 맨 위 — 채널마다 카드 하나: 구독자·유효 Shorts 조회수(90일)를 같은 크기로 나란히,
 /// 각각 수익화 목표까지 진행바와 7일 증감, 오른쪽 위 수익화 % 고리.
 ///
@@ -99,6 +106,35 @@ class _Ypp {
   }
 }
 
+/// 채널 프로필 사진(동그라미). 사진이 없는 채널은 채널 색 동그라미에 ▶.
+class _Avatar extends StatelessWidget {
+  final String name;
+  final Color color;
+  const _Avatar(this.name, this.color);
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.18), shape: BoxShape.circle),
+      child: Icon(Icons.play_arrow_rounded, color: color, size: 20),
+    );
+    final path = _avatars[name];
+    if (path == null) return fallback;
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: color, width: 1.5)),
+      child: ClipOval(
+        child: Image.network(Uri.base.resolve(path).toString(),
+            fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
+      ),
+    );
+  }
+}
+
 class _ChannelCard extends StatelessWidget {
   final _Ypp c;
   final Color color;
@@ -120,13 +156,7 @@ class _ChannelCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: color.withValues(alpha: 0.18), shape: BoxShape.circle),
-            child: Icon(Icons.play_arrow_rounded, color: color, size: 20),
-          ),
+          _Avatar(c.name, color),
           const Gap(10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

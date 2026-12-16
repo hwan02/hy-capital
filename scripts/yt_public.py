@@ -7,7 +7,9 @@
 유효 Shorts 조회수(90일)는 스튜디오에만 있어 여기선 못 읽는다 — ypp_shorts.py(스킬 hy-ypp).
 
   python3 scripts/yt_public.py          # 읽어서 찍기만
+  python3 scripts/yt_public.py --avatars  # 채널 프로필 사진을 web/yt/ 에 받는다(채널을 더하거나 사진을 바꿨을 때)
 """
+import os
 import re
 import sys
 import urllib.parse
@@ -22,6 +24,9 @@ CHANNELS = {
     '포커스온': 'https://www.youtube.com/@focuson_kr',  # 유튜브 이름은 «포커스_온»
 }
 UNIT = {'': 1, '천': 1000, '만': 10000, '억': 100000000}
+# 프로필 사진 파일 이름 — 앱 lib/features/shorts/shorts_ypp.dart 의 _avatars 와 같게.
+AVATARS = {'생명의 순간': 'life', '요정다이어리': 'fairy', '정치실검': 'politics',
+           '사실은요': 'sasileunyo', '포커스온': 'focuson'}
 
 
 def read(url):
@@ -71,7 +76,29 @@ def update(t, call):
     return changed, [n for n in CHANNELS if n not in got]
 
 
+def avatars():
+    """공개 채널 페이지 og:image(프로필 사진)를 176px 로 web/yt/<이름>.jpg 에 받는다.
+    2026-12-16 사용자: «세모 프로필 말고 실제 그 채널의 프로필». 앱과 같은 주소에서 열려야 하므로 배포에 넣는다."""
+    out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'yt')
+    os.makedirs(out, exist_ok=True)
+    hdr = {'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR'}
+    for name, url in CHANNELS.items():
+        h = urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=20).read().decode('utf-8', 'replace')
+        m = re.search(r'<meta property="og:image" content="([^"]+)"', h)
+        if not m:
+            print(f'{name}: 프로필 사진 못 찾음')
+            continue
+        img = re.sub(r'=s\d+-', '=s176-', m.group(1))
+        data = urllib.request.urlopen(urllib.request.Request(img, headers=hdr), timeout=20).read()
+        with open(os.path.join(out, AVATARS[name] + '.jpg'), 'wb') as fh:
+            fh.write(data)
+        print(f'{name}: web/yt/{AVATARS[name]}.jpg ({len(data):,}바이트)')
+
+
 if __name__ == '__main__':
+    if '--avatars' in sys.argv:
+        avatars()
+        sys.exit(0)
     for n, (s, step) in subs_now().items():
         print(f'{n}: {s:,}명 (±{step / 2:g})')
     sys.exit(0)
