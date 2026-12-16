@@ -407,14 +407,22 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
 /// «공시가 1억 이하»(처음 이름 «기준 물건») — 2026-12-16 사용자: «공주가 1억 이하로 하고 단계가 통합심의 예정지 또는 막 심의가 된 곳,
 /// 조합설립인가 진행 중인 것들로만 해서 경공매 보자. 이거만 볼 수 있는 탭».
 ///   공시가: 해당 호 1억 이하. 해당 호를 모르면 같은 건물 공시가가 전부 1억 이하일 때만.
-///   단계: 모아 = 주민공람·통합심의·승인고시·조합 동의서 징구(5~8), 신통 = 기획 완료·정비구역 지정고시·동의서 징구(5~7).
+///   단계: 모아 = 주민공람·통합심의·승인고시·조합 동의서 징구(5~8),
+///         신통 = 신규 선정·기획 중·기획 완료·정비구역 지정고시·동의서 징구(3~7).
+///         신통은 선정되면 기획이 확정되니 선정~확정 사이도 넣는다(2026-12-16 사용자).
 ///          지도 경계 안 물건만, 단계는 300m 안 같은 종류 앱 구역(경매 찾기 카드와 같은 규칙).
-///          앱 구역이 없으면 서울시 지도 단계 글(모아 위원회심의·관리지역고시, 신통 기획완료, 재개발·재건축 구역지정·추진위구성).
+///          앱 구역이 없으면 서울시 지도 단계 글(모아 위원회심의·관리지역고시, 신통 대상지선정·기획완료,
+///          재개발·재건축 구역지정·추진위구성). 신통 «연번부여»는 선정이 아니라 신청이라 뺀다.
 ///   지도 단계 글로 조합설립인가가 난 곳(가로주택 조합 등)은 뺀다.
 /// 목록은 scripts/sync_auction_market.py 가 매일 새로 받는다(이 맥 launchd «com.ssh.hycapital.auction»).
 const _pickMoa = {5, 6, 7, 8};
-const _pickSin = {5, 6, 7};
-const _pickMapStages = {'위원회심의', '관리지역고시', '기획완료', '구역지정', '추진위구성'};
+const _pickSin = {3, 4, 5, 6, 7};
+const _pickMapStages = {
+  '모아': {'위원회심의', '관리지역고시'},
+  '신통': {'대상지선정', '기획완료'},
+  '재개발': {'구역지정', '추진위구성'},
+  '재건축': {'구역지정', '추진위구성'},
+};
 const _pickHousing = {'다세대/빌라', '아파트', '도시형생활주택', '주거용 기타', '다가구', '주택'};
 
 /// 구역 이름 → «동(숫자 뺀)|본번». «독산4동 1022번지 일대»와 «독산동 1022 (행크)»가 같아진다. 번지가 없으면 null.
@@ -456,7 +464,7 @@ bool? _pickZone(MarketAuction a) {
       }
     }
     final st = i < a.zoneStages.length ? a.zoneStages[i] : '';
-    if (_pickMapStages.contains(st)) return k == '재개발' || k == '재건축';
+    if (_pickMapStages[k]?.contains(st) ?? false) return k == '재개발' || k == '재건축';
   }
   return null;
 }
@@ -509,7 +517,7 @@ class AuctionPickView extends ConsumerWidget {
           const Wrap(spacing: 6, runSpacing: 6, children: [
             Pill('공시가 1억 이하', color: AppColors.gold),
             Pill('모아 주민공람 ~ 조합 동의서', color: AppColors.violet),
-            Pill('신통 기획 완료 ~ 동의서 징구', color: AppColors.violet),
+            Pill('신통 선정 ~ 동의서 징구', color: AppColors.violet),
             Pill('조합설립인가 전', color: AppColors.rose),
           ]),
           const Gap(16),
