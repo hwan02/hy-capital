@@ -34,6 +34,20 @@ ENV = {**os.environ, 'PATH': '/Applications/Orca.app/Contents/Resources/bin:/opt
 COLS = ('site', 'site_name', 'title', 'url', 'kind', 'channel', 'offer', 'price', 'deadline', 'region', 'quota',
         'applicants', 'note', 'image', 'how')
 BUSY = ('신청 요청', '신청 중')
+KAKAO_CACHE = os.path.expanduser('~/.cache/hy-capital/trial_kakao.json')
+
+# 방문형은 서울만, 술집은 뺀다 — 2026-12-16 사용자 «방문형에 술집 그리고 서울 제외 다 빼줘».
+# 서울오빠는 지역을 «강남», «왕십리/성수»처럼 동네 이름으로만 준다(«양평»·«광명»·«하남/미사»는 서울 밖).
+SEOUL_AREAS = set(
+    '강남 역삼 선릉 선정릉 삼성 청담 신사 압구정 논현 대치 도곡 개포 서초 교대 방배 반포 양재 사당 이수 당산 영등포 '
+    '여의도 문래 목동 신도림 구로 가산 대림 신림 봉천 서울대입구 낙성대 노량진 동작 흑석 상도 용산 이태원 한남 해방촌 '
+    '삼각지 마포 공덕 망원 합정 상수 홍대 연남 신촌 이대 서대문 연희 은평 불광 연신내 종로 광화문 익선 서촌 북촌 혜화 '
+    '대학로 을지로 명동 충무로 동대문 DDP 황학동 신당 왕십리 성동 성수 한양대 건대 광진 구의 자양 군자 중랑 상봉 면목 '
+    '회기 청량리 성북 성신여대 안암 수유 미아 강북 도봉 창동 노원 공릉 상계 잠실 잠실새내 송파 방이 문정 가락 석촌 강동 '
+    '천호 길동 둔촌 고덕 암사 마곡 발산 강서 화곡 등촌 금천 독산 관악'.split())
+# 제목에 이런 말이 있거나, 카카오 지도 업종이 «음식점 > 술집»이면 술집
+BAR_WORDS = re.compile(r'술집|주점|포차|호프|이자카야|혼술|와인|맥주|펍|하이볼|칵테일|위스키|사케|쏘주|노가리|막걸리|전통주'
+                       r'|야시장|오뎅바|\b(?:bar|pub)\b', re.I)
 
 
 def utc():
@@ -68,11 +82,69 @@ def int_or_none(v):
         return None
 
 
+def in_seoul(region):
+    r = (region or '').strip()
+    return r.startswith('서울') or any(w in SEOUL_AREAS for w in re.split(r'[\s/]+', r) if w)
+
+
+def kakao_key():
+    k = os.environ.get('KAKAO_REST_KEY', '')
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'env.local.json')
+    if not k and os.path.exists(path):
+        with open(path) as f:
+            k = json.load(f).get('KAKAO_REST_KEY', '')
+    return k.strip()
+
+
+def kakao_category(region, title, key):
+    """가게 이름(제목에서 [지역][클립] 꼬리표를 뺀 것)으로 카카오 지도를 찾아 업종. 못 찾으면 ''."""
+    name = re.sub(r'\s+', ' ', re.sub(r'_?클립\s*$', '', re.sub(r'\[[^\]]*\]', ' ', title))).strip()
+    if not name or not key:
+        return ''
+    r = (region or '').strip()
+    area = ' '.join(r.split()[:2]) if r.startswith('서울') else '서울 ' + re.split(r'[\s/]+', r)[0]
+    norm = lambda s: re.sub(r'[\s()·&,.\-]', '', s).lower()  # noqa: E731
+    head = norm(name.split()[0])[:4]
+    for query in (f'{area} {name}', name):
+        url = 'https://dapi.kakao.com/v2/local/search/keyword.json?' + urllib.parse.urlencode({'query': query, 'size': 5})
+        req = yp.u.Request(url, headers={'Authorization': 'KakaoAK ' + key})
+        for d in json.load(yp.u.urlopen(req, timeout=15))['documents']:
+            if d['address_name'].startswith('서울') and head and head in norm(d['place_name']):
+                return d['category_name']
+    return ''
+
+
+def keep_visit(items):
+    """방문형 중 서울 밖과 술집을 뺀다. 카카오 업종은 사이트:id 로 캐시해 두고 다시 찾지 않는다."""
+    try:
+        cache = json.load(open(KAKAO_CACHE, encoding='utf-8'))
+    except (OSError, ValueError):
+        cache = {}
+    key = kakao_key()
+    out = []
+    for it in items:
+        if it.get('kind') == '방문형':
+            if not in_seoul(it.get('region')) or BAR_WORDS.search(it.get('title') or ''):
+                continue
+            ck = f"{it.get('site')}:{it.get('id')}"
+            if ck not in cache:
+                try:
+                    cache[ck] = kakao_category(it.get('region'), it.get('title') or '', key)
+                except Exception:  # noqa: BLE001 — 카카오가 안 되면 제목으로만 거른다
+                    pass
+            if '술집' in cache.get(ck, ''):
+                continue
+        out.append(it)
+    os.makedirs(os.path.dirname(KAKAO_CACHE), exist_ok=True)
+    json.dump(cache, open(KAKAO_CACHE, 'w', encoding='utf-8'), ensure_ascii=False)
+    return out
+
+
 def push_finds(t, data):
     uid = yp.user_id(t)
     now = utc()
     rows = []
-    for it in data.get('items', []):
+    for it in keep_visit(data.get('items', [])):
         r = {k: it.get(k) for k in COLS}
         r['price'], r['quota'], r['applicants'] = (int_or_none(it.get(k)) for k in ('price', 'quota', 'applicants'))
         r['deadline'] = it.get('deadline') if re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(it.get('deadline') or '')) else None

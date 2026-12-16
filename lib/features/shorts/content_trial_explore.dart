@@ -222,6 +222,8 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
             final state = _state = counts[_state]! > 0 ? _state : '신청 가능'; // 고른 상태가 비면 기본으로
             final showHidden = state == '숨김';
             final base = all.where((f) => _inState(st(f), state)).toList();
+            // 고른 종류가 비면 전체로 — 12/16 «800개 있다고 하는데 나오는게 없는데»(배송형 0)
+            if (_kind != '전체' && !base.any((f) => f.kind == _kind)) _kind = '전체';
             final byKind = _kind == '전체'
                 ? base
                 : base.where((f) => (f.kind ?? '') == _kind).toList();
