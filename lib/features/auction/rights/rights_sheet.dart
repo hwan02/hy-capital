@@ -375,6 +375,14 @@ String? _rgType(String n) {
   return null;
 }
 
+/// 행크 이름은 가려져 있지 않다(온비드 명세서는 «김**»). PDF 쪽과 같게 사람 이름만 가린다 —
+/// «강민호 (개명전:강용)»처럼 괄호가 붙으면 앞 이름만 보고 괄호는 뗀다.
+String _who(String raw) {
+  final m = RegExp(r'^([가-힣]{2,4})\s*\(').firstMatch(raw);
+  if (m != null && !_org.hasMatch(m[1]!)) return maskName(m[1]!);
+  return maskName(raw, org: true);
+}
+
 /// 행크 «물건 상세»의 점유 설명 → 유의 사항 줄. 칸이 좁아 넘어간 줄(«탐\n문됨»)은 앞 줄에 잇는다.
 List<String> _notes(String s) {
   final out = <String>[];
@@ -420,7 +428,7 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
     final key = s(x['dvsnNm']);
     if (key == '임차인') continue;
     final reg = s(x['rgstDt']);
-    var nm = maskName(s(x['irpsNm']), org: true);
+    var nm = _who(s(x['irpsNm']));
     if (nm.isEmpty) nm = '(권리자 원문 확인)';
     final sa = n(x['stupAmt']), ca = n(x['rqrAmt']);
     final isPublic = RegExp(r'^(교부청구|위임기관|단체|물건지지방자치단체)$').hasMatch(key);
@@ -445,7 +453,7 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
     final typ = _rgType(rgNm);
     if (typ == null || reg.isEmpty || out.rights.any((r) => r.date == reg && r.type == typ)) continue;
     final amt = n(x['cAmt']);
-    final nm = maskName(s(x['prsn']), org: true);
+    final nm = _who(s(x['prsn']));
     out.rights.add(RightRow(
       date: reg,
       type: typ,
@@ -456,7 +464,7 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
 
   for (final x in items('leas')) {
     out.tenants.add(TenantRow(
-      name: maskName(s(x['irpsNm'])),
+      name: _who(s(x['irpsNm'])),
       move: s(x['mvnDt']),
       fix: s(x['fixDt']),
       deposit: n(x['tdpsAmt']),
@@ -464,7 +472,7 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
     ));
   }
   for (final x in items('ocpy')) {
-    final nm = maskName(s(x['nm'])), move = s(x['mvnDt']);
+    final nm = _who(s(x['nm'])), move = s(x['mvnDt']);
     if (nm.isEmpty) continue;
     if (out.tenants.any((t) => t.move.isNotEmpty && t.move == move && t.name.isNotEmpty && t.name[0] == nm[0])) {
       continue;

@@ -256,7 +256,10 @@ void main() {
         {'rgNm': '압류', 'rcDt': '2023-06-28', 'prsn': '국', 'cAmt': 0},
         {'rgNm': '근저당권설정', 'rcDt': '2024-01-05', 'prsn': '테스트캐피탈', 'cAmt': 30000000},
       ],
-      'leas': [],
+      'leas': [
+        {'irpsNm': '홍길동 (개명전:홍길)', 'mvnDt': '2024-02-01', 'fixDt': '2024-02-01', 'tdpsAmt': 100000000,
+         'rqrDt': '2026-10-01'},
+      ],
       'ocpy': [
         {'nm': '이**', 'mvnDt': '2021-01-12', 'rltnNm': '전입세대주'},
       ],
@@ -274,9 +277,11 @@ void main() {
       '2021-11-19~2023-05-10 테스트세무서 80,000,000원',
       '2022-01-10~2026-01-10 테스트구청 500,000원',
     ]);
-    expect(s.tenants.single.name, '이○○');
-    expect(s.tenants.single.move, '2021-01-12');
-    expect(s.tenants.single.requested, false);
+    // 행크 이름은 안 가려져 온다 — 사람 이름은 가리고 «(개명전:…)»은 뗀다.
+    expect(s.tenants.map((t) => '${t.name} ${t.move} ${t.deposit.round()} ${t.requested}').toList(), [
+      '홍○○ 2024-02-01 100000000 true',
+      '이○○ 2021-01-12 0 false', // 임대차 표에 없는 전입세대 — 보증금 모름
+    ]);
     expect(s.warnings, [
       '본건 주거용 주택으로 이용중인 것으로 탐문됨',
       '본건 점유자는 보증금 2억에 임차하여 거주중인 것으로 조사됨',
