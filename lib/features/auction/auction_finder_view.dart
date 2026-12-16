@@ -23,9 +23,15 @@ const _teal = Color(0xFF14B8A6);
 /// 마지막에 보안문자) — 페이지를 열고 «지번» 탭에 시·구·동, 번지를 넣는다.
 const kOfficialPriceUrl = 'https://www.realtyprice.kr/notice/town/nfSiteLink.htm';
 
+/// 단독·다가구는 호가 없다 — 알리미 개별단독주택가격 검색(지번 탭에 시·구·동, 번지).
+const _kHousePriceUrl = 'https://www.realtyprice.kr/notice/hpindividual/search.htm';
+
 /// 공시가 버튼 주소 — 해당 호 코드가 있으면 그 호 화면, 없으면 알리미 검색 화면.
-String _gongsiUrl(MarketAuction a) =>
-    a.gongsiPath == null ? kOfficialPriceUrl : Uri.base.resolve(a.gongsiPath!).toString();
+String _gongsiUrl(MarketAuction a) => a.gongsiPath != null
+    ? Uri.base.resolve(a.gongsiPath!).toString()
+    : const {'주택', '다가구'}.contains(a.category)
+        ? _kHousePriceUrl
+        : kOfficialPriceUrl;
 
 Future<void> _open(String? url) async {
   final uri = url == null ? null : Uri.tryParse(url);
@@ -637,8 +643,14 @@ class _Card extends ConsumerWidget {
           InkWell(
             borderRadius: BorderRadius.circular(999),
             onTap: () => _open(_gongsiUrl(a)),
-            child: Pill(a.gongsiPath != null ? '공시가격알리미 ↗' : '공시가 미확인 · 알리미에서 찾기 ↗',
-                color: a.gongsiPath != null ? AppColors.sky : AppColors.gold),
+            // 단독은 호 코드가 없어도 알리미에서 값을 받았다(공시가를 알거나 «없음»을 확인).
+            child: Pill(
+                a.gongsiPath != null || a.officialKnown || a.officialNone
+                    ? '공시가격알리미 ↗'
+                    : '공시가 미확인 · 알리미에서 찾기 ↗',
+                color: a.gongsiPath != null || a.officialKnown || a.officialNone
+                    ? AppColors.sky
+                    : AppColors.gold),
           ),
           if ((a.marketGap ?? 0) >= 1e8)
             Pill('시세가 감정가 +${Won.compact(a.marketGap!)}', color: AppColors.gold),
@@ -761,7 +773,7 @@ class _DetailSheet extends ConsumerWidget {
         _kv('공시가', a.officialKnown
             ? Won.plain(a.officialPrice!)
             : a.officialNone
-            ? '없음 — 알리미에 이 호가 없다(상가·오피스텔·근생 등 공동주택가격 미공시)'
+            ? '없음 — ${a.officialNoneWhy}'
             : a.officialText(Won.plain) == null
                 ? '모름 — 아래 «공시가 확인»에서 찾기'
                 : '${a.officialText(Won.plain)} — 해당 호는 모름, «공시가 확인»에서 찾기'),

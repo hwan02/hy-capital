@@ -2452,8 +2452,17 @@ class MarketAuction {
   /// 2026-12-08 사용자: «건물 최고값으로 거른다고? 제대로 해라 주소 다 나오는데»).
   num? get officialForCap => officialKnown ? officialPrice : null;
 
-  /// 알리미에 이 호가 아예 없다(공동주택가격 미공시 — 상가·오피스텔·근생 등).
-  bool get officialNone => !officialKnown && (rpError ?? '').startsWith('알리미에 이 호 없음');
+  /// 알리미에 이 호가 아예 없다(공동주택가격 미공시 — 상가·오피스텔·근생 등),
+  /// 또는 단독·다가구인데 이 필지 개별주택가격이 없다(scripts/realty_price.py lookup_house).
+  bool get officialNone => !officialKnown && officialNoneWhy != null;
+
+  /// [officialNone] 의 까닭 — 화면에 그대로 쓴다.
+  String? get officialNoneWhy {
+    final e = rpError ?? '';
+    if (e.startsWith('알리미에 이 호 없음')) return '알리미에 이 호가 없다(상가·오피스텔·근생 등 공동주택가격 미공시)';
+    if (e.startsWith('알리미에 이 필지 개별주택가격 없음')) return '알리미에 이 필지 개별주택가격이 없다';
+    return null;
+  }
 
   /// 공시가격알리미 해당 호 화면 주소(web/gongsi.html 이 POST 로 대신 연다). 코드가 없으면 null.
   String? get gongsiPath => rpAptCode == null || rpDongCode == null || rpHoCode == null
@@ -2463,7 +2472,7 @@ class MarketAuction {
   /// 공시가 표시 글 — 해당 호를 모르면 범위.
   String? officialText(String Function(num) fmt) {
     if (officialKnown) return fmt(officialPrice!);
-    if (officialNone) return '없음(공동주택 공시 안 된 호)';
+    if (officialNone) return '없음(알리미에 공시 안 됨)';
     if (officialMin == null && officialEst == null) return null;
     final lo = officialMin ?? officialEst!;
     final hi = officialMax;
