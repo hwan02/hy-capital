@@ -228,4 +228,62 @@ void main() {
     expect(normalizeDate('2020-1-9'), '2020-01-09');
     expect(normalizeDate('abc'), 'abc');
   });
+
+  // 행크 공매 상세(auction_market.onbid_spec)의 모양 그대로 — 값은 지어낸 것.
+  test('행크 공매 상세 → 명세서와 같은 연습지', () {
+    final s = sheetFromHankOnbid({
+      'base': {
+        'mgmtNo': '2026-00000-001',
+        'cltrNm': '서울특별시 양천구 신월동 0-0 테스트빌 제2층 제201호',
+        'ctgrNm': '기타주거용건물',
+        'orgNm': '한국자산관리공사',
+        'dlgtOrg': '',
+        'dstbEndDt': '2026-11-09',
+        'etcDtl': '1.본건 개요 및 현황\n- 본건 주거용 주택으로 이용중인 것으로 탐\n문됨\n'
+            '3.점유관계 현황\n- 본건 점유자는 보증금 2억에 임차하여 거주중인 것으로 조사됨',
+      },
+      'dstb': [
+        {'dvsnNm': '임차인', 'irpsNm': '임차인', 'rqrAmt': 0, 'stupAmt': 0},
+        {'dvsnNm': '질권', 'irpsNm': '테스트은행', 'rgstDt': '2020-12-23', 'rqrAmt': 150000000, 'stupAmt': 150000000},
+        {'dvsnNm': '가압류', 'irpsNm': '주택도시보증공사', 'rgstDt': '2023-06-12', 'rqrAmt': 200000000, 'stupAmt': 100000000},
+        {'dvsnNm': '위임기관', 'irpsNm': '테스트세무서', 'rgstDt': '2023-06-28', 'rqrAmt': 80000000, 'stupAmt': 0,
+         'lglDt': '2021-11-19 ~ 2023-05-10'},
+        {'dvsnNm': '교부청구', 'irpsNm': '테스트구청', 'rqrAmt': 500000, 'stupAmt': 0, 'lglDt': '2022-01-10 ~ 2026-01-10'},
+      ],
+      'rg': [
+        {'rgNm': '소유권이전', 'rcDt': '2021-02-09', 'prsn': '홍길동', 'cAmt': 0},
+        {'rgNm': '가압류', 'rcDt': '2023-06-12', 'prsn': '주택도시보증공사', 'cAmt': 100000000},
+        {'rgNm': '압류', 'rcDt': '2023-06-28', 'prsn': '국', 'cAmt': 0},
+        {'rgNm': '근저당권설정', 'rcDt': '2024-01-05', 'prsn': '테스트캐피탈', 'cAmt': 30000000},
+      ],
+      'leas': [],
+      'ocpy': [
+        {'nm': '이**', 'mvnDt': '2021-01-12', 'rltnNm': '전입세대주'},
+      ],
+    });
+    expect(s.no, '2026-00000-001');
+    expect(s.agency, '테스트세무서'); // dlgtOrg 가 비면 «위임기관» 줄
+    expect(s.claimDeadline, '2026-11-09');
+    expect(s.rights.map((r) => '${r.date} ${r.type} ${r.who}').toList(), [
+      '2020-12-23 기타 테스트은행 150,000,000원 (질권)',
+      '2023-06-12 가압류 주택도시보증공사 100,000,000원',
+      '2023-06-28 압류 테스트세무서',
+      '2024-01-05 근저당 테스트캐피탈 30,000,000원 · 등기부', // 배분요구 표에 없는 등기
+    ]);
+    expect(s.taxes.map((t) => '${t.date}~${t.end} ${t.who}').toList(), [
+      '2021-11-19~2023-05-10 테스트세무서 80,000,000원',
+      '2022-01-10~2026-01-10 테스트구청 500,000원',
+    ]);
+    expect(s.tenants.single.name, '이○○');
+    expect(s.tenants.single.move, '2021-01-12');
+    expect(s.tenants.single.requested, false);
+    expect(s.warnings, [
+      '본건 주거용 주택으로 이용중인 것으로 탐문됨',
+      '본건 점유자는 보증금 2억에 임차하여 거주중인 것으로 조사됨',
+    ]);
+
+    final v = analyzeRights(s);
+    expect(v.base!.date, '2023-06-12'); // 질권은 말소기준이 못 된다
+    expect(v.level, 2); // 말소기준보다 먼저 전입 + 보증금 미상
+  });
 }

@@ -10,11 +10,13 @@
 import 'dart:js_interop';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:web/web.dart' as web;
 
 import '../../../core/edit/plain_controller.dart';
 import '../../../core/format/formatters.dart';
+import '../../../core/supabase/supabase_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/money_field.dart';
@@ -26,6 +28,63 @@ const _accent = Color(0xFF14B8A6);
 /// 탭을 옮겨도 남게 화면 밖에 둔다.
 final RightsSheet _sheet = RightsSheet();
 String _fileMsg = '';
+
+/// 다음에 열릴 때 맨 위로 — 긴 목록 아래쪽에서 «공매분석»을 눌러 오면 화면 중간이 보였다.
+bool _toTop = false;
+
+void _fill(RightsSheet r) => _sheet
+  ..clear()
+  ..no = r.no
+  ..addr = r.addr
+  ..agency = r.agency
+  ..noticeDate = r.noticeDate
+  ..claimDeadline = r.claimDeadline
+  ..use = r.use
+  ..rights = r.rights
+  ..tenants = r.tenants
+  ..taxes = r.taxes
+  ..warnings = r.warnings;
+
+/// 부동산 화면에 «이 탭으로 바꿔 달라»(auction_screen.dart 가 듣는다).
+final auctionTabRequest = ValueNotifier<int?>(null);
+
+/// 공매 물건 하나로 연습지를 채우고 공매분석 탭(16)으로 간다(2026-12-16 사용자).
+/// 경매 찾기 카드는 [id], 경공매 달력은 [caseNo](관리번호)로 찾는다.
+/// 명세서 내용은 이 맥의 매일 동기화가 행크 공매 상세에서 받아 둔다(auction_market.onbid_spec, 0098).
+/// 아직 없으면 관리번호·주소만 넣고 «명세서 PDF»로 채우게 둔다.
+Future<void> openGongmaeAnalysis(WidgetRef ref, {int? id, String? caseNo}) async {
+  final sb = ref.read(supabaseProvider);
+  Future<List<Map<String, dynamic>>> get(String cols) {
+    var q = sb.from('auction_market').select(cols);
+    q = id != null ? q.eq('id', id) : q.eq('case_no', caseNo ?? '').eq('auction_type', '공매');
+    return q.order('bid_at', ascending: false).limit(1);
+  }
+
+  Map<String, dynamic>? row;
+  try {
+    row = (await get('case_no,address,category,onbid_spec,onbid_spec_at')).firstOrNull;
+  } catch (_) {
+    try {
+      row = (await get('case_no,address,category')).firstOrNull; // 0098 실행 전 — 칸이 없다
+    } catch (_) {}
+  }
+  final spec = row?['onbid_spec'];
+  if (spec is Map<String, dynamic>) {
+    final r = sheetFromHankOnbid(spec);
+    _fill(r);
+    final at = (row?['onbid_spec_at'] as String? ?? '').split('T').first;
+    _fileMsg = '행크 공매 상세 $at · 권리 ${r.rights.length}건 · 임차인 ${r.tenants.length}건 · '
+        '세금 ${r.taxes.length}건 · 원문과 대조하기';
+  } else {
+    _fill(RightsSheet()
+      ..no = row?['case_no'] as String? ?? caseNo ?? ''
+      ..addr = row?['address'] as String? ?? ''
+      ..use = row?['category'] as String? ?? '');
+    _fileMsg = '이 물건 명세서는 아직 못 받음 · 명세서 PDF로 채우기';
+  }
+  _toTop = true;
+  auctionTabRequest.value = 16;
+}
 
 const _examples = [
   (1, '① 전입이 기준보다 늦음'),
@@ -69,6 +128,12 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
     super.initState();
     web.window.addEventListener('dragover', _onDragOver);
     web.window.addEventListener('drop', _onDrop);
+    if (_toTop) {
+      _toTop = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Scrollable.maybeOf(context)?.position.jumpTo(0);
+      });
+    }
   }
 
   @override
@@ -98,20 +163,7 @@ class _RightsAnalysisViewState extends State<RightsAnalysisView> {
         if (r.rights.isEmpty && r.tenants.isEmpty && r.taxes.isEmpty) {
           _fileMsg = '$head · 명세서 표를 못 찾음 · 온비드 «공매재산명세서»인지 확인';
         } else {
-          _replace(() {
-            _sheet
-              ..clear()
-              ..no = r.no
-              ..addr = r.addr
-              ..agency = r.agency
-              ..noticeDate = r.noticeDate
-              ..claimDeadline = r.claimDeadline
-              ..use = r.use
-              ..rights = r.rights
-              ..tenants = r.tenants
-              ..taxes = r.taxes
-              ..warnings = r.warnings;
-          });
+          _replace(() => _fill(r));
           _fileMsg = '$head · 권리 ${r.rights.length}건 · 임차인 ${r.tenants.length}건 · '
               '세금 ${r.taxes.length}건 읽음 · 원문과 대조하기';
         }

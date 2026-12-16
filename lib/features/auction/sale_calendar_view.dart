@@ -21,6 +21,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/save_key.dart';
 import '../../models/models.dart';
+import 'rights/rights_analysis_view.dart' show openGongmaeAnalysis;
 import 'sale_review.dart';
 
 const _accent = AppColors.gold;
@@ -319,6 +320,19 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                     ),
                   ),
                 ]),
+                // 공매는 명세서로 권리분석 — 지금 고친 태그·메모도 저장하고 공매분석 탭으로 간다.
+                if (it.source == '공매') ...[
+                  const Gap(8),
+                  OutlinedButton.icon(
+                    style: _sheetBtn.copyWith(
+                      foregroundColor: const WidgetStatePropertyAll(AppColors.violet),
+                      side: const WidgetStatePropertyAll(BorderSide(color: AppColors.violet)),
+                    ),
+                    onPressed: () => Navigator.pop(dctx, 'rights'),
+                    icon: const Icon(Icons.policy_rounded, size: 18),
+                    label: const Text('공매분석'),
+                  ),
+                ],
                 // 오답노트 — 예상·결과·왜·다시 보기. 지금 고친 태그·메모도 같이 저장하고 연다.
                 if (_kShowReview) ...[
                 const Gap(8),
@@ -468,6 +482,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
         patch['url'] != it.url;
     if (changed) await _patch(it, patch);
     if (r == 'note' && mounted) await openSaleReview(context, ref, it);
+    if (r == 'rights' && mounted) await openGongmaeAnalysis(ref, caseNo: it.caseNo);
   }
 
   static const _fields = [

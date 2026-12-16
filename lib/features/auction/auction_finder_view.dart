@@ -16,6 +16,7 @@ import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../models/models.dart';
+import 'rights/rights_analysis_view.dart' show openGongmaeAnalysis;
 
 const _teal = Color(0xFF14B8A6);
 
@@ -660,6 +661,13 @@ class _Card extends ConsumerWidget {
                     ? AppColors.sky
                     : AppColors.gold),
           ),
+          // 공매는 명세서로 권리분석 — 누르면 그 물건으로 공매분석 탭을 채운다.
+          if (a.isPublicSale)
+            InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: () => openGongmaeAnalysis(ref, id: a.id),
+              child: const Pill('공매분석 →', color: _teal),
+            ),
           if ((a.marketGap ?? 0) >= 1e8)
             Pill('시세가 감정가 +${Won.compact(a.marketGap!)}', color: AppColors.gold),
           if ((a.opwrTenants ?? 0) > 0 && a.assumeEst == 0 && !a.hugWaive)

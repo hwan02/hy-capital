@@ -10,6 +10,8 @@
   detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
          행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
+  onbid  행크 공매 상세 → auction_market.onbid_spec (주거용 공매, 3일 지나면 다시). 공매재산명세서의 표
+         (배분요구·채권신고, 등기, 임대차, 점유)라 앱 «공매분석» 버튼이 그 물건 권리분석을 바로 채운다(0098).
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
   hank   행크옥션 지도 구역(로그인 없음) → parcel_zones.hank_* — 서울시 지도에 없는 선정 전 후보지 경계(0087)
   realty 주거용 새 물건 전부 → 부동산공시가격알리미에서 해당 호 공시가·단지/동/호 코드
@@ -614,6 +616,42 @@ def step_detail(page, token, limit, max_age_days=3):
     pool.shutdown()
 
 
+def onbid_spec(d):
+    """행크 공매 상세 → 공매분석 탭이 쓰는 칸만(공매재산명세서와 같은 표)."""
+    b = d.get('base_info') or {}
+    items = lambda k: (d.get(k) or {}).get('items') or []
+    return {'base': {k: b.get(k) for k in ('mgmtNo', 'cltrNm', 'ctgrNm', 'orgNm', 'dptNm', 'dlgtOrg',
+                                           'dstbEndDt', 'etcDtl')},
+            'dstb': items('dstb_req_info'), 'rg': items('rg_bldg_info'),
+            'leas': items('leas_info'), 'ocpy': items('ocpy_info')}
+
+
+def step_onbid(page, token, max_age_days=3):
+    try:
+        rest('auction_market?select=onbid_spec_at&limit=1', token=token)
+    except urllib.error.HTTPError:  # 0098 실행 전 — 칸이 없다. 동기화 전체를 멈추지 않는다
+        print('onbid: auction_market.onbid_spec 칸이 없다(0098 실행 전) — 건너뜀', flush=True)
+        return
+    cats = ','.join(f'"{c}"' for c in HOUSING + ('주거용 기타',))
+    since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
+    todo = [r['id'] for r in select_all(
+        f'auction_market?select=id&category=in.({cats})&gone_at=is.null&auction_type=eq.공매'
+        f'&or=(onbid_spec_at.is.null,onbid_spec_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
+    print(f'onbid: 공매 상세 읽을 물건 {len(todo)}건', flush=True)
+    for i in range(0, len(todo), 20):
+        chunk = todo[i:i + 20]
+        try:
+            got = hank_get(page, [f'{HANK}/v3/auction/onbid/{x - ONBID_ID}?is_privacy=false' for x in chunk], 0.2, 4)
+        except TimeoutError:  # onbid_spec_at 이 비어 있으니 다음 실행에서 다시 읽힌다
+            print(f'  공매 상세 {i}~ 묶음 시간 초과 — 건너뜀', flush=True)
+            continue
+        for x, d in zip(chunk, got):
+            if isinstance(d, dict) and not d.get('_err'):
+                rest(f'auction_market?id=eq.{x}', 'PATCH', {'onbid_spec': onbid_spec(d), 'onbid_spec_at': NOW()},
+                     token, 'return=minimal')
+        print(f'  공매 상세 {min(i + 20, len(todo))}/{len(todo)}', flush=True)
+
+
 def step_rooms(token, scope):
     """detail 이 방 수를 못 찾은 빌라만 감정평가서 PDF 를 읽는다(행크 호출 없음)."""
     q = ('auction_market_v?select=id&category=eq.다세대/빌라&is_live=is.true&rooms=is.null'
@@ -688,7 +726,7 @@ def notify(text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--page')
-    ap.add_argument('--steps', default='list,price,realty,detail,zones,hank,rooms')
+    ap.add_argument('--steps', default='list,price,realty,detail,onbid,zones,hank,rooms')
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
@@ -711,7 +749,7 @@ def main():
 def run(a):
     steps = a.steps.split(',')
     token = app_token()
-    page = a.page or (find_page() if {'list', 'price', 'detail'} & set(steps) else None)
+    page = a.page or (find_page() if {'list', 'price', 'detail', 'onbid'} & set(steps) else None)
     t0 = time.time()
     if 'list' in steps:
         step_list(page, token)
@@ -722,6 +760,8 @@ def run(a):
         step_realty(token, all_=True)
     if 'detail' in steps:
         step_detail(page, token, a.detail_limit)
+    if 'onbid' in steps:
+        step_onbid(page, token)
     if 'zones' in steps:
         step_zones(token)
     if 'hank' in steps:  # 행크 지도 구역 — zones 의 필지 좌표가 있어야 한다

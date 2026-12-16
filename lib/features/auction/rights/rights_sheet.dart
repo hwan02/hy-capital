@@ -312,9 +312,31 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
     scan(iOcc + 1, iTen >= 0 ? iTen : (iRt >= 0 ? iRt : lines.length), 'occ');
   }
 
-  // 임차권등기 — 공매공고 전에 등기됐으면 배분요구가 없어도 등기된 보증금으로 배분
-  // 대상이다(국세징수법 제76조⑤⑥). 임차인 표에 없으면 임차인으로 넣는다 — 전입일·
-  // 확정일자는 명세서에 없어 등기부(임차권 칸)에서 채운다.
+  _mergeLeases(out, leases);
+
+  if (iNote >= 0) {
+    final buf = <String>[];
+    for (var i = iNote + 1; i < lines.length; i++) {
+      final l = lines[i].trim();
+      if (l.startsWith('▣') || RegExp(r'^\d{4}\.\d{2}\.\d{2}$').hasMatch(l)) break;
+      if (l.startsWith('-')) {
+        buf.add(l.substring(1).trim());
+      } else if (buf.isNotEmpty) {
+        buf[buf.length - 1] = '${buf.last}$l';
+      }
+    }
+    out.warnings = buf;
+  }
+
+  out.rights.sort((a, b) => a.date.compareTo(b.date));
+  out.taxes.sort((a, b) => a.date.compareTo(b.date));
+  return out;
+}
+
+/// 임차권등기 — 공매공고 전에 등기됐으면 배분요구가 없어도 등기된 보증금으로 배분
+/// 대상이다(국세징수법 제76조⑤⑥). 임차인 표에 없으면 임차인으로 넣는다 — 전입일·
+/// 확정일자는 명세서에 없어 등기부(임차권 칸)에서 채운다.
+void _mergeLeases(RightsSheet out, List<(String, double, String)> leases) {
   for (final (nm, amt, reg) in leases) {
     final name = maskName(nm.split(RegExp(r'[\s(]')).first);
     TenantRow? t;
@@ -336,20 +358,120 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
       if (t.deposit <= 0) t.deposit = amt;
     }
   }
+}
 
-  if (iNote >= 0) {
-    final buf = <String>[];
-    for (var i = iNote + 1; i < lines.length; i++) {
-      final l = lines[i].trim();
-      if (l.startsWith('▣') || RegExp(r'^\d{4}\.\d{2}\.\d{2}$').hasMatch(l)) break;
-      if (l.startsWith('-')) {
-        buf.add(l.substring(1).trim());
-      } else if (buf.isNotEmpty) {
-        buf[buf.length - 1] = '${buf.last}$l';
-      }
+// ───────────────────── 행크 공매 상세 ─────────────────────
+
+/// 등기부 권리 이름(«근저당권설정»·«주택임차권») → 연습지 종류. 소유권·공매공고처럼 판정에 안 쓰는 건 null.
+String? _rgType(String n) {
+  if (n.contains('저당')) return '근저당';
+  if (n.contains('가압류')) return '가압류';
+  if (n.endsWith('압류')) return '압류';
+  if (n.contains('담보가등기')) return '담보가등기';
+  if (n.contains('전세권')) return '전세권';
+  if (n.contains('임차권')) return '임차권';
+  if (RegExp('경매개시|임의경매|강제경매').hasMatch(n)) return '경매개시결정';
+  if (RegExp('가처분|가등기|지상권').hasMatch(n)) return '기타';
+  return null;
+}
+
+/// 행크 «물건 상세»의 점유 설명 → 유의 사항 줄. 칸이 좁아 넘어간 줄(«탐\n문됨»)은 앞 줄에 잇는다.
+List<String> _notes(String s) {
+  final out = <String>[];
+  for (var l in s.replaceAll('\r', '').split('\n')) {
+    l = l.trim();
+    // «1.본건 개요 및 현황» 같은 제목, «2026/11/09» 같은 날짜 줄은 뺀다.
+    if (l.isEmpty || RegExp(r'^\d+\.|^\d{4}/\d{2}/\d{2}$').hasMatch(l)) continue;
+    if (l.startsWith('-') || out.isEmpty || RegExp(r'[.다됨함람음요]$').hasMatch(out.last)) {
+      out.add(l.replaceFirst(RegExp(r'^-\s*'), ''));
+    } else {
+      out[out.length - 1] = '${out.last}$l';
     }
-    out.warnings = buf;
   }
+  return out;
+}
+
+/// 행크 공매 상세(auction_market.onbid_spec — 이 맥의 매일 동기화가 받는다, 0098) → 연습지.
+/// 명세서 PDF와 같은 표라 [parseGongmaeSpec]과 같은 규칙으로 채운다.
+///   dstb 배분요구 및 채권신고 → 등기 권리 + 세금(법정기일)
+///   leas 임대차 → 임차인, ocpy 전입세대 중 임대차에 없는 사람도 임차인(보증금 모름)
+///   rg 등기부에만 있는 권리(배분요구 안 한 근저당·가처분 등)는 날짜·종류가 겹치지 않을 때 더한다.
+RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
+  final out = RightsSheet();
+  List<Map> items(String k) => [for (final x in (spec[k] as List? ?? const [])) if (x is Map) x];
+  String s(Object? v) => (v ?? '').toString().trim();
+  double n(Object? v) => v is num ? v.toDouble() : double.tryParse(s(v).replaceAll(',', '')) ?? 0;
+  final b = spec['base'] is Map ? spec['base'] as Map : const {};
+  final dstb = items('dstb');
+  // 처분청 = 공매를 맡긴 기관(압류재산이면 세무서·구청). 행크 dlgtOrg 가 비면 «위임기관» 줄.
+  final dlgt = s(b['dlgtOrg']).isNotEmpty
+      ? s(b['dlgtOrg'])
+      : s(dstb.firstWhere((x) => s(x['dvsnNm']) == '위임기관', orElse: () => const {})['irpsNm']);
+  out
+    ..no = s(b['mgmtNo'])
+    ..addr = s(b['cltrNm'])
+    ..agency = dlgt.isNotEmpty ? dlgt : s(b['orgNm'])
+    ..claimDeadline = s(b['dstbEndDt'])
+    ..use = s(b['ctgrNm'])
+    ..warnings = _notes(s(b['etcDtl']));
+
+  final leases = <(String, double, String)>[];
+  for (final x in dstb) {
+    final key = s(x['dvsnNm']);
+    if (key == '임차인') continue;
+    final reg = s(x['rgstDt']);
+    var nm = maskName(s(x['irpsNm']), org: true);
+    if (nm.isEmpty) nm = '(권리자 원문 확인)';
+    final sa = n(x['stupAmt']), ca = n(x['rqrAmt']);
+    final isPublic = RegExp(r'^(교부청구|위임기관|단체|물건지지방자치단체)$').hasMatch(key);
+    var typ = _keyType[key];
+    if (typ == null && reg.isNotEmpty) typ = isPublic ? '압류' : '기타';
+    if (reg.isNotEmpty && typ != null) {
+      out.rights.add(RightRow(
+        date: reg,
+        type: typ,
+        who: nm + (sa > 0 ? ' ${_won(sa)}' : '') + (typ == '기타' ? ' ($key)' : ''),
+        claim: ca,
+      ));
+      if (typ == '임차권') leases.add((nm, sa, reg));
+    }
+    final lgl = RegExp(r'\d{4}-\d{2}-\d{2}').allMatches(s(x['lglDt'])).map((m) => m[0]!).toList();
+    if (lgl.isNotEmpty) {
+      out.taxes.add(TaxRow(lgl.first, nm + (ca > 0 ? ' ${_won(ca)}' : ''), end: lgl.last));
+    }
+  }
+  for (final x in items('rg')) {
+    final rgNm = s(x['rgNm']), reg = s(x['rcDt']);
+    final typ = _rgType(rgNm);
+    if (typ == null || reg.isEmpty || out.rights.any((r) => r.date == reg && r.type == typ)) continue;
+    final amt = n(x['cAmt']);
+    final nm = maskName(s(x['prsn']), org: true);
+    out.rights.add(RightRow(
+      date: reg,
+      type: typ,
+      who: '$nm${amt > 0 ? ' ${_won(amt)}' : ''}${typ == '기타' ? ' ($rgNm)' : ''} · 등기부',
+    ));
+    if (typ == '임차권') leases.add((nm, amt, reg));
+  }
+
+  for (final x in items('leas')) {
+    out.tenants.add(TenantRow(
+      name: maskName(s(x['irpsNm'])),
+      move: s(x['mvnDt']),
+      fix: s(x['fixDt']),
+      deposit: n(x['tdpsAmt']),
+      requested: s(x['rqrDt']).isNotEmpty,
+    ));
+  }
+  for (final x in items('ocpy')) {
+    final nm = maskName(s(x['nm'])), move = s(x['mvnDt']);
+    if (nm.isEmpty) continue;
+    if (out.tenants.any((t) => t.move.isNotEmpty && t.move == move && t.name.isNotEmpty && t.name[0] == nm[0])) {
+      continue;
+    }
+    out.tenants.add(TenantRow(name: nm, move: move, requested: false));
+  }
+  _mergeLeases(out, leases);
 
   out.rights.sort((a, b) => a.date.compareTo(b.date));
   out.taxes.sort((a, b) => a.date.compareTo(b.date));

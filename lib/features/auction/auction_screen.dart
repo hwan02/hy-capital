@@ -403,6 +403,26 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
   /// 숨긴 탭 id. 기본값은 참고 탭 5개 + 12-16 사용자가 숨긴 5개.
   late Set<int> _hidden = _loadHidden();
 
+  // 다른 탭의 버튼이 «이 탭으로» 바꿔 달라고 할 때(공매 물건 → 공매분석).
+  void _onTabRequest() {
+    final t = auctionTabRequest.value;
+    if (t == null || !mounted) return;
+    auctionTabRequest.value = null;
+    setState(() => _tab = t);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    auctionTabRequest.addListener(_onTabRequest);
+  }
+
+  @override
+  void dispose() {
+    auctionTabRequest.removeListener(_onTabRequest);
+    super.dispose();
+  }
+
   /// 물건이 속한 구역 — 소속 단지(complex.zoneId) 우선, 없으면 주소로 매칭.
   Zone? _zoneOfProp(
       AuctionProperty p, Map<String, Complex> cById, List<Zone> zones) {
