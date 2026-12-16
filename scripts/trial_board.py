@@ -45,7 +45,7 @@ SEOUL_AREAS = set(
     '대학로 을지로 명동 충무로 동대문 DDP 황학동 신당 왕십리 성동 성수 한양대 건대 광진 구의 자양 군자 중랑 상봉 면목 '
     '회기 청량리 성북 성신여대 안암 수유 미아 강북 도봉 창동 노원 공릉 상계 잠실 잠실새내 송파 방이 문정 가락 석촌 강동 '
     '천호 길동 둔촌 고덕 암사 마곡 발산 강서 화곡 등촌 금천 독산 관악'.split())
-# 제목에 이런 말이 있거나, 카카오 지도 업종이 «음식점 > 술집»이면 술집
+# 제목·제공 내역에 이런 말이 있거나, 카카오 지도 업종이 «음식점 > 술집»이면 술집(«보타닉 청담»은 제공 내역 «칵테일 2잔»으로만 잡힌다)
 BAR_WORDS = re.compile(r'술집|주점|포차|호프|이자카야|혼술|와인|맥주|펍|하이볼|칵테일|위스키|사케|쏘주|노가리|막걸리|전통주'
                        r'|야시장|오뎅바|\b(?:bar|pub)\b', re.I)
 
@@ -124,7 +124,7 @@ def keep_visit(items):
     out = []
     for it in items:
         if it.get('kind') == '방문형':
-            if not in_seoul(it.get('region')) or BAR_WORDS.search(it.get('title') or ''):
+            if not in_seoul(it.get('region')) or BAR_WORDS.search(f"{it.get('title') or ''} {it.get('offer') or ''}"):
                 continue
             ck = f"{it.get('site')}:{it.get('id')}"
             if ck not in cache:
