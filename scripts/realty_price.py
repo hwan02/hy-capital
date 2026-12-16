@@ -13,6 +13,8 @@
   화면에서 보는 링크: popTownBasePrint.search 에 notice_date·apt_code·dong_code·ho_code 를 «POST» 하면 그 호의
   산정기초자료(공시가 포함)가 열린다. GET 은 «잘못된 페이지». 앱은 web/gongsi.html 이 폼을 대신 보낸다.
   한 번에 많이 물으면 보안문자(ERROR_STOP)를 요구할 수 있다 — 그러면 멈추고 다음에 이어서 한다.
+  단독·다가구는 호가 없다: /notice/search/hpiSearchListApi.search (gbn=1, reg, eub, san=1|2, bun1·bun2 네 자리)
+  → 필지의 개별단독주택가격(hprice_w). 2026-12-16 사용자: «공시가격알리미에서 다 체크해 주소 다 나오잖아».
 
     python3 scripts/realty_price.py --limit 30           # 공시가 없는 물건부터
     python3 scripts/realty_price.py --all                # 주거용 전부(해당 호 공시가가 있어도 원본으로 덮어 확인)
@@ -88,7 +90,7 @@ def parse_unit(address, building=None):
     if not ho:
         return None
     dong = None
-    dm = re.search(r'(?:^|[\s,(])제?([0-9A-Za-z가-힣]{1,8}?)동\s*(?:\(\d+\))?\s*,?\s*(?:제?\s*(?:지하)?\s*\d*\s*층|제?\s*[A-Za-z]?\d+\s*호)', rest_)
+    dm = re.search(r'(?:^|[\s,(])제?([0-9A-Za-z가-힣]{1,8}?)동\s*(?:\(\d+\))?\s*,?\s*(?:제?\s*(?:지하|지)?\s*\d*\s*층|제?\s*[A-Za-z]?\d+\s*호)', rest_)
     if dm:
         dong = dm.group(1)
         for k in sorted(_HANGUL_ABC, key=len, reverse=True):  # «미다움에이동» → A
@@ -114,7 +116,25 @@ def _ho_key(name):
         return s, s, False
     pre = re.sub(r'(\d+층|-)$', '', m.group(1).rstrip('-'))
     pre = re.sub(r'\d+층$', '', pre)
-    return pre, m.group(3).lstrip('0') or '0', bool(m.group(2)) or '지하' in s
+    return pre, m.group(3).lstrip('0') or '0', bool(m.group(2)) or '지하' in s or '지층' in s
+
+
+def _floor_of(address):
+    """주소의 지상 층 «제2층 제2호»·«4층2호» → '2'·'4'."""
+    m = re.findall(r'(?<![지\d])(\d+)\s*층', re.split(r'\s\(서울', address or '')[0])
+    return m[-1].lstrip('0') if m else None
+
+
+def _by_floor(hit, floor):
+    """호 번호에 층이 없는 빌라는 알리미 호 이름이 «1층2»·«2층-2»다 — 주소 층과 같은 것만 남긴다."""
+    if not floor or len(hit) < 2:
+        return hit
+    same = []
+    for x in hit:
+        m = re.match(r'^(\d+)층', str(x[2]['name']).replace(' ', ''))
+        if m and m.group(1).lstrip('0') == floor:
+            same.append(x)
+    return same or hit
 
 
 def _want_key(ho, under):
@@ -207,7 +227,8 @@ def _match(units, dong, ho, under, strict_under=True):
         pre, num, hu = _ho_key(h['name'])
         if num != wnum or strict_under and hu != wunder:
             continue
-        if not _dong_ok(dong, d['name'], pre):
+        # 동이 «동명없음»이면 동이 단지 이름 끝에 붙어 있다(«런던빌A동» ← 에이동)
+        if not _dong_ok(dong, d['name'], pre) and not (d['name'] == '동명없음' and _dong_ok(dong, apt['name'], '')):
             continue
         hit.append((apt, d, h))
     return hit
@@ -233,6 +254,7 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
     if not u or not pnu or len(pnu) < 10:
         return None, '주소에서 동·호를 못 읽음'
     san, b1, b2, dong, ho, under = u
+    floor = _floor_of(address)
     if san:
         return None, '산 번지'
     base = _base(pnu, b1, b2)
@@ -264,14 +286,18 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
     floor_seen = False
     if apts:
         units = [x for a in apts for x in _units(a, base, dong)]
-        hit = _match(units, dong, ho, under)
+        hit = _by_floor(_match(units, dong, ho, under), floor)
         if dong is None and len({(a['code'], d['code']) for a, d, h in hit}) > 1:
                 g, why = pick(hit, True)
         else:
             g, why = pick(hit, False)
         if not hit and under:  # 지하 호를 «101»처럼 올린 단지 — 전용면적이 맞을 때만
-            hit = _match(units, dong, ho, under, strict_under=False)
+            hit = _by_floor(_match(units, dong, ho, under, strict_under=False), floor)
             g, why = pick(hit, True)
+        if not hit and floor and not under and ho.isdigit() and len(ho) <= 2:
+            # «제2층 제2호» — 알리미에는 «202»로 올라 있다(화곡로얄라동 459-11)
+            hit = _match(units, dong, f'{floor}{int(ho):02d}', under)
+            g, why = pick(hit, len(hit) > 1)
         if g or why:
             return g, why
         floor_seen = bool(units)
@@ -296,7 +322,7 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
                 near.append(x)
         if near:
             units = [y for a in near[:6] for y in _units(a, base, dong)]
-            hit = _match(units, dong, ho, under)
+            hit = _by_floor(_match(units, dong, ho, under), floor)
             if hit:
                 g, why = pick(hit, True)
                 if g:
@@ -308,9 +334,53 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
     return None, f'알리미에 이 호 없음 — 공동주택가격 미공시(상가·오피스텔·근생 등) (동 {dong}, 호 {ho})'
 
 
+HOUSE = ('주택', '다가구')
+
+
+def _pnu_of(address):
+    """행크가 필지번호를 안 준 물건 — 카카오 주소검색의 법정동 코드 + 주소 번지로 만든다."""
+    from geocode_zones import kakao, kakao_key
+    m = re.search(r'[가-힣0-9]+[동가로]\s+(산)?\s*(\d+)(?:-(\d+))?', re.split(r'\s\(서울', address or '')[0])
+    key = kakao_key()
+    if not m or not key:
+        return None
+    doc = kakao('https://dapi.kakao.com/v2/local/search/address.json', address[:m.end()], key)
+    code = ((doc or {}).get('address') or {}).get('b_code') or ''
+    if len(code) != 10:
+        return None
+    return f"{code}{'2' if m.group(1) else '1'}{int(m.group(2)):04d}{int(m.group(3) or 0):04d}"
+
+
+def lookup_house(pnu):
+    """단독·다가구 — 필지의 개별단독주택가격(hpiSearchListApi.search, 2026-12-16 확인). (dict, None) 또는 (None, 이유).
+
+    한 필지에 동이 여럿이면(dong_gbn 10·20…) 동마다 가격이 따로 나온다. 어느 동인지 몰라도 전부 1억 이하거나
+    전부 1억 넘으면 판단은 같으니 가장 비싼 값을 쓰고, 1억을 사이에 두고 갈리면 모른다고 둔다.
+    """
+    if not pnu or len(pnu) < 19:
+        return None, '필지번호 없음'
+    y = int(time.strftime('%Y'))
+    rows = rp('hpiSearchListApi.search', page_no=1, gbn=1, year='', reg=pnu[:5], eub=pnu[5:10], san=pnu[10],
+              bun1=pnu[11:15], bun2=pnu[15:19], road_code='', p_initialword='', build_bun1='', build_bun2='',
+              from_year=y - 1, to_year=y, dong_gbn='', tabGbn='Text')
+    if not rows:
+        return None, '알리미에 이 필지 개별주택가격 없음'
+    last = max(r['base_ymd'] for r in rows)
+    top = [r for r in rows if r['base_ymd'] == last]
+    won = sorted({int(re.sub(r'\D', '', r.get('hprice_w') or '') or 0) for r in top} - {0})
+    if not won:
+        return None, '알리미에 이 필지 개별주택가격 없음'
+    if won[0] <= 1e8 < won[-1]:
+        return None, f'동 {len(top)}개 — 개별주택가격 {won[0]:,}~{won[-1]:,}원, 어느 동인지 모름'
+    area = max((float(r['res_area']) for r in top if r.get('res_area')), default=None)
+    return dict(rp_notice_date=last.replace('/', ''), rp_price=won[-1], rp_area=area), None
+
+
 def step_realty(token, limit=None, all_=False, ids=None, recheck=False):
-    sel = ('auction_market_v?select=id,pnu,address,building_name,bldg_sqm,lat,lng'
-           '&category=in.("다세대/빌라","아파트","도시형생활주택")&is_live=is.true&order=bid_date')
+    # «주거용 기타»는 공매(온비드) 주거 — 대부분 동·호가 있는 다세대라 공동주택으로 먼저 찾는다.
+    sel = ('auction_market_v?select=id,pnu,address,building_name,bldg_sqm,lat,lng,category'
+           '&category=in.("다세대/빌라","아파트","도시형생활주택","주거용 기타","주택","다가구")'
+           '&is_live=is.true&order=bid_date')
     if ids:
         sel += f'&id=in.({",".join(map(str, ids))})'
     elif recheck:  # 알리미 값을 쓰는 물건을 새 규칙으로 다시(2026-12-08: 호가 하나뿐인 동에서 아무 호나 집던 잘못)
@@ -332,8 +402,15 @@ def step_realty(token, limit=None, all_=False, ids=None, recheck=False):
     ok = 0
     for i, r in enumerate(todo, 1):
         try:
-            got, why = lookup(r['pnu'], r['address'], r.get('building_name'), r.get('bldg_sqm'),
-                              (r.get('lat'), r.get('lng')))
+            if not r['pnu']:
+                r['pnu'] = _pnu_of(r['address'])
+            if r.get('category') in HOUSE:
+                got, why = lookup_house(r['pnu'])
+            else:
+                got, why = lookup(r['pnu'], r['address'], r.get('building_name'), r.get('bldg_sqm'),
+                                  (r.get('lat'), r.get('lng')))
+                if why == '주소에서 동·호를 못 읽음' and r.get('category') == '주거용 기타':
+                    got, why = lookup_house(r['pnu'])  # 호 없는 공매 주거 = 단독
         except Captcha as e:
             print(f'  보안문자 요구 — 여기서 멈춤 ({i - 1}건 함): {e}', flush=True)
             break
