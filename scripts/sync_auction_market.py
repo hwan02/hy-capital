@@ -30,6 +30,7 @@
     python3 scripts/sync_auction_market.py                    # 전부
     python3 scripts/sync_auction_market.py --steps price,zones
     python3 scripts/sync_auction_market.py --page <browserPageId>
+    python3 scripts/sync_auction_market.py --steps detail --ids marked   # 관심·입찰예정만 지금 상세
     python3 scripts/sync_auction_market.py --install          # 이 맥 launchd 매일 06:40 (멈추면 슬랙)
 """
 import argparse
@@ -174,8 +175,13 @@ def find_page():
         except (SystemExit, TimeoutError):
             continue
     # 로그인된 탭이 없으면 HY CAPITAL 프로필 탭을 새로 연다. 거기도 로그아웃이면 hank_get 이 «다시 로그인» 으로 멈춘다.
+    # 2026-12-17: «HY CAPITAL» 프로필이 없어 매일 실행이 여기서 멈췄다 → 없으면 Default(행크 로그인 프로필)로 연다.
     from content_sync import APP_PROFILE, open_tab, profile
-    page = open_tab('https://www.hauction.co.kr/robots.txt', profile(APP_PROFILE))
+    try:
+        prof = profile(APP_PROFILE)
+    except RuntimeError:
+        prof = 'Default'
+    page = open_tab('https://www.hauction.co.kr/robots.txt', prof)
     _OPENED.append(page)
     return page
 
@@ -591,12 +597,33 @@ def parse_detail(d):
     return row
 
 
-def step_detail(page, token, limit, max_age_days=3):
-    cats = ','.join(f'"{c}"' for c in HOUSING)
-    since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
-    todo = [r['id'] for r in select_all(
-        f'auction_market?select=id&category=in.({cats})&gone_at=is.null&auction_type=eq.경매'
-        f'&or=(rights_at.is.null,rights_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
+def marked_ids(token):
+    """앱에서 «관심»·«입찰예정»으로 찍은 경매 물건 id(공매 줄 제외)."""
+    return [r['id'] for r in rest('auction_marks?select=id&status=in.(관심,입찰예정)', token=token)
+            if r['id'] < ONBID_ID0]
+
+
+def step_detail(page, token, limit, max_age_days=3, ids=None):
+    """ids 를 주면 그 물건만 지금 읽는다(나이·입찰일 상관없이).
+
+    2026-12-17 사용자 «왜 안읽었냐»: 관심·입찰예정 3건이 «임차인·등기 상세를 아직 안 읽었습니다»였다.
+    상세는 입찰 가까운 순 limit 건만 읽고, 12-06 뒤로 이 단계가 돌지 않아 빌라 1,402건이 비어 있었다.
+    → 관심·입찰예정은 늘 맨 앞에, 하루만 지나도 다시 읽는다."""
+    if ids is None:
+        cats = ','.join(f'"{c}"' for c in HOUSING)
+        since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
+        rest_ids = [r['id'] for r in select_all(
+            f'auction_market?select=id&category=in.({cats})&gone_at=is.null&auction_type=eq.경매'
+            f'&or=(rights_at.is.null,rights_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
+        day = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 86400))
+        mk = marked_ids(token)
+        mine = [r['id'] for r in rest(
+            f'auction_market?select=id&id=in.({",".join(map(str, mk or [0]))})&gone_at=is.null'
+            f'&or=(rights_at.is.null,rights_at.lt.{day})', token=token)]
+        todo = mine + [x for x in rest_ids if x not in set(mine)]
+        print(f'detail: 관심·입찰예정 {len(mine)}건 먼저', flush=True)
+    else:
+        todo = list(ids)
     # 행크는 빠르게 800건쯤 받으면 한 건에 9초씩 늦춘다(2026-12-06) → 한 번에 limit 건만, 입찰 가까운 순.
     print(f'detail: 상세 읽을 물건 {len(todo)}건 — 이번엔 {min(limit, len(todo))}건', flush=True)
     todo = todo[:limit]
@@ -611,6 +638,9 @@ def step_detail(page, token, limit, max_age_days=3):
             time.sleep(10)
             continue
         jobs = [(x, parse_detail(d)) for x, d in zip(chunk, got) if isinstance(d, dict) and not d.get('_err')]
+        for x, d in zip(chunk, got):
+            if not isinstance(d, dict) or d.get('_err'):
+                print(f'  상세 {x} 실패: {(d or {}).get("_err") if isinstance(d, dict) else d}', flush=True)
         list(pool.map(lambda j: rest(f'auction_market?id=eq.{j[0]}', 'PATCH', j[1], token, 'return=minimal'), jobs))
         print(f'  상세 {min(i + 20, len(todo))}/{len(todo)}', flush=True)
     pool.shutdown()
@@ -761,6 +791,7 @@ def main():
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
+    ap.add_argument('--ids', help='이 물건 id(쉼표)만 상세를 지금 읽는다. «marked» = 관심·입찰예정 전부')
     ap.add_argument('--notify', action='store_true', help='멈추면 슬랙으로 알린다(launchd)')
     ap.add_argument('--install', action='store_true', help='이 맥 launchd 에 매일 06:40 실행을 건다')
     a = ap.parse_args()
@@ -790,7 +821,10 @@ def run(a):
         from realty_price import step_realty
         step_realty(token, all_=True)
     if 'detail' in steps:
-        step_detail(page, token, a.detail_limit)
+        ids = None
+        if a.ids:
+            ids = marked_ids(token) if a.ids == 'marked' else [int(x) for x in a.ids.split(',')]
+        step_detail(page, token, a.detail_limit, ids=ids)
     if 'onbid' in steps:
         step_onbid(page, token)
     if 'zones' in steps:
