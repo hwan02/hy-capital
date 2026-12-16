@@ -541,6 +541,8 @@ def parse_detail(d):
     """행크 상세 한 건 → auction_market 에 고칠 칸."""
     tenants, risk, unknown, full = [], {}, False, False
     for x in (d.get('leas_info') or {}).get('items') or []:
+        if not any(x.get(k) for k in ('prsn', 'moneyStr', 'mfsDtStr', 'analy')):  # 임차인 없음 = 빈 줄 하나
+            continue
         money, dates = x.get('moneyStr') or '', x.get('mfsDtStr') or ''
         analy = re.sub(r'\s*\r?\n\s*', ' / ', x.get('analy') or '').strip()
         t = {'name': x.get('prsn'), 'opwr': x.get('opwr') or None, 'deposit': _won(money, '보'),
@@ -600,7 +602,7 @@ def parse_detail(d):
 def marked_ids(token):
     """앱에서 «관심»·«입찰예정»으로 찍은 경매 물건 id(공매 줄 제외)."""
     return [r['id'] for r in rest('auction_marks?select=id&status=in.(관심,입찰예정)', token=token)
-            if r['id'] < ONBID_ID0]
+            if r["id"] < ONBID_ID]
 
 
 def step_detail(page, token, limit, max_age_days=3, ids=None):
