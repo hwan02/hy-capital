@@ -73,17 +73,12 @@ class RightsSheet {
 
 // ───────────────────────── 파싱 ─────────────────────────
 
-final _org = RegExp(
-    r'(세무서|구청|시청|군청|도청|사업소|공단|공사|은행|조합|보증|보험|카드|저축|금고|본부|지사|기금|회사|재단)$');
-
-/// 2~4글자 한글 이름은 첫 글자만 남기고 ○로 가린다 (기관 이름은 그대로).
-String maskName(String s, {bool org = false}) {
-  s = s.trim();
-  if (RegExp(r'^[가-힣]{2,4}$').hasMatch(s) && !(org && _org.hasMatch(s))) {
-    return s[0] + '○' * (s.length - 1);
-  }
-  return s.replaceAll('*', '○');
-}
+/// 사람 이름은 가리지 않는다 — 소유자·등기부 이름과 맞춰 봐야 한다(2026-12-16 사용자 «이름 알 수 있으면 좋은 거 아냐»).
+/// 원문이 가린 이름(«김**»)만 ○로 바꾸고, «강민호 (개명전:강용)» → «강민호(개명전 강용)».
+String _person(String raw) => raw
+    .trim()
+    .replaceAllMapped(RegExp(r'\s*(\*+)'), (m) => '○' * m[1]!.length)
+    .replaceAllMapped(RegExp(r'\s*\(\s*개명전\s*:\s*'), (_) => '(개명전 ');
 
 class _Tok {
   final String t; // d 날짜, a 금액, ~ 범위
@@ -225,7 +220,7 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
       }
       final reg = pre.isEmpty ? '' : pre.first;
       // 칸이 좁아 다음 줄로 넘어간 괄호(«강**(개명전 :» …)는 떼어 낸다.
-      nm = maskName(nm.replaceFirst(RegExp(r'\s*\([^)]*$'), ''), org: true);
+      nm = _person(nm.replaceFirst(RegExp(r'\s*\([^)]*$'), ''));
       if (nm.isEmpty) nm = '(권리자 원문 확인)';
       final isPublic =
           RegExp(r'^(교부청구|위임기관|단체|물건지지방자치단체)$').hasMatch(key);
@@ -281,7 +276,7 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
       }
       // «미상» 칸(계약일자 등)은 이름이 아니다.
       head = head.replaceAll(RegExp(r'\s*미상\s*'), ' ').trim();
-      final nm = maskName(head.split(RegExp(r'\s+')).first);
+      final nm = _person(head.split(RegExp(r'\s+')).first);
       if (nm.isEmpty) continue;
       var move = '', fix = '';
       if (pre.length >= 3) {
@@ -338,7 +333,7 @@ RightsSheet parseGongmaeSpec(List<String> rawLines) {
 /// 확정일자는 명세서에 없어 등기부(임차권 칸)에서 채운다.
 void _mergeLeases(RightsSheet out, List<(String, double, String)> leases) {
   for (final (nm, amt, reg) in leases) {
-    final name = maskName(nm.split(RegExp(r'[\s(]')).first);
+    final name = _person(nm.split(RegExp(r'[\s(]')).first);
     TenantRow? t;
     for (final x in out.tenants) {
       if (x.name.isNotEmpty &&
@@ -373,14 +368,6 @@ String? _rgType(String n) {
   if (RegExp('경매개시|임의경매|강제경매').hasMatch(n)) return '경매개시결정';
   if (RegExp('가처분|가등기|지상권').hasMatch(n)) return '기타';
   return null;
-}
-
-/// 행크 이름은 가려져 있지 않다(온비드 명세서는 «김**»). PDF 쪽과 같게 사람 이름만 가린다 —
-/// «강민호 (개명전:강용)»처럼 괄호가 붙으면 앞 이름만 보고 괄호는 뗀다.
-String _who(String raw) {
-  final m = RegExp(r'^([가-힣]{2,4})\s*\(').firstMatch(raw);
-  if (m != null && !_org.hasMatch(m[1]!)) return maskName(m[1]!);
-  return maskName(raw, org: true);
 }
 
 /// 행크 «물건 상세»의 점유 설명 → 유의 사항 줄. 칸이 좁아 넘어간 줄(«탐\n문됨»)은 앞 줄에 잇는다.
@@ -428,7 +415,7 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
     final key = s(x['dvsnNm']);
     if (key == '임차인') continue;
     final reg = s(x['rgstDt']);
-    var nm = _who(s(x['irpsNm']));
+    var nm = _person(s(x['irpsNm']));
     if (nm.isEmpty) nm = '(권리자 원문 확인)';
     final sa = n(x['stupAmt']), ca = n(x['rqrAmt']);
     final isPublic = RegExp(r'^(교부청구|위임기관|단체|물건지지방자치단체)$').hasMatch(key);
@@ -453,7 +440,7 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
     final typ = _rgType(rgNm);
     if (typ == null || reg.isEmpty || out.rights.any((r) => r.date == reg && r.type == typ)) continue;
     final amt = n(x['cAmt']);
-    final nm = _who(s(x['prsn']));
+    final nm = _person(s(x['prsn']));
     out.rights.add(RightRow(
       date: reg,
       type: typ,
@@ -464,20 +451,38 @@ RightsSheet sheetFromHankOnbid(Map<String, dynamic> spec) {
 
   for (final x in items('leas')) {
     out.tenants.add(TenantRow(
-      name: _who(s(x['irpsNm'])),
+      name: _person(s(x['irpsNm'])),
       move: s(x['mvnDt']),
       fix: s(x['fixDt']),
       deposit: n(x['tdpsAmt']),
       requested: s(x['rqrDt']).isNotEmpty,
     ));
   }
+  // 지금 소유자 = 등기부 마지막 소유권(가등기 빼고). 전입세대 이름은 온비드부터 «김**»라 성만 맞춰 본다.
+  final own = [
+    for (final x in items('rg'))
+      if (s(x['rgNm']).contains('소유권') && !s(x['rgNm']).contains('가등기')) x
+  ]..sort((a, b) => s(a['rcDt']).compareTo(s(b['rcDt'])));
+  final owner = own.isEmpty ? '' : s(own.last['prsn']).replaceFirst(RegExp(r'\s*외\s*\d+명$'), '');
+  final ownerIsPerson = RegExp(r'^[가-힣]{2,4}$').hasMatch(owner);
   for (final x in items('ocpy')) {
-    final nm = _who(s(x['nm'])), move = s(x['mvnDt']);
+    // «note 전입세대주 · rltnNm 이름 · ctrtDt 계약일 · tdpsAmt 보증금»으로 오는 물건도 있다.
+    var nm = _person(s(x['nm']));
+    if (nm.isEmpty && s(x['note']).isNotEmpty) nm = _person(s(x['rltnNm']));
+    final move = s(x['mvnDt']), ctrt = s(x['ctrtDt']);
     if (nm.isEmpty) continue;
     if (out.tenants.any((t) => t.move.isNotEmpty && t.move == move && t.name.isNotEmpty && t.name[0] == nm[0])) {
       continue;
     }
-    out.tenants.add(TenantRow(name: nm, move: move, requested: false));
+    if (ownerIsPerson && nm[0] == owner[0]) {
+      out.warnings.add('전입세대 $nm: 소유자($owner)와 성이 같음 → 소유자 본인·가족이면 임차인 아님 (전입세대 열람으로 확인)');
+    }
+    out.tenants.add(TenantRow(
+      name: ctrt.isEmpty ? nm : '$nm · 계약 $ctrt',
+      move: move,
+      deposit: n(x['tdpsAmt']),
+      requested: false,
+    ));
   }
   _mergeLeases(out, leases);
 
