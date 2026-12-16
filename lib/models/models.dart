@@ -714,7 +714,7 @@ class SaleItem {
   final int fails; // 유찰
   final DateTime saleDate; // 매각기일
   final String? address;
-  final String? tag; // 관심 | 임장 | 입찰예정 | 패스
+  final String? tag; // 관심 | 임장 | 입찰예정 | 추적 | 패스
   final String? memo;
   final String? url;
 

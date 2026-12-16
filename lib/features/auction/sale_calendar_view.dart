@@ -30,8 +30,11 @@ const kSaleTags = <String, Color>{
   '관심': AppColors.sky,
   '임장': AppColors.gold,
   '입찰예정': AppColors.primary,
+  // 이번 회차는 넘기고 유찰되면 다음 회차에 본다(2026-12-16 사용자). 뒤 회차 칸에도 이어진다(_tagOf).
+  _kTrack: AppColors.violet,
   '패스': AppColors.textFaint,
 };
+const _kTrack = '추적';
 
 /// 행크옥션(hauction.co.kr — hankauction.com 이 아니다) 사건번호 검색 주소.
 /// 사이트 검색창에 넣었을 때 실제로 가는 주소를 그대로 쓴다(2026-11-05 확인).
@@ -96,17 +99,17 @@ const _dayHeadH = 20.0;
 const _barH = 70.0;
 
 /// 필터 칸 — 태그 이름이 아닌 두 가지.
-///   보는 중: 관심·임장·입찰예정을 한 번에(달력의 첫 화면).
+///   보는 중: 관심·임장·입찰예정·추적을 한 번에(달력의 첫 화면).
 ///   미표시: 아직 아무 표시도 안 한 물건.
 const _fWatch = '보는 중';
 const _fNone = '미표시';
-const _watchTags = {'관심', '임장', '입찰예정'};
+const _watchTags = {'관심', '임장', '입찰예정', _kTrack};
 
-bool _matchTag(SaleItem it, String? f) => switch (f) {
+bool _matchTag(String? tag, String? f) => switch (f) {
       null => true,
-      _fWatch => _watchTags.contains(it.tag),
-      _fNone => it.tag == null,
-      _ => it.tag == f,
+      _fWatch => _watchTags.contains(tag),
+      _fNone => tag == null,
+      _ => tag == f,
     };
 
 /// 상세 창 버튼 — 모두 같은 높이(44)·같은 모서리.
@@ -137,6 +140,17 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
   // 들어오면 «보는 중»(관심·임장·입찰예정)부터 — 내가 표시해 둔 것만 한 번에.
   String? _tagF = _fWatch; // null = 전체
   int _mode = 0; // 0 달력 · 1 오답노트 · 2 분석
+
+  /// «추적» 사건번호 → 처음 추적을 단 회차의 매각기일(build 에서 채운다).
+  Map<String, DateTime> _tracked = const {};
+
+  /// 칸의 태그. 유찰되면 다음 회차는 태그 없는 새 칸으로 들어오니(0075처럼 유찰분 다음 회차를 넣는다),
+  /// 같은 사건의 앞 회차에 «추적»을 달았으면 뒤 회차도 «추적»으로 본다. 직접 단 태그가 먼저다.
+  String? _tagOf(SaleItem it) {
+    if (it.tag != null) return it.tag;
+    final since = _tracked[it.caseNo];
+    return since != null && it.saleDate.isAfter(since) ? _kTrack : null;
+  }
 
   // 글꼴이 늦게 오면(이모지 등) 글자 폭이 바뀐다. Flutter 가 그때 IntrinsicHeight 용
   // 높이 캐시를 안 지워서 주(週) 칸이 잘렸다 — 글꼴이 바뀌면 주 줄을 새로 만든다.
@@ -215,7 +229,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
 
   /// 물건 상세 — 정보·태그·메모·링크 한 창에서. 행크옥션 열기와 삭제도 여기서.
   Future<void> _editTag(SaleItem it) async {
-    var tag = it.tag;
+    var tag = _tagOf(it);
     final memo = PlainController(text: it.memo ?? '');
     final url = PlainController(text: it.url ?? '');
     var copied = false;
@@ -343,14 +357,19 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                             border: Border.all(
                                 color: tag == e.key ? e.value : AppColors.border),
                           ),
-                          child: Text(e.key,
-                              style: TextStyle(
-                                fontSize: AppFont.label,
-                                fontWeight: FontWeight.w800,
-                                color: tag == e.key
-                                    ? e.value
-                                    : AppColors.textSecondary,
-                              )),
+                          // 다섯 칸이라 폰 폭에서 «입찰예정»이 넘친다 — 넘치면 줄인다.
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(e.key,
+                                style: TextStyle(
+                                  fontSize: AppFont.label,
+                                  fontWeight: FontWeight.w800,
+                                  color: tag == e.key
+                                      ? e.value
+                                      : AppColors.textSecondary,
+                                )),
+                          ),
                         ),
                       ),
                     ),
@@ -529,12 +548,19 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
       loading: () => SliverToBoxAdapter(child: AsyncStatus.loading()),
       error: (e, st) => SliverToBoxAdapter(child: AsyncStatus.error(e, st)),
       data: (all) {
+        final tracked = <String, DateTime>{};
+        for (final it in all) {
+          if (it.tag != _kTrack) continue;
+          final d = tracked[it.caseNo];
+          if (d == null || it.saleDate.isBefore(d)) tracked[it.caseNo] = it.saleDate;
+        }
+        _tracked = tracked;
         final monthItems = all.where(_inMonth).toList();
         final shown = monthItems
-            .where((it) => _matchTag(it, _tagF))
+            .where((it) => _matchTag(_tagOf(it), _tagF))
             .toList();
         int cnt(String? t) =>
-            monthItems.where((it) => _matchTag(it, t)).length;
+            monthItems.where((it) => _matchTag(_tagOf(it), t)).length;
         final today = DateTime.now();
         final todo = all
             .where((it) => reviewStageOf(it, today)?.needsAction ?? false)
@@ -976,9 +1002,10 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
   /// [span] — 공매 막대·목록: 입찰 기간을 한 줄 붙인다.
   Widget _itemChip(SaleItem it, {bool dim = false, bool span = false}) {
     final bidNote = span ? gongmaePeriodNote(it) : null;
-    final tagColor = kSaleTags[it.tag];
+    final tag = _tagOf(it);
+    final tagColor = kSaleTags[tag];
     final c = tagColor ?? AppColors.border;
-    final isPass = it.tag == '패스';
+    final isPass = tag == '패스';
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1114,7 +1141,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                 ),
                 const Gap(4),
                 // 태그 표시 — 바꾸는 건 칸을 눌러 뜨는 창에서.
-                if (it.tag != null) Pill(it.tag!, color: c),
+                if (tag != null) Pill(tag, color: c),
               ],
             ),
           ),
