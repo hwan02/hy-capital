@@ -115,6 +115,15 @@ jobs:
         continue-on-error: true
         run: python3 scripts/airbnb_rent.py
 
+      # ── 배당 ─────────────────────────────────────────────
+      # 배당 화면 «시세·배당 새로고침» 버튼과 같은 일. 전엔 버튼을 눌러야만
+      # 월별 실적이 쌓여서 2026-09 뒤로 비었다. 종목·금액은 로그에 안 찍는다.
+      - name: 배당 — 시세·월별 실적
+        id: dividend
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/sync_dividend.py
+
       # ── 블로그 방문자 ────────────────────────────────────
       # 콘텐츠 › 블로그 추이(blog_stats, 0090). 공개 방문자 그래프가 최근 5일만 줘서
       # 맥이 꺼져 있는 날도 여기서 받아 둔다. 찍히는 숫자는 누구나 보는 공개 값이다.
@@ -170,11 +179,13 @@ jobs:
           c='${{ steps.cleanup.outcome }}'
           r='${{ steps.rent.outcome }}'
           b='${{ steps.blog.outcome }}'
+          d='${{ steps.dividend.outcome }}'
           echo "서울도시공간포털: $p"
           echo "정비몽땅:         $c"
           echo "에비 월세:        $r"
           echo "블로그 방문자:    $b"
-          if [ "$p" != 'success' ] || [ "$c" != 'success' ] || [ "$r" != 'success' ] || [ "$b" != 'success' ]; then
+          echo "배당:             $d"
+          if [ "$p" != 'success' ] || [ "$c" != 'success' ] || [ "$r" != 'success' ] || [ "$b" != 'success' ] || [ "$d" != 'success' ]; then
             echo '::error::동기화 실패 — 위 스텝 로그를 본다. 슬랙 알림은 별개로 나갔다.'
             exit 1
           fi

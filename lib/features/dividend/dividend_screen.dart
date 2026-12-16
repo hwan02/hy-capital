@@ -550,9 +550,46 @@ class _DividendMonthly extends ConsumerWidget {
       final key = Dates.ym(e.month);
       byMonth[key] = (byMonth[key] ?? 0) + krw;
     }
-    final months = byMonth.keys.toList()..sort();
-    final recent = months.length > 8 ? months.sublist(months.length - 8) : months;
-    final maxV = recent.fold(1.0, (a, k) => byMonth[k]! > a ? byMonth[k]! : a);
+    // 종목을 다시 넣은 달(지금 종목 중 가장 이른 등록일)부터 보여 준다.
+    // 그 전 기록은 지운 종목 것이라 지금 포트폴리오와 안 맞는다(2026-12-17 주인:
+    // «빠져있었던건 패스하고 다시 입력했을 때부터»). 지난달까지·이번 달은 실적,
+    // 다음 달부터는 지금 종목의 월 배당(추정)을 흐리게 «예상»으로 그린다.
+    final now = DateTime.now();
+    final thisMonth = DateTime(now.year, now.month);
+    final starts = [
+      for (final d in holdings)
+        if (d.createdAt != null) DateTime(d.createdAt!.year, d.createdAt!.month)
+    ]..sort();
+    final bars = <({String label, double value, bool estimate})>[];
+    if (starts.isEmpty) {
+      final months = byMonth.keys.toList()..sort();
+      for (final k in months.length > 8 ? months.sublist(months.length - 8) : months) {
+        bars.add((label: k, value: byMonth[k]!, estimate: false));
+      }
+    } else {
+      final est = holdings.fold(0.0, (s, d) => s + d.krw(d.monthlyDividend, rate));
+      var m = starts.first;
+      final actualMonths = <DateTime>[];
+      while (!m.isAfter(thisMonth)) {
+        actualMonths.add(m);
+        m = DateTime(m.year, m.month + 1);
+      }
+      final shown = actualMonths.length > 8
+          ? actualMonths.sublist(actualMonths.length - 8)
+          : actualMonths;
+      for (final a in shown) {
+        bars.add((label: Dates.ym(a), value: byMonth[Dates.ym(a)] ?? 0, estimate: false));
+      }
+      for (var i = 1; bars.length < 8 || i <= 3; i++) {
+        final f = DateTime(thisMonth.year, thisMonth.month + i);
+        final k = Dates.ym(f);
+        bars.add(byMonth.containsKey(k)
+            ? (label: k, value: byMonth[k]!, estimate: false)
+            : (label: k, value: est, estimate: true));
+        if (bars.length >= 12) break;
+      }
+    }
+    final maxV = bars.fold(1.0, (a, b) => b.value > a ? b.value : a);
 
     return GlassCard(
       child: Column(
@@ -576,7 +613,7 @@ class _DividendMonthly extends ConsumerWidget {
             ],
           ),
           const Gap(16),
-          if (recent.isEmpty)
+          if (bars.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Text('“월 입력”으로 원하는 달의 주당 분배금을 기록하세요',
@@ -588,7 +625,7 @@ class _DividendMonthly extends ConsumerWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  for (final k in recent)
+                  for (final b in bars)
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -598,30 +635,42 @@ class _DividendMonthly extends ConsumerWidget {
                           children: [
                             FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text('${Won.compact(byMonth[k]!)}원',
-                                  style: const TextStyle(
-                                      color: AppColors.textPrimary,
+                              child: Text('${Won.compact(b.value)}원',
+                                  style: TextStyle(
+                                      color: b.estimate
+                                          ? AppColors.textFaint
+                                          : AppColors.textPrimary,
                                       fontSize: AppFont.label,
                                       fontWeight: FontWeight.w800)),
                             ),
                             const Gap(6),
                             Container(
-                              height: (byMonth[k]! / maxV * 62).clamp(4, 62),
+                              height: (b.value / maxV * 62).clamp(4, 62),
                               decoration: BoxDecoration(
-                                gradient: const LinearGradient(
+                                gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
-                                  colors: [AppColors.primary, Color(0xFF15803D)],
+                                  colors: b.estimate
+                                      ? [
+                                          AppColors.primary.withValues(alpha: 0.28),
+                                          const Color(0xFF15803D).withValues(alpha: 0.28),
+                                        ]
+                                      : const [AppColors.primary, Color(0xFF15803D)],
                                 ),
                                 borderRadius: BorderRadius.circular(5),
                               ),
                             ),
                             const Gap(7),
-                            Text(k,
-                                style: const TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: AppFont.caption,
-                                    fontWeight: FontWeight.w600)),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(b.estimate ? '${b.label} 예상' : b.label,
+                                  style: TextStyle(
+                                      color: b.estimate
+                                          ? AppColors.textFaint
+                                          : AppColors.textSecondary,
+                                      fontSize: AppFont.caption,
+                                      fontWeight: FontWeight.w600)),
+                            ),
                           ],
                         ),
                       ),
