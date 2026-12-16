@@ -14,7 +14,7 @@
 //   예상수익률 = 예상수익금 ÷ 실투자금        ← 분모가 «실»투자금인 게 핵심
 //
 // «정밀 계산»을 켜면 취득세·법무비·중개비·양도세가 붙는다. 원본 표엔 없는데,
-// 공시가 1억↓ 법인 1.1% 와 중과 12% 가 수익률을 뒤집고(자료실 「명의전략_법인」)
+// 공주가 1억↓ 법인 1.1% 와 중과 12% 가 수익률을 뒤집고(자료실 「명의전략_법인」)
 // 내 전략이 법인 단기매도라 세후가 진짜 수익이기 때문이다.
 // 끄면 «엑셀과 숫자가 완전히 같다» — 그래서 기본은 꺼짐이다.
 import 'package:flutter/material.dart';
@@ -243,7 +243,7 @@ class _RedevCalculatorState extends ConsumerState<RedevCalculator> {
                 style: TextStyle(
                     fontSize: AppFont.section, fontWeight: FontWeight.w800)),
             subtitle: const Text(
-                '끄면 원본 표와 숫자가 같다. 켜면 공시가 1억↓ 1.1% / 중과 12% 와 법인세가 붙는다.',
+                '끄면 원본 표와 숫자가 같다. 켜면 공주가 1억↓ 1.1% / 중과 12% 와 법인세가 붙는다.',
                 style: TextStyle(
                     fontSize: AppFont.caption, color: AppColors.textFaint)),
           ),

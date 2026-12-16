@@ -1,10 +1,10 @@
--- 공시가: 알리미가 그 호를 «없다»거나 «전용면적이 맞는 호가 없다»고 하면 행크 공시가도 쓰지 않는다 — scripts/realty_price.py
+-- 공주가: 알리미가 그 호를 «없다»거나 «전용면적이 맞는 호가 없다»고 하면 행크 공주가도 쓰지 않는다 — scripts/realty_price.py
 --
 -- 왜 (2026-12-08 사용자: «건물 최고값으로 거른다고? 제대로 해라 주소 다 나오는데»)
---   행크 해당 호 공시가가 지하 호에 같은 번호 지상 호 값을 넣은 경우가 있었다
+--   행크 해당 호 공주가가 지하 호에 같은 번호 지상 호 값을 넣은 경우가 있었다
 --   (내발산동 672-14 서림빌라7차 지하 102호: 행크 1.02억, 알리미 지층102 4,420만).
---   알리미에서 전용면적까지 맞는 호를 못 찾으면 «해당 호 공시가 모름»으로 두고,
---   앱 «공시가 N억 이하»는 해당 호 공시가로만 거른다(같은 건물 최저·최고로 갈음하지 않음).
+--   알리미에서 전용면적까지 맞는 호를 못 찾으면 «해당 호 공주가 모름»으로 두고,
+--   앱 «공주가 N억 이하»는 해당 호 공주가로만 거른다(같은 건물 최저·최고로 갈음하지 않음).
 
 create or replace view public.auction_market_v with (security_invoker = true) as
 with b as (
@@ -17,8 +17,8 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
        m.gone_at is null                                     as is_live,          -- 목록에 아직 있음
        m.appraisal, m.min_price, m.fail_count,
        round(m.min_price::numeric / nullif(m.appraisal, 0) * 100) as min_pct,       -- 최저가/감정가 %
-       coalesce(m.rp_price, (case when m.rp_price is null and (m.rp_error like '알리미에 이 호 없음%' or m.rp_error like '후보%') then null else m.official_price end)) as official_price,   -- 공시가(해당 호): 알리미 → 행크(알리미가 그 호를 부정하면 행크도 안 씀)
-       coalesce(m.rp_price, (case when m.rp_price is null and (m.rp_error like '알리미에 이 호 없음%' or m.rp_error like '후보%') then null else m.official_price end), m.official_min) as official_est,     -- 없으면 같은 건물 최저 공시가
+       coalesce(m.rp_price, (case when m.rp_price is null and (m.rp_error like '알리미에 이 호 없음%' or m.rp_error like '후보%') then null else m.official_price end)) as official_price,   -- 공주가(해당 호): 알리미 → 행크(알리미가 그 호를 부정하면 행크도 안 씀)
+       coalesce(m.rp_price, (case when m.rp_price is null and (m.rp_error like '알리미에 이 호 없음%' or m.rp_error like '후보%') then null else m.official_price end), m.official_min) as official_est,     -- 없으면 같은 건물 최저 공주가
        coalesce(m.rp_price, (case when m.rp_price is null and (m.rp_error like '알리미에 이 호 없음%' or m.rp_error like '후보%') then null else m.official_price end)) is not null as official_known,
        m.official_min, m.official_max,
        round(m.min_price::numeric / nullif(coalesce(m.rp_price, (case when m.rp_price is null and (m.rp_error like '알리미에 이 호 없음%' or m.rp_error like '후보%') then null else m.official_price end), m.official_min), 0), 2) as min_to_official,

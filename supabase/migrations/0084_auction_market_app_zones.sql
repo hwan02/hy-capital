@@ -1,4 +1,4 @@
--- 경매 찾기: 앱 구역 목록(zones)으로도 모아·신통을 잡고, 공시가가 빈 물건은 같은 건물 최저 공시가로 채운다.
+-- 경매 찾기: 앱 구역 목록(zones)으로도 모아·신통을 잡고, 공주가가 빈 물건은 같은 건물 최저 공주가로 채운다.
 --
 -- 왜 (2026-12-06 사용자: «공주가 1억이하 + 모아·신통 했는데 연희동·신림10구역·등촌동·독산4동이 안 나왔다»)
 --   ① 구역 판정이 서울시 지도(layer12)에 «경계가 그려진» 구역만 봤다. 후보지·대상지 단계(연희동 520,
@@ -6,7 +6,7 @@
 --      관리하는 구역(zones, 대표 번지 좌표 lat/lng)이 기준이다 → 물건 필지와의 거리로 «근처»를 단다.
 --      경계가 아니라 대표 번지까지의 거리라 정확하지 않다 → 1km 안을 거리와 함께 담고, 화면에서 반경을 고른다.
 --   ② 모아타운 «관리지역»(layer64 «소규모주택정비 관리지역»)도 모아로 안 셌다.
---   ③ 빌라 4분의 1은 해당 호 공시가가 없다(행크 시세 API). 같은 건물 공시가 범위는 있다 → 최저값으로 대신한다.
+--   ③ 빌라 4분의 1은 해당 호 공주가가 없다(행크 시세 API). 같은 건물 공주가 범위는 있다 → 최저값으로 대신한다.
 
 alter table public.parcel_zones
   add column if not exists lat double precision,   -- 필지 중심(WGS84) — 서울시 지적도 outSR=4326
@@ -24,8 +24,8 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
        m.gone_at is null                                     as is_live,          -- 목록에 아직 있음
        m.appraisal, m.min_price, m.fail_count,
        round(m.min_price::numeric / nullif(m.appraisal, 0) * 100) as min_pct,       -- 최저가/감정가 %
-       m.official_price,                                                            -- 공시가(해당 호)
-       coalesce(m.official_price, m.official_min)             as official_est,     -- 없으면 같은 건물 최저 공시가
+       m.official_price,                                                            -- 공주가(해당 호)
+       coalesce(m.official_price, m.official_min)             as official_est,     -- 없으면 같은 건물 최저 공주가
        m.official_price is not null                           as official_known,
        m.official_min, m.official_max,
        round(m.min_price::numeric / nullif(coalesce(m.official_price, m.official_min), 0), 2) as min_to_official,

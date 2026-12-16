@@ -25,8 +25,8 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
        m.gone_at is null                                     as is_live,          -- 목록에 아직 있음
        m.appraisal, m.min_price, m.fail_count,
        round(m.min_price::numeric / nullif(m.appraisal, 0) * 100) as min_pct,       -- 최저가/감정가 %
-       coalesce(m.rp_price, m.official_price)                 as official_price,   -- 공시가(해당 호): 공시가격알리미 → 행크
-       coalesce(m.rp_price, m.official_price, m.official_min)             as official_est,     -- 없으면 같은 건물 최저 공시가
+       coalesce(m.rp_price, m.official_price)                 as official_price,   -- 공주가(해당 호): 공주가격알리미 → 행크
+       coalesce(m.rp_price, m.official_price, m.official_min)             as official_est,     -- 없으면 같은 건물 최저 공주가
        coalesce(m.rp_price, m.official_price) is not null as official_known,
        m.official_min, m.official_max,
        round(m.min_price::numeric / nullif(coalesce(m.rp_price, m.official_price, m.official_min), 0), 2) as min_to_official,

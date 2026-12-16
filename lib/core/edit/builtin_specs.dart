@@ -479,7 +479,7 @@ const flipCaseSpec = BuiltinSpec(
     FieldSpec(key: 'exit_point', label: '판 시점 (예: 조합설립인가 전)', type: FieldType.text),
     FieldSpec(key: 'buy_way', label: '사는 방법', type: FieldType.select, options: ['경매', '공매', '일반매매']),
     FieldSpec(key: 'owner', label: '명의', type: FieldType.select, options: ['법인', '개인', '공투']),
-    FieldSpec(key: 'official_price', label: '공시가', type: FieldType.money),
+    FieldSpec(key: 'official_price', label: '공주가', type: FieldType.money),
     FieldSpec(key: 'buy_price', label: '낙찰가·매수가', type: FieldType.money),
     FieldSpec(key: 'sell_price', label: '매도가', type: FieldType.money),
     FieldSpec(key: 'profit', label: '세전 수익', type: FieldType.money),

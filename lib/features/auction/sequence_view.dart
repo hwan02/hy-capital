@@ -133,8 +133,8 @@ const kSeqSteps = <SeqStep>[
     tab: 3,
     tabLabel: '기준',
     items: [
-      SeqItem('seq_cr_price', '기준1 — 공시가 1억 이하',
-          hint: '부동산공시가격알리미. 아래 판정에 공시가를 넣으면 자동으로 본다. '
+      SeqItem('seq_cr_price', '기준1 — 공주가 1억 이하',
+          hint: '부동산공주가격알리미. 아래 판정에 공주가를 넣으면 자동으로 본다. '
               '구역 지정 단계에 따라 1억↓이라도 취득세 중과 예외에서 빠질 수 있다 — 세무과 확인.'),
       SeqItem('seq_cr_profit', '기준2 — 1억 초과면 «세후» 수익 3천 이상',
           hint: '세후·전비용 차감 기준. 보유기간도 같이 적는다 (예: 2년 내 세후 3천).'),
@@ -245,7 +245,7 @@ const kSeqSteps = <SeqStep>[
       SeqItem('seq_dl_sale', '매매 실거래를 확인했나 — 유사 평형·연식',
           hint: '네이버·KB는 «호가», 국토부 실거래가 «성사가». 단지에 연결하면 시세를 상속받는다.'),
       SeqItem('seq_dl_rent', '전월세 실거래를 확인했나',
-          hint: '전세가 ≥ 낙찰가면 플피. 전세보증보험 한도(공시가×126%)도 같이 본다.'),
+          hint: '전세가 ≥ 낙찰가면 플피. 전세보증보험 한도(공주가×126%)도 같이 본다.'),
       SeqItem('seq_dl_premium', '구역 안 유사 물건의 «프리미엄 시세»를 확인했나',
           hint: '매도호가와 실제 거래가를 구분. 인근 신축 대장 84㎡ 시세가 완공 후 가치 기준.'),
       SeqItem('seq_dl_dash', '임장 대시보드(단지 시세)를 썼나',
@@ -267,7 +267,7 @@ const kSeqSteps = <SeqStep>[
       SeqItem('seq_cs_corp', '법인 vs 개인으로 했을 때 비용을 비교했나',
           hint: '취득세(법인 12.4% vs 개인 ~1.1%) · 양도세(단기중과 vs 법인 추가과세). 「세제」 탭.'),
       SeqItem('seq_cs_taxcall', '세무과에 전화했나',
-          hint: '공시가 1억↓ 중과 배제가 이 구역·이 단계에서 되는지. 정비구역 지정되면 예외에서 빠질 수 있다.'),
+          hint: '공주가 1억↓ 중과 배제가 이 구역·이 단계에서 되는지. 정비구역 지정되면 예외에서 빠질 수 있다.'),
       SeqItem('seq_cs_loan', '경락잔금대출 가능 여부를 «입찰 전»에 확인했나',
           hint: '위반건축물·규제지역 다주택이면 거절될 수 있다. 잔금 못 내면 보증금을 날린다.'),
       SeqItem('seq_cs_calc', '계산기에 숫자를 다 넣었나',
@@ -948,8 +948,8 @@ class _StepCardState extends State<_StepCard> {
                     ? AppColors.textFaint
                     : (under ? AppColors.primary : AppColors.gold),
                 label: price <= 0
-                    ? '공시가 미입력'
-                    : '공시가 ${Won.compact(price)}원 · ${under ? '1억 이하' : '1억 초과'}'),
+                    ? '공주가 미입력'
+                    : '공주가 ${Won.compact(price)}원 · ${under ? '1억 이하' : '1억 초과'}'),
             if (!under && price > 0)
               _Judge(
                   dense: true,
@@ -976,7 +976,7 @@ class _StepCardState extends State<_StepCard> {
           ]),
           if (price <= 0) ...[
             const Gap(6),
-            const Text('공시가는 물건 카드의 「다음에 채울 것」이나 상세에서 넣는다.',
+            const Text('공주가는 물건 카드의 「다음에 채울 것」이나 상세에서 넣는다.',
                 style: TextStyle(
                     fontSize: AppFont.caption, color: AppColors.textFaint)),
           ],

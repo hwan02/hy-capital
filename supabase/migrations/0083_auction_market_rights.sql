@@ -70,8 +70,8 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
        m.gone_at is null                                     as is_live,          -- 목록에 아직 있음
        m.appraisal, m.min_price, m.fail_count,
        round(m.min_price::numeric / nullif(m.appraisal, 0) * 100) as min_pct,       -- 최저가/감정가 %
-       m.official_price,                                                            -- 공시가
-       round(m.min_price::numeric / nullif(m.official_price, 0), 2) as min_to_official, -- 최저가÷공시가
+       m.official_price,                                                            -- 공주가
+       round(m.min_price::numeric / nullif(m.official_price, 0), 2) as min_to_official, -- 최저가÷공주가
        m.hank_price,
        round(m.min_price::numeric / nullif(m.hank_price, 0) * 100) as min_to_hank_pct, -- 최저가/행크 추정시세 %
        m.kb_price,
@@ -132,7 +132,7 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
   left join public.parcel_zones z on z.pnu = m.pnu;
 
 -- 예시 (기본은 is_live 만)
---   빌라 · 신통 또는 모아 · 3룸 · 공시가 2억 이하 · 인수 보증금 없음 · 지분·선순위 없음
+--   빌라 · 신통 또는 모아 · 3룸 · 공주가 2억 이하 · 인수 보증금 없음 · 지분·선순위 없음
 --   select case_no, gu, dong, building_name, bid_date, min_price, assume_est, total_cost_est,
 --          official_price, rooms_any, rooms_known, land_py, area_sucb_pct, zone_names, hank_url
 --     from auction_market_v

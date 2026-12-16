@@ -157,7 +157,7 @@ class _CaseCardState extends ConsumerState<_CaseCard> {
         Pill('세전 ${Won.compact(f.profit)}', color: AppColors.primary),
     ];
     final prices = [
-      if (f.officialPrice > 0) '공시가 ${Won.compact(f.officialPrice)}',
+      if (f.officialPrice > 0) '공주가 ${Won.compact(f.officialPrice)}',
       if (f.buyPrice > 0) '매수 ${Won.compact(f.buyPrice)}',
       if (f.sellPrice > 0) '매도 ${Won.compact(f.sellPrice)}',
     ];

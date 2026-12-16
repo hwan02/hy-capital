@@ -282,9 +282,9 @@ class AuctionProperty {
   final String? review; // 원인분석(회고) — 내 입찰가 vs 낙찰가
   final bool alertEnabled; // 매각기일 알림 받기 (D-3·2·1)
   final bool excluded; // 목록에서 제외(삭제 아님)
-  final String? corpStatus; // 법인 취득세: ok(공시가1억↓·중과제외) | heavy(중과12%) | check(확인필요)
+  final String? corpStatus; // 법인 취득세: ok(공주가1억↓·중과제외) | heavy(중과12%) | check(확인필요)
   // ── 모아타운 단타 판정(6게이트) ──
-  final double officialPrice; // 공시가(시가표준액) 원
+  final double officialPrice; // 공주가(시가표준액) 원
   final double landShare; // 대지지분 ㎡
   final String? projectZone; // 사업시행구역: out(미해당)|in(해당)|unknown
   final int recentDeals; // 최근 6~12개월 실거래 건수
@@ -2345,12 +2345,12 @@ class MarketAuction {
   final num? marketEst, marketGap, marketLastAmount, marketLastSqm;
   final int marketN;
   final DateTime? marketLastDate;
-  /// 공시가 — 해당 호가 없으면 같은 건물 최저 공시가(officialKnown=false).
+  /// 공주가 — 해당 호가 없으면 같은 건물 최저 공주가(officialKnown=false).
   final num? officialEst;
   final bool officialKnown;
-  /// 같은 건물(단지) 공시가 범위. 해당 호를 모를 때 이 안 어딘가다.
+  /// 같은 건물(단지) 공주가 범위. 해당 호를 모를 때 이 안 어딘가다.
   final num? officialMin, officialMax;
-  /// 부동산공시가격알리미 해당 호 코드(scripts/realty_price.py). 있으면 그 호 화면을 바로 연다.
+  /// 부동산공주가격알리미 해당 호 코드(scripts/realty_price.py). 있으면 그 호 화면을 바로 연다.
   final int? rpAptCode, rpDongCode, rpHoCode;
   /// 알리미에서 해당 호를 못 찾은 이유. «알리미에 이 호 없음» = 공동주택가격이 공시되지 않는 호(상가·오피스텔 등).
   final String? rpError;
@@ -2453,7 +2453,7 @@ class MarketAuction {
         zoneKinds: _ls(m['zone_kinds']), zoneStages: _ls(m['zone_stages']),
       );
 
-  /// 공시가 «상한» 조건에 쓰는 값 — 해당 호 공시가만 쓴다. 모르면 null(상한 조건에서 빠진다).
+  /// 공주가 «상한» 조건에 쓰는 값 — 해당 호 공주가만 쓴다. 모르면 null(상한 조건에서 빠진다).
   /// 같은 건물 최저·최고로 갈음하지 않는다(2026-12-07 백련산파크타운 나동 203호가 최저로 잘못 걸렸고,
   /// 2026-12-08 사용자: «건물 최고값으로 거른다고? 제대로 해라 주소 다 나오는데»).
   num? get officialForCap => officialKnown ? officialPrice : null;
@@ -2470,12 +2470,12 @@ class MarketAuction {
     return null;
   }
 
-  /// 공시가격알리미 해당 호 화면 주소(web/gongsi.html 이 POST 로 대신 연다). 코드가 없으면 null.
+  /// 공주가격알리미 해당 호 화면 주소(web/gongsi.html 이 POST 로 대신 연다). 코드가 없으면 null.
   String? get gongsiPath => rpAptCode == null || rpDongCode == null || rpHoCode == null
       ? null
       : '/gongsi.html?d=${rpNoticeDate ?? ''}&a=$rpAptCode&g=$rpDongCode&h=$rpHoCode';
 
-  /// 공시가 표시 글 — 해당 호를 모르면 범위.
+  /// 공주가 표시 글 — 해당 호를 모르면 범위.
   String? officialText(String Function(num) fmt) {
     if (officialKnown) return fmt(officialPrice!);
     if (officialNone) return '없음(알리미에 공시 안 됨)';

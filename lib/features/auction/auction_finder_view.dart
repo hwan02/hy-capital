@@ -1,10 +1,10 @@
 // 경매 찾기 — 서울 진행 경매 «전체»(auction_market_v)에서 조건으로 고른다.
 //
 // 왜: 물건을 고를 때마다 행크옥션 목록과 정비구역 지도를 손으로 대조했다.
-//     scripts/sync_auction_market.py 가 목록·공시가·임차인·등기·정비구역을 DB에 넣어 두고,
+//     scripts/sync_auction_market.py 가 목록·공주가·임차인·등기·정비구역을 DB에 넣어 두고,
 //     여기서는 그걸 받아 화면에서 바로 거른다(필터를 바꿔도 다시 받지 않는다).
 //
-// 판단 순서대로 칸을 놓는다: 어디(구·구역) → 얼마(최저가·공시가) → 떠안나(인수 보증금·권리) → 방·건물.
+// 판단 순서대로 칸을 놓는다: 어디(구·구역) → 얼마(최저가·공주가) → 떠안나(인수 보증금·권리) → 방·건물.
 // 인수 보증금은 «최악»(대항력 임차인 보증금 전부)이다. 배당으로 줄 수 있다 — 상세 시트에서 분석 문구를 본다.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,14 +20,14 @@ import 'rights/rights_analysis_view.dart' show openGongmaeAnalysis;
 
 const _teal = Color(0xFF14B8A6);
 
-/// 부동산공시가격알리미 공동주택가격 조회. 주소로 바로 여는 링크는 없다(단지·동·호를 고르고
+/// 부동산공주가격알리미 공동주택가격 조회. 주소로 바로 여는 링크는 없다(단지·동·호를 고르고
 /// 마지막에 보안문자) — 페이지를 열고 «지번» 탭에 시·구·동, 번지를 넣는다.
 const kOfficialPriceUrl = 'https://www.realtyprice.kr/notice/town/nfSiteLink.htm';
 
 /// 단독·다가구는 호가 없다 — 알리미 개별단독주택가격 검색(지번 탭에 시·구·동, 번지).
 const _kHousePriceUrl = 'https://www.realtyprice.kr/notice/hpindividual/search.htm';
 
-/// 공시가 버튼 주소 — 해당 호 코드가 있으면 그 호 화면, 없으면 알리미 검색 화면.
+/// 공주가 버튼 주소 — 해당 호 코드가 있으면 그 호 화면, 없으면 알리미 검색 화면.
 String _gongsiUrl(MarketAuction a) => a.gongsiPath != null
     ? Uri.base.resolve(a.gongsiPath!).toString()
     : const {'주택', '다가구'}.contains(a.category)
@@ -127,7 +127,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
   int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
   num? _maxMin; // 최저가 상한
-  num? _maxOfficial; // 공시가 상한
+  num? _maxOfficial; // 공주가 상한
   bool _noAssume = false; // 인수 보증금 0 만
   bool _noRedFlag = false; // 지분·대지권·위반·선순위 빼기
   bool _gap1 = false; // 같은 건물 시세가 감정가보다 1억 이상 높은 것만
@@ -190,7 +190,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (!skipStage && !_stageOk(a)) return false;
       if (_rooms > 0 && (a.roomsAny ?? 0) < _rooms) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
-      // 해당 호 공시가로만 거른다. 해당 호를 모르는 물건은 공시가 상한을 고르면 빠진다.
+      // 해당 호 공주가로만 거른다. 해당 호를 모르는 물건은 공주가 상한을 고르면 빠진다.
       if (_maxOfficial != null && (a.officialForCap ?? double.infinity) > _maxOfficial!) return false;
       if (_noAssume && a.assumeEst != 0) return false;
       if (_noRedFlag && a.hasRedFlag) return false;
@@ -337,7 +337,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 for (final v in [1e8, 2e8, 3e8, 5e8])
                   _chip('${Won.compact(v)} 이하', _maxMin == v, () => _maxMin = v, color: AppColors.gold),
               ]),
-              _row('공시가', [
+              _row('공주가', [
                 _chip('전체', _maxOfficial == null, () => _maxOfficial = null, color: AppColors.gold),
                 for (final v in [1e8, 2e8, 3e8])
                   _chip('${Won.compact(v)} 이하', _maxOfficial == v, () => _maxOfficial = v,
@@ -355,7 +355,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
               _row('정렬', [
                 _chip('입찰일', _sort == _Sort.bid, () => _sort = _Sort.bid, color: AppColors.sky),
                 _chip('최저가', _sort == _Sort.price, () => _sort = _Sort.price, color: AppColors.sky),
-                _chip('최저가÷공시가', _sort == _Sort.toOfficial, () => _sort = _Sort.toOfficial,
+                _chip('최저가÷공주가', _sort == _Sort.toOfficial, () => _sort = _Sort.toOfficial,
                     color: AppColors.sky),
                 _chip('시세−감정가', _sort == _Sort.gap, () => _sort = _Sort.gap, color: AppColors.sky),
               ]),
@@ -405,9 +405,9 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   }
 }
 
-/// «공시가 1억 이하»(처음 이름 «기준 물건») — 2026-12-16 사용자: «공주가 1억 이하로 하고 단계가 통합심의 예정지 또는 막 심의가 된 곳,
+/// «공주가 1억 이하»(처음 이름 «기준 물건») — 2026-12-16 사용자: «공주가 1억 이하로 하고 단계가 통합심의 예정지 또는 막 심의가 된 곳,
 /// 조합설립인가 진행 중인 것들로만 해서 경공매 보자. 이거만 볼 수 있는 탭».
-///   공시가: 해당 호 1억 이하. 해당 호를 모르면 같은 건물 공시가가 전부 1억 이하일 때만.
+///   공주가: 해당 호 1억 이하. 해당 호를 모르면 같은 건물 공주가가 전부 1억 이하일 때만.
 ///   단계: 모아 = 주민공람·통합심의·승인고시·조합 동의서 징구(5~8),
 ///         신통 = 신규 선정·기획 중·기획 완료·정비구역 지정고시·동의서 징구(3~7).
 ///         신통은 선정되면 기획이 확정되니 선정~확정 사이도 넣는다(2026-12-16 사용자).
@@ -449,7 +449,7 @@ int _appFor(MarketAuction a, String mapName, String kind) {
 }
 
 /// 기준 단계 구역 안이면 «정비구역으로 지정됐나», 아니면 null.
-/// 정비구역으로 지정·고시된 곳은 공시가 1억 이하여도 취득세 중과 예외가 안 된다(지방세법 시행령 28조의2 1호 단서).
+/// 정비구역으로 지정·고시된 곳은 공주가 1억 이하여도 취득세 중과 예외가 안 된다(지방세법 시행령 28조의2 1호 단서).
 bool? _pickZone(MarketAuction a) {
   if (a.unionDone(-1)) return null;
   for (var i = 0; i < a.zoneNames.length; i++) {
@@ -473,7 +473,7 @@ bool? _pickZone(MarketAuction a) {
 bool _pickPrice(MarketAuction a) =>
     a.officialKnown ? a.officialPrice! <= 1e8 : (a.officialMax != null && a.officialMax! <= 1e8);
 
-/// 공시가를 아직 몰라 1억 이하일 수도 있는 주거용. 공시가 1억 집이 최저가 3억을 넘는 일은 드물어 3억에서 자른다.
+/// 공주가를 아직 몰라 1억 이하일 수도 있는 주거용. 공주가 1억 집이 최저가 3억을 넘는 일은 드물어 3억에서 자른다.
 bool _pickMaybe(MarketAuction a) =>
     !a.officialKnown &&
     !a.officialNone &&
@@ -516,13 +516,13 @@ class AuctionPickView extends ConsumerWidget {
             );
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Wrap(spacing: 6, runSpacing: 6, children: [
-            Pill('공시가 1억 이하', color: AppColors.gold),
+            Pill('공주가 1억 이하', color: AppColors.gold),
             Pill('모아 주민공람 ~ 조합 동의서', color: AppColors.violet),
             Pill('신통 선정 ~ 동의서 징구', color: AppColors.violet),
             Pill('조합설립인가 전', color: AppColors.rose),
           ]),
           const Gap(16),
-          SectionHeader('공시가 1억 이하 ${hit.length}건'),
+          SectionHeader('공주가 1억 이하 ${hit.length}건'),
           const Gap(10),
           if (hit.isEmpty)
             const EmptyState(icon: Icons.search_off_rounded, message: '지금은 기준에 맞는 물건이 없어요.')
@@ -530,7 +530,7 @@ class AuctionPickView extends ConsumerWidget {
             for (final e in hit) card(e),
           if (maybe.isNotEmpty) ...[
             const Gap(8),
-            SectionHeader('공시가 확인 필요 ${maybe.length}건'),
+            SectionHeader('공주가 확인 필요 ${maybe.length}건'),
             const Gap(10),
             for (final e in maybe) card(e),
           ],
@@ -588,7 +588,7 @@ class _Card extends ConsumerWidget {
   final int radius;
   /// 구역 칩에서 고른 것(모아·신통…). 비면 전부 보인다. 고른 종류의 구역만 카드에 보인다.
   final Set<String> keys;
-  /// 배지 줄 맨 앞에 더 붙일 것(«공시가 1억 이하» 탭의 공매·중과 표시).
+  /// 배지 줄 맨 앞에 더 붙일 것(«공주가 1억 이하» 탭의 공매·중과 표시).
   final List<Widget> extra;
   const _Card(this.a, this.radius, this.keys, {this.extra = const []});
 
@@ -604,8 +604,8 @@ class _Card extends ConsumerWidget {
       if (a.failCount > 0) '유찰 ${a.failCount}',
     ].whereType<String>().join(' · ');
     final meta = [
-      if (a.officialText(Won.compact) != null) '공시가 ${a.officialText(Won.compact)}',
-      if (a.minToOfficial != null && a.officialKnown) '공시가의 ${a.minToOfficial}배',
+      if (a.officialText(Won.compact) != null) '공주가 ${a.officialText(Won.compact)}',
+      if (a.minToOfficial != null && a.officialKnown) '공주가의 ${a.minToOfficial}배',
       if (a.roomsAny != null) '${a.roomsAny}룸${a.roomsKnown ? '' : '(추정)'}',
       if (a.bldgPy != null) '전용 ${a.bldgPy}평',
       if (a.landPy != null) '대지 ${a.landPy}평',
@@ -652,11 +652,11 @@ class _Card extends ConsumerWidget {
           InkWell(
             borderRadius: BorderRadius.circular(999),
             onTap: () => _open(_gongsiUrl(a)),
-            // 단독은 호 코드가 없어도 알리미에서 값을 받았다(공시가를 알거나 «없음»을 확인).
+            // 단독은 호 코드가 없어도 알리미에서 값을 받았다(공주가를 알거나 «없음»을 확인).
             child: Pill(
                 a.gongsiPath != null || a.officialKnown || a.officialNone
-                    ? '공시가격알리미 ↗'
-                    : '공시가 미확인 · 알리미에서 찾기 ↗',
+                    ? '공주가격알리미 ↗'
+                    : '공주가 미확인 · 알리미에서 찾기 ↗',
                 color: a.gongsiPath != null || a.officialKnown || a.officialNone
                     ? AppColors.sky
                     : AppColors.gold),
@@ -777,7 +777,7 @@ class _DetailSheet extends ConsumerWidget {
             FilledButton.tonal(onPressed: () => _open(a.courtUrl), child: const Text('법원경매')),
           FilledButton.tonal(
               onPressed: () => _open(_gongsiUrl(a)),
-              child: Text(a.gongsiPath != null ? '공시가격알리미 (이 호)' : '공시가격알리미 (직접 찾기)')),
+              child: Text(a.gongsiPath != null ? '공주가격알리미 (이 호)' : '공주가격알리미 (직접 찾기)')),
         ]),
         const Gap(16),
         _MarkEditor(a.id),
@@ -786,13 +786,13 @@ class _DetailSheet extends ConsumerWidget {
         const Gap(8),
         _kv('감정가', a.appraisal == null ? null : Won.plain(a.appraisal!)),
         _kv('최저가', a.minPrice == null ? null : '${Won.plain(a.minPrice!)} (${a.minPct}%)'),
-        _kv('공시가', a.officialKnown
+        _kv('공주가', a.officialKnown
             ? Won.plain(a.officialPrice!)
             : a.officialNone
             ? '없음 — ${a.officialNoneWhy}'
             : a.officialText(Won.plain) == null
-                ? '모름 — 아래 «공시가 확인»에서 찾기'
-                : '${a.officialText(Won.plain)} — 해당 호는 모름, «공시가 확인»에서 찾기'),
+                ? '모름 — 아래 «공주가 확인»에서 찾기'
+                : '${a.officialText(Won.plain)} — 해당 호는 모름, «공주가 확인»에서 찾기'),
         _kv('같은 건물 시세', a.marketEst == null
             ? null
             : '${Won.compact(a.marketEst!)} (감정가 ${a.marketGap! >= 0 ? '+' : ''}${Won.compact(a.marketGap!)}) — '

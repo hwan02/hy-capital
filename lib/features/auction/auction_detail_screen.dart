@@ -1161,7 +1161,7 @@ class _CalcTabState extends State<_CalcTab> {
 // ── 메모 탭 ───────────────────────────────────────────────
 // ── 손품·발품 체크리스트 ──────────────────────────────────
 const _sonpum = <(String, String, String)>[
-  ('sp_official1', '공시가 1억↓ → 법인 취득세 1.1%', '수도권 시가표준액 1억↓면 법인도 기본세율'),
+  ('sp_official1', '공주가 1억↓ → 법인 취득세 1.1%', '수도권 시가표준액 1억↓면 법인도 기본세율'),
   ('sp_gap5', '갭(매매−전세) 5천↓', '실투자금 5천 이내로'),
   ('sp_profit', '예상수익 3,000만원↑', '빌라는 최소 3천만↑ 나는 것만. 안 되면 패스'),
   ('sp_bldg', '건축물대장 확인(현황=실제)', '대장과 실제 다른지(위반·용도·면적)'),
@@ -1658,13 +1658,13 @@ class _MoaTabState extends State<_MoaTab> {
     } else {
       g.add(('G1 갭 ≤ 5천', 'no', '갭 ${Won.compact(gap)}원 > 5천'));
     }
-    // G2 공시가 ≤ 1억
+    // G2 공주가 ≤ 1억
     if (_official <= 0) {
-      g.add(('G2 공시가 ≤ 1억 (법인 기본세율)', 'check', '공시가 입력 필요'));
+      g.add(('G2 공주가 ≤ 1억 (법인 기본세율)', 'check', '공주가 입력 필요'));
     } else if (_official <= 100000000) {
-      g.add(('G2 공시가 ≤ 1억 (법인 기본세율)', 'ok', '${Won.compact(_official)}원'));
+      g.add(('G2 공주가 ≤ 1억 (법인 기본세율)', 'ok', '${Won.compact(_official)}원'));
     } else {
-      g.add(('G2 공시가 ≤ 1억 (법인 기본세율)', 'no', '${Won.compact(_official)}원 > 1억 → 중과'));
+      g.add(('G2 공주가 ≤ 1억 (법인 기본세율)', 'no', '${Won.compact(_official)}원 > 1억 → 중과'));
     }
     // G3 사업시행구역 아님
     g.add(switch (_pz) {
@@ -1793,7 +1793,7 @@ class _MoaTabState extends State<_MoaTab> {
                   fontSize: AppFont.section, fontWeight: FontWeight.w800)),
           const Gap(12),
           MoneyField(
-              label: '공시가(시가표준액) 원',
+              label: '공주가(시가표준액) 원',
               initial: _official,
               onChanged: (v) => setState(() => _official = v),
               dense: true,

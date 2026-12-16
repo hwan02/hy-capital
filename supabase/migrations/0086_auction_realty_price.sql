@@ -1,9 +1,9 @@
--- 공시가를 부동산공시가격알리미(정부 원본)에서 «해당 호»로 받아 넣는다 — scripts/realty_price.py
+-- 공주가를 부동산공주가격알리미(정부 원본)에서 «해당 호»로 받아 넣는다 — scripts/realty_price.py
 --
--- 왜 (2026-12-07 사용자: «백련산파크타운 나동 203호가 공시가 1억 이하라고? 제대로 체크 안 한 거 같은데»)
---   행크 시세 API 에 해당 호 공시가가 없는 빌라(600건쯤)를 같은 건물 «최저» 공시가로 채웠더니
+-- 왜 (2026-12-07 사용자: «백련산파크타운 나동 203호가 공주가 1억 이하라고? 제대로 체크 안 한 거 같은데»)
+--   행크 시세 API 에 해당 호 공주가가 없는 빌라(600건쯤)를 같은 건물 «최저» 공주가로 채웠더니
 --   큰 평형이 1억 이하로 잘못 걸렸다. 그 호는 알리미에서 1.51억이었다.
---   알리미 단지·동·호 코드(rp_*)도 남긴다 → 앱 «공시가격알리미» 버튼이 그 호 화면을 바로 연다(web/gongsi.html).
+--   알리미 단지·동·호 코드(rp_*)도 남긴다 → 앱 «공주가격알리미» 버튼이 그 호 화면을 바로 연다(web/gongsi.html).
 --   official_price 는 이제 «알리미 → 행크» 순서다.
 
 alter table public.auction_market
@@ -28,8 +28,8 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
        m.gone_at is null                                     as is_live,          -- 목록에 아직 있음
        m.appraisal, m.min_price, m.fail_count,
        round(m.min_price::numeric / nullif(m.appraisal, 0) * 100) as min_pct,       -- 최저가/감정가 %
-       coalesce(m.rp_price, m.official_price)                 as official_price,   -- 공시가(해당 호): 공시가격알리미 → 행크
-       coalesce(m.rp_price, m.official_price, m.official_min)             as official_est,     -- 없으면 같은 건물 최저 공시가
+       coalesce(m.rp_price, m.official_price)                 as official_price,   -- 공주가(해당 호): 공주가격알리미 → 행크
+       coalesce(m.rp_price, m.official_price, m.official_min)             as official_est,     -- 없으면 같은 건물 최저 공주가
        coalesce(m.rp_price, m.official_price) is not null as official_known,
        m.official_min, m.official_max,
        round(m.min_price::numeric / nullif(coalesce(m.rp_price, m.official_price, m.official_min), 0), 2) as min_to_official,

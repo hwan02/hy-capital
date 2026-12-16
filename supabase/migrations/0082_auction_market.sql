@@ -13,7 +13,7 @@
 --
 -- 출처별 칸
 --   목록      → 감정가·최저가·유찰·대지권·전용·연식·특이사항·KB시세
---   시세 API  → 공시가(official_price, 해당 호), 같은 건물 공시가 범위, 반경 1km 정비사업(nearby_projects)
+--   시세 API  → 공주가(official_price, 해당 호), 같은 건물 공주가 범위, 반경 1km 정비사업(nearby_projects)
 --   감정평가서 → rooms(방 수). 내부를 못 본 감정평가서는 방 수가 없다 → rooms_est(전용면적 추정)로 보완
 --
 -- auction_properties(0015)는 «관심 물건의 투자판단» 표라 따로 둔다. 이건 시장 전체 원장이다.
@@ -48,10 +48,10 @@ create table if not exists public.auction_market (
   redev_planned    boolean,
   visible_dev_area boolean,
   use_location     text,                                -- 용도지역·규제 원문
-  official_price   bigint,                              -- 공시가(공동주택가격) — 해당 호
+  official_price   bigint,                              -- 공주가(공동주택가격) — 해당 호
   official_base    date,                                -- 공시 기준일
-  official_min     bigint,                              -- 같은 건물 공시가 최저
-  official_max     bigint,                              -- 같은 건물 공시가 최고
+  official_min     bigint,                              -- 같은 건물 공주가 최저
+  official_max     bigint,                              -- 같은 건물 공주가 최고
   hhld_count       text,                                -- 세대수 («8세대»)
   nearby_projects  jsonb,                               -- 반경 1km 정비사업 [{name, step, category, distance}]
   rooms            int,                                 -- 방 수 (감정평가서)
@@ -105,8 +105,8 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
        (m.bid_at at time zone 'Asia/Seoul')::date            as bid_date,
        m.appraisal, m.min_price, m.fail_count,
        round(m.min_price::numeric / nullif(m.appraisal, 0) * 100) as min_pct,       -- 최저가/감정가 %
-       m.official_price,                                                            -- 공시가
-       round(m.min_price::numeric / nullif(m.official_price, 0), 2) as min_to_official, -- 최저가÷공시가
+       m.official_price,                                                            -- 공주가
+       round(m.min_price::numeric / nullif(m.official_price, 0), 2) as min_to_official, -- 최저가÷공주가
        m.land_sqm, round(m.land_sqm / 3.3058, 2)              as land_py,           -- 대지 평
        m.bldg_sqm, round(m.bldg_sqm / 3.3058, 2)              as bldg_py,           -- 전용 평
        round(m.min_price / nullif(m.land_sqm / 3.3058, 0))    as min_per_land_py,   -- 최저가 기준 대지 평당가
@@ -130,13 +130,13 @@ select m.id, m.case_no, m.court, m.status, m.category, m.gu, m.dong, m.building_
   left join public.parcel_zones z on z.pnu = m.pnu;
 
 -- 예시
---   빌라 · 신통 또는 모아 · 3룸 · 공시가 1억 이하 · 앞으로 입찰
+--   빌라 · 신통 또는 모아 · 3룸 · 공주가 1억 이하 · 앞으로 입찰
 --   select case_no, gu, dong, building_name, bid_date, min_price, official_price, rooms_any, land_py, built_year, zone_names
 --     from auction_market_v
 --    where category = '다세대/빌라' and (is_moa or is_sintong) and rooms_any >= 3
 --      and official_price <= 1e8 and bid_date >= current_date
 --    order by bid_date;
 --
---   모아만: is_moa · 신통만: is_sintong · 공시가 2억 이하: official_price <= 2e8
+--   모아만: is_moa · 신통만: is_sintong · 공주가 2억 이하: official_price <= 2e8
 --   특이사항 없음: coalesce(special,'') = ''   · 감정평가서로 확인된 3룸만: rooms >= 3
 --   구별 건수: select gu, count(*) from auction_market_v where bid_date >= current_date group by 1 order by 2 desc;

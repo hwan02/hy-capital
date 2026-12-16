@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""부동산공시가격알리미(realtyprice.kr)에서 경매 물건 «해당 호»의 공동주택 공시가격을 받는다.
+"""부동산공주가격알리미(realtyprice.kr)에서 경매 물건 «해당 호»의 공동주택 공주가격을 받는다.
 
-왜: 행크 시세 API 는 빌라 4분의 1(2026-12 기준 600건쯤)에 해당 호 공시가가 없다. 그 자리를 같은 건물
-    최저 공시가로 채웠더니 큰 평형이 «공시가 1억 이하»로 잘못 걸렸다(2026-12-07 백련산파크타운 나동 203호:
+왜: 행크 시세 API 는 빌라 4분의 1(2026-12 기준 600건쯤)에 해당 호 공주가가 없다. 그 자리를 같은 건물
+    최저 공주가로 채웠더니 큰 평형이 «공주가 1억 이하»로 잘못 걸렸다(2026-12-07 백련산파크타운 나동 203호:
     같은 건물 9,770만~1.51억, 해당 호 1.51억). 정부 원본에서 호 단위로 받는다.
 
 받는 법 (로그인·보안문자 없음, 2026-12-07 확인):
   1 /notice/search/searchApt.search          지번(reg=시군구 5자리, eub=법정동 5자리, bun1, bun2) → 단지 목록(code, notice_date)
   2 같은 주소 + gbnApt=DONG, apt_code        → 동 목록(code, name «가»·«101»·«A»)
   3 같은 주소 + gbnApt=HO, dong_code         → 호 목록(code, name «203»)
-  4 /notice/search/townPriceListPastYearMap.search + apt/dong/ho → 연도별 공시가(notice_amt), 전용면적
+  4 /notice/search/townPriceListPastYearMap.search + apt/dong/ho → 연도별 공주가(notice_amt), 전용면적
   화면에서 보는 링크: popTownBasePrint.search 에 notice_date·apt_code·dong_code·ho_code 를 «POST» 하면 그 호의
-  산정기초자료(공시가 포함)가 열린다. GET 은 «잘못된 페이지». 앱은 web/gongsi.html 이 폼을 대신 보낸다.
+  산정기초자료(공주가 포함)가 열린다. GET 은 «잘못된 페이지». 앱은 web/gongsi.html 이 폼을 대신 보낸다.
   한 번에 많이 물으면 보안문자(ERROR_STOP)를 요구할 수 있다 — 그러면 멈추고 다음에 이어서 한다.
   단독·다가구는 호가 없다: /notice/search/hpiSearchListApi.search (gbn=1, reg, eub, san=1|2, bun1·bun2 네 자리)
-  → 필지의 개별단독주택가격(hprice_w). 2026-12-16 사용자: «공시가격알리미에서 다 체크해 주소 다 나오잖아».
+  → 필지의 개별단독주택가격(hprice_w). 2026-12-16 사용자: «공주가격알리미에서 다 체크해 주소 다 나오잖아».
 
-    python3 scripts/realty_price.py --limit 30           # 공시가 없는 물건부터
-    python3 scripts/realty_price.py --all                # 주거용 전부(해당 호 공시가가 있어도 원본으로 덮어 확인)
+    python3 scripts/realty_price.py --limit 30           # 공주가 없는 물건부터
+    python3 scripts/realty_price.py --all                # 주거용 전부(해당 호 공주가가 있어도 원본으로 덮어 확인)
 """
 import argparse
 import json
@@ -242,7 +242,7 @@ def _xy(lat, lng):
 
 
 def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
-    """해당 호 공시가. (dict, None) 또는 (None, 이유).
+    """해당 호 공주가. (dict, None) 또는 (None, 이유).
 
     1 주소 번지(없으면 필지 번지)의 단지에서 동·호 이름을 맞춘다. 동을 모르고 여러 동에 같은 호가 있으면
       전용면적이 맞는 하나만.
@@ -271,7 +271,7 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
         got = [_price(*x, base) for x in hit]
         got = [g for g in got if g]
         if not got:
-            return None, '공시가 목록이 비었음'
+            return None, '공주가 목록이 비었음'
         if len(got) == 1 and not need_area:
             g = got[0]
             ok = _area_ok(g['rp_area'], bldg_sqm)
@@ -330,7 +330,7 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
                     return g, None
                 return None, why
     if not apts:
-        return None, '공시가격알리미에 이 번지 단지가 없음'
+        return None, '공주가격알리미에 이 번지 단지가 없음'
     return None, f'알리미에 이 호 없음 — 공동주택가격 미공시(상가·오피스텔·근생 등) (동 {dong}, 호 {ho})'
 
 
@@ -384,7 +384,7 @@ def step_realty(token, limit=None, all_=False, ids=None, recheck=False):
     if ids:
         sel += f'&id=in.({",".join(map(str, ids))})'
     elif recheck:  # 알리미 값을 쓰는 물건을 새 규칙으로 다시(2026-12-08: 호가 하나뿐인 동에서 아무 호나 집던 잘못)
-        # 행크 해당 호 공시가와 알리미 값이 같으면 두 출처가 맞으니 건너뛴다. 행크 값이 없거나 다른 것만.
+        # 행크 해당 호 공주가와 알리미 값이 같으면 두 출처가 맞으니 건너뛴다. 행크 값이 없거나 다른 것만.
         need = {r['id'] for r in select_all('auction_market?select=id,official_price,rp_price,rp_checked_at', token)
                 if (r['rp_checked_at'] or '') < recheck
                 and not (r['official_price'] and r['rp_price']
@@ -398,7 +398,7 @@ def step_realty(token, limit=None, all_=False, ids=None, recheck=False):
         todo = [r for r in todo if r['id'] in need]
     if limit:
         todo = todo[:limit]
-    print(f'realty: 공시가격알리미에서 읽을 물건 {len(todo)}건', flush=True)
+    print(f'realty: 공주가격알리미에서 읽을 물건 {len(todo)}건', flush=True)
     ok = 0
     for i, r in enumerate(todo, 1):
         try:

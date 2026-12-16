@@ -23,7 +23,7 @@ create table if not exists public.flip_cases (
   buy_way       text,            -- 경매 · 공매 · 일반매매
   owner         text,            -- 법인 · 개인 · 공투
 
-  official_price bigint,         -- 공시가
+  official_price bigint,         -- 공주가
   buy_price     bigint,          -- 낙찰가·매수가
   sell_price    bigint,          -- 매도가
   profit        bigint,          -- 세전 수익

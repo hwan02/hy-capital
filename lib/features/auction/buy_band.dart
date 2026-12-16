@@ -422,7 +422,7 @@ const kDropRiskNote =
 // 다음에 채울 것 하나 — 판정기가 「입력 필요」만 뱉지 않게
 // ══════════════════════════════════════════════════════════
 //
-// 물건 9건의 입력 상태를 세어보니 공시가 1/9 · 거래량 0/9 · 전세 1/9 였다.
+// 물건 9건의 입력 상태를 세어보니 공주가 1/9 · 거래량 0/9 · 전세 1/9 였다.
 // 게이트 6개를 한꺼번에 늘어놓으면 아무것도 안 채운다.
 // 그래서 «비어 있는 것 중 첫 번째 하나»만 카드에 띄운다.
 // 진행 탭의 pendingTasks().first 와 같은 생각이다.
@@ -472,7 +472,7 @@ List<MissingField> _gates(AuctionProperty p, Zone? z) => [
           'G1 갭 판정 — 시세 없이는 갭이 안 나온다', FieldKind.money),
       const MissingField('jeonse_price', '전세가',
           'G1 갭 판정 — 플피의 생명줄. 임장에서 들은 값', FieldKind.money),
-      const MissingField('official_price', '공시가',
+      const MissingField('official_price', '공주가',
           'G2 — 1억 이하면 법인 취득세 기본세율(1%)', FieldKind.money),
       const MissingField('project_zone', '사업시행구역 해당 여부',
           'G3 — 해당되면 이미 늦었다', FieldKind.zone),
