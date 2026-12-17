@@ -47,7 +47,10 @@ void main() {
   DividendHolding holding({DateTime? createdAt}) => DividendHolding(
       id: 'a', ticker: '가상배당A', market: '국장',
       purchasePrice: 10000, price: 10000, shares: 10, annualYield: 6,
-      createdAt: createdAt);
+      owner: '공용', account: 'ISA', createdAt: createdAt);
+
+  // ISA 칸은 공용 · 와이프에만 있다(남편은 없음) — 두 번째가 와이프.
+  Finder wifeIsa() => find.text('ISA').at(1);
 
   Future<void> dragTo(WidgetTester t, Finder target) async {
     final g = await t.startGesture(t.getCenter(find.byIcon(Icons.drag_indicator_rounded)));
@@ -62,9 +65,8 @@ void main() {
   testWidgets('배당 종목을 끌어 와이프 ISA 칸에 놓고 «옮기기» — 그 칸으로 옮겨 저장한다', (t) async {
     await pump(t, [holding()]);
 
-    // 와이프 칸의 «ISA» 배지 — 공용엔 ISA 가 없어서 첫 번째가 와이프다.
     // 사람 이름은 맨 위 합산 카드에도 있어서 마지막 것(칸 제목), 종목 이름은 원형 범례에도 있어서 마지막 것(종목 줄).
-    final isa = find.text('ISA').first;
+    final isa = wifeIsa();
     final row = find.text('가상배당A').last;
     final wifeTop = t.getTopLeft(find.text('와이프').last).dy;
     final husbandTop = t.getTopLeft(find.text('남편').last).dy;
@@ -86,7 +88,7 @@ void main() {
 
   testWidgets('«복사» — 옮기지 않고 그 칸으로 채운 추가 폼을 연다', (t) async {
     await pump(t, [holding()]);
-    await dragTo(t, find.text('ISA').first);
+    await dragTo(t, wifeIsa());
     await t.tap(find.text('복사'));
     await t.pumpAndSettle();
     expect(patches, isEmpty);
@@ -97,7 +99,7 @@ void main() {
     await pump(t, [holding()]);
     final row = find.text('가상배당A').last;
     final y0 = t.getTopLeft(row).dy;
-    await dragTo(t, find.text('ISA').first);
+    await dragTo(t, wifeIsa());
     await t.tap(find.text('취소'));
     await t.pumpAndSettle();
     expect(patches, isEmpty);
