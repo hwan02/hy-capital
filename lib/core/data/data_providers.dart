@@ -191,9 +191,10 @@ class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
   /// 경공매 달력의 이번 회차 칸도 같은 표시로(calendar_link.dart). 실패해도 표시는 그대로 두고,
   /// 빠진 회차는 매일 아침 동기화(scripts/sync_auction_market.py «calendar»)가 채운다.
   Future<void> _linkCalendar(int id, AuctionMark? mark, String? before) async {
-    final a = ref.read(marketAuctionsProvider).value?.where((x) => x.id == id).firstOrNull;
-    if (a == null) return;
     try {
+      // 목록을 아직 안 불러왔어도 기다린다(.value 만 보면 놓친다 — 달력 쪽 _linkMark 와 같은 까닭).
+      final a = (await ref.read(marketAuctionsProvider.future)).where((x) => x.id == id).firstOrNull;
+      if (a == null) return;
       final items = await ref.read(saleItemsProvider.future);
       final changed = await linkMarkToCalendar(ref.read(supabaseProvider), items, a,
           status: mark?.status, before: before, memo: mark?.memo);

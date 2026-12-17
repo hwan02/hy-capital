@@ -521,8 +521,19 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
   /// 달력에서 바꾼 태그 → 경매 찾기·공주가 1억 이하의 표시(auction_marks)도 같게.
   /// 반대 방향(찾기 → 달력)은 AuctionMarks._linkCalendar. 여기서 넘길 땐 달력을 다시 건드리지 않는다.
   /// 태그를 지웠으면 찾기 표시가 지운 태그와 같을 때만 지운다. 행크 목록에 없는 칸(직접 넣은 것)은 넘기지 않는다.
-  void _linkMark(SaleItem it, String? tag) {
-    final all = ref.read(marketAuctionsProvider).value ?? const <MarketAuction>[];
+  /// 경매 목록·표시를 아직 안 불러왔으면 기다린다. 전에는 이미 불러온 것만 봐서, 달력만 열고 단 태그가
+  /// 찾기에 안 넘어갔다(2026-12-17 사용자 «패스한곳인데 경매찾기에서는 또 나오고», 80건). 놓친 것은 매시
+  /// 동기화 step_marks_from_calendar 가 메운다.
+  Future<void> _linkMark(SaleItem it, String? tag) async {
+    final List<MarketAuction> all;
+    try {
+      all = await ref.read(marketAuctionsProvider.future);
+      await ref.read(auctionMarksProvider.future);
+    } catch (e) {
+      debugPrint('찾기 표시 연동 실패 — $e');
+      return;
+    }
+    if (!mounted) return;
     final a = all.where((x) => isSameAuction(it, x)).firstOrNull;
     if (a == null) return;
     final marks = ref.read(auctionMarksProvider.notifier);

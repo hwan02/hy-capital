@@ -682,6 +682,40 @@ def _same_auction(s, a):
     return len(p) < 4 or f'{p[2]} {p[3]}' in (s.get('address') or '')
 
 
+def step_marks_from_calendar(token):
+    """경공매 달력에서 단 태그 → 찾기·공주가 1억 이하 표시(auction_marks). 앱이 놓친 것만 메운다.
+
+    2026-12-17 사용자 «내가 분명 패스한곳인데 경매찾기에서는 또 나오고 … 달력만 연동이된건가».
+    앱의 달력 → 찾기 연동(sale_calendar_view.dart _linkMark)은 경매 목록을 이미 불러온 때만 돌아,
+    달력만 열고 태그를 단 34건(패스 32)이 찾기에 안 넘어갔다.
+    지금 회차(매각기일이 같은) 칸이 표시보다 나중에 손봤거나 표시가 없을 때만 칸 태그를 따른다.
+    «자동 패스»(12/11 일괄 거르기)는 사용자 판단이 아니라 넘기지 않는다."""
+    cal = [s for s in select_all('sale_items?select=case_no,sale_date,address,tag,url,memo,updated_at&tag=not.is.null',
+                                 token) if '자동 패스' not in (s['memo'] or '')]
+    if not cal:
+        return
+    marks = {m['id']: m for m in rest('auction_marks?select=id,status,updated_at', token=token)}
+    live = select_all(f'auction_market_v?select=id,case_no,gu,dong,address,bid_date&is_live=eq.true'
+                      f'&bid_date=gte.{time.strftime("%Y-%m-%d")}', token)
+    by_day = {}
+    for s in cal:
+        by_day.setdefault(s['sale_date'], []).append(s)
+    rows = []
+    for a in live:
+        hits = [s for s in by_day.get(a['bid_date'], []) if _same_auction(s, a)]
+        if not hits:
+            continue
+        s = max(hits, key=lambda x: x['updated_at'])
+        m = marks.get(a['id'])
+        if m and (m['status'] == s['tag'] or m['updated_at'] >= s['updated_at']):
+            continue
+        rows.append({'id': a['id'], 'status': s['tag'], 'updated_at': s['updated_at']})
+        print(f'  찾기 표시 ← 달력: {s["case_no"]} {a["bid_date"]} {s["tag"]}', flush=True)
+    if rows:
+        rest('auction_marks?on_conflict=id', 'POST', rows, token, 'resolution=merge-duplicates,return=minimal')
+    print(f'marks: 달력 태그 {len(rows)}건을 찾기 표시로', flush=True)
+
+
 def step_calendar(token):
     """찾기·공주가 1억 이하에서 관심·임장·입찰예정·추적을 단 물건의 «지금 회차»를 경공매 달력(sale_items)에 꽂는다.
 
@@ -1039,7 +1073,8 @@ def run(a):
     if 'list' in steps:
         step_list(page, token)
         done('list')
-    if 'calendar' in steps:  # 보는 중(WATCH) 물건의 새 회차 → 경공매 달력
+    if 'calendar' in steps:  # 달력 태그 → 찾기 표시, 보는 중(WATCH) 물건의 새 회차 → 경공매 달력
+        step_marks_from_calendar(token)
         step_calendar(token)
     if 'detail' in steps:  # price 보다 먼저 — 행크가 늦추기 전에 임차인·등기를 읽는다(2026-12-17)
         ids = None
