@@ -6,6 +6,7 @@ import 'package:gap/gap.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/data/swr_client.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
@@ -28,7 +29,8 @@ const _statusColor = {
 /// 콘텐츠 › 체험단 — 드라이브 체험단 리스트를 그대로 보여 준다.
 ///
 /// 엑셀이 원본이다(클립체험단 clip-apply 스킬이 선정 건을 적는다). 앱에서는 고치지 않는다.
-/// 탭의 새로고침 버튼을 누르면 맥에 «시트 다시 읽기»를 보내고(requestCampaignSync → campaignSyncProvider), 끝나면 목록을 다시 읽는다.
+/// 탭의 새로고침 버튼을 누르면 맥에 «시트 다시 읽기»를 보내고(ShortsScreen), 끝나면 목록을 다시 읽는다.
+/// 열 때 이미 돌고 있던 요청은 campaignSyncProvider 로 찾아 여기서 지켜본다.
 class CampaignsTab extends ConsumerStatefulWidget {
   const CampaignsTab({super.key});
 
@@ -73,6 +75,7 @@ class _CampaignsTabState extends ConsumerState<CampaignsTab> {
         if (!mounted) return t.cancel();
         if (st == '완료' || st == '실패') {
           t.cancel();
+          SwrClient.expire(const ['campaigns']); // 맥이 고친 표 — 앱 전체 다시 읽기 없이
           ref.invalidate(campaignsProvider);
           setState(() {
             _syncState = st;

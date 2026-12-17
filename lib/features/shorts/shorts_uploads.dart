@@ -6,6 +6,7 @@ import 'package:gap/gap.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/data/swr_client.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -213,6 +214,7 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
     super.initState();
     // 맥이 버튼을 실행하면 결과가 몇 분 안에 바뀐다 — 시트를 열어 둔 동안 15초마다 다시 읽는다.
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+      SwrClient.expire(const ['upload_board']); // 맥이 고치는 표 — 앱 전체 다시 읽기 없이
       ref.invalidate(uploadBoardProvider);
       ref.invalidate(uploadCommandsProvider);
     });

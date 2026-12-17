@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/data/swr_client.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -17,6 +18,10 @@ import 'shorts_ypp.dart';
 
 /// 콘텐츠 메뉴 색 하나 — 사이드 메뉴(modules.dart)·머리·세 탭이 같은 네이버 초록(12/09 «통일되게»).
 const _contentC = Color(0xFF03C75A);
+
+/// 탭마다 새로고침 요청 — 맥은 그 탭 원본만 다시 읽고(scripts/upload_board.py run_quick), 앱도 그 탭 표만 다시 읽는다.
+/// 체험단은 시트 다시 읽기(requestCampaignSync). 2026-12-16 사용자: «컨텐츠 새로고침 누르면 전체가 다 새로고침되는거 같은데 해당 탭이 아니라??»
+const _refreshKinds = ['quick:shorts', 'campaigns', 'quick:blog', 'quick:coupang'];
 
 /// «콘텐츠» 메뉴(옛 Shorts) — Shorts · 체험단 · 블로그 · 쿠팡파트너스(12/10) 탭. 처음 열면 Shorts.
 ///
@@ -33,8 +38,8 @@ class ShortsScreen extends ConsumerStatefulWidget {
 class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   int _section = 0; // 0=Shorts · 1=체험단 · 2=블로그 · 3=쿠팡파트너스
 
-  // 맥에 보낸 «원본 다시 읽기» 요청(requestContentSync). 끝나면 콘텐츠 표를 다시 읽는다.
-  // 'quick' · 'deep:coupang' · 'deep:pingpen' · 'deep:revenue' (deepItems)
+  // 맥에 보낸 «원본 다시 읽기» 요청. 끝나면 그 요청이 고친 표만 다시 읽는다([_reload]).
+  // [_refreshKinds] · 'deep:coupang' · 'deep:pingpen' · 'deep:revenue' (deepItems)
   final Map<String, _Sync> _syncs = {};
 
   @override
@@ -77,8 +82,38 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   static const _deepLimit = Duration(minutes: 30);
 
   Future<void> _request(String kind) async {
-    final id = await requestContentSync(ref.read(supabaseProvider), kind);
+    final sb = ref.read(supabaseProvider);
+    final id = kind == 'campaigns' ? await requestCampaignSync(sb) : await requestContentSync(sb, kind);
     if (mounted) _watch(kind, id);
+  }
+
+  /// 요청이 끝나면 맥이 고친 표만 다시 읽는다 — 다른 탭·다른 메뉴는 그대로.
+  void _reload(String kind) {
+    final tables = switch (kind) {
+      'campaigns' => const ['campaigns'],
+      'quick:shorts' => const ['upload_board', 'shorts_channels', 'shorts_stats'],
+      'quick:blog' => const ['upload_board', 'blog_stats'],
+      'deep:revenue' => const ['upload_board', 'blog_revenue'],
+      _ => const ['upload_board'], // 쿠팡 탭 · 쿠팡 조회수(coupang_stats 줄) · 핑펜 예약 목록
+    };
+    SwrClient.expire(tables);
+    for (final t in tables) {
+      switch (t) {
+        case 'campaigns':
+          ref.invalidate(campaignsProvider);
+        case 'upload_board':
+          ref.invalidate(uploadBoardProvider);
+          ref.invalidate(uploadCommandsProvider);
+        case 'shorts_channels':
+          ref.invalidate(shortsProvider);
+        case 'shorts_stats':
+          ref.invalidate(shortsStatsProvider);
+        case 'blog_stats':
+          ref.invalidate(blogStatsProvider);
+        case 'blog_revenue':
+          ref.invalidate(blogRevenueProvider);
+      }
+    }
   }
 
   void _watch(String kind, String? id, {DateTime? started}) {
@@ -112,12 +147,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
           t.cancel();
           sync.timer = null;
           sync.doneAt = DateTime.now();
-          ref.invalidate(uploadBoardProvider);
-          ref.invalidate(uploadCommandsProvider);
-          ref.invalidate(blogStatsProvider);
-          ref.invalidate(blogRevenueProvider);
-          ref.invalidate(shortsProvider);
-          ref.invalidate(shortsStatsProvider);
+          _reload(kind);
         }
       } catch (_) {}
       if (DateTime.now().difference(sync.started) > limit && t.isActive) {
@@ -134,24 +164,17 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     setState(() => _syncs[kind] = sync);
   }
 
-  /// 탭마다 같은 새로고침 버튼 — 누르면 맥이 원본을 다시 읽어 온다(예약·블로그 방문자·유튜브 구독자, 체험단은 시트도).
+  /// 탭마다 같은 새로고침 버튼 — 누르면 맥이 그 탭 원본만 다시 읽어 온다([_refreshKinds]).
   /// 12/13 «유튜브 채널 옆에 리셋 버튼 하나 … 다른 탭들도 동일하게 그거 누르면 가져오게».
   Widget _refreshButton() {
-    final q = _syncs['quick'];
+    final kind = _refreshKinds[_section];
+    final q = _syncs[kind];
     final busy = q?.timer != null;
     final done = q?.doneAt;
     return Tooltip(
       message: done == null ? '맥에서 최신 정보 가져오기' : '마지막 ${_hm(done)}',
       child: TextButton.icon(
-        onPressed: busy
-            ? null
-            : () async {
-                _request('quick');
-                if (_section == 1) {
-                  await requestCampaignSync(ref.read(supabaseProvider));
-                  ref.invalidate(campaignSyncProvider);
-                }
-              },
+        onPressed: busy ? null : () => _request(kind),
         icon: busy
             ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6))
             : const Icon(Icons.refresh_rounded, size: 17),
@@ -165,7 +188,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   /// 탭 맨 위 — 실패했을 때만 한 줄, 블로그·쿠팡 탭엔 그 탭 «실제 상태 확인» 칩. Shorts 외 탭은 오른쪽에 새로고침 버튼
   /// (Shorts 는 «유튜브 채널» 제목 옆).
   List<Widget> _tabTop(List<String> keys) {
-    final q = _syncs['quick'];
+    final q = _syncs[_refreshKinds[_section]];
     return [
       if (q != null && q.timer == null && q.state == '실패')
         Padding(

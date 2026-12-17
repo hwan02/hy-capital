@@ -19,6 +19,7 @@ class SwrClient extends http.BaseClient {
   SwrClient([http.Client? inner, int Function()? clock])
       : _inner = inner ?? http.Client(),
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch) {
+    _active = this;
     try {
       final raw = _store.readDirty();
       if (raw != null) {
@@ -29,6 +30,17 @@ class SwrClient extends http.BaseClient {
 
   /// 뒤에서 받은 응답이 저장분과 달랐다 — 화면이 다시 읽어야 한다.
   static void Function()? onChanged;
+
+  static SwrClient? _active;
+
+  /// 맥처럼 앱 밖에서 고친 표 — 저장분을 버려 다음 읽기는 서버에서 바로 받는다. 그냥 다시 읽으면 옛것을 먼저
+  /// 보여 주고 뒤에서 달라진 걸 알아채 [onChanged] 로 앱 전체를 다시 읽힌다. 앱의 쓰기와 달리 다른 표는 그대로
+  /// (2026-12-16 «컨텐츠 새로고침 누르면 전체가 다 새로고침되는거 같은데 해당 탭이 아니라??»).
+  static void expire(Iterable<String> tables) {
+    for (final t in tables) {
+      _active?._forget(t);
+    }
+  }
 
   /// 방금 받은 응답은 이 시간 동안 다시 받지 않는다 — [onChanged] 로 다시 읽을 때
   /// 같은 조회가 또 나가지 않게.
@@ -63,17 +75,15 @@ class SwrClient extends http.BaseClient {
   /// 저장해 두지 않는 표 — 맥이 처리하는 «요청» 줄. 상태(대기→완료)를 몇 초마다 보는데
   /// 저장분을 돌려주면 끝난 걸 못 보고, 뒤에서 바뀐 걸 알아채 [onChanged] 로 화면 전체를
   /// 다시 읽혀 새로고침 요청이 되풀이됐다(2026-12-11).
+  /// 요청 줄을 써도 다른 표는 안 바뀌니 쓰기로 치지 않는다 — 치면 그 뒤 읽는 표마다 뒤에서
+  /// 다시 받고, 하나라도 달라지면 앱 전체를 다시 읽었다(2026-12-16).
   static const _live = {'upload_commands'};
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final table = _table(request.url);
     if (table == null) return _inner.send(request);
-    if (_live.contains(table)) {
-      final res = await _inner.send(request);
-      if (request.method != 'GET' && res.statusCode < 400) _markDirty(table);
-      return res;
-    }
+    if (_live.contains(table)) return _inner.send(request);
 
     if (request.method != 'GET') {
       final res = await _inner.send(request);
@@ -151,7 +161,12 @@ class SwrClient extends http.BaseClient {
   }
 
   void _markDirty(String table) {
-    _dirty[table] = _lastWrite = _now;
+    _lastWrite = _now;
+    _forget(table);
+  }
+
+  void _forget(String table) {
+    _dirty[table] = _now;
     _mem.removeWhere((k, _) =>
         table == '*' || k.contains('/rest/v1/$table?') || k.contains('/rest/v1/$table|'));
     _store.writeDirty(jsonEncode(_dirty));

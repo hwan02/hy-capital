@@ -82,6 +82,33 @@ void main() {
     expect(changed, 1);
   });
 
+  test('요청 줄(upload_commands)을 써도 다른 표는 다시 받지 않는다', () async {
+    await c.get(url);
+    now += 10;
+    await c.post(Uri.parse('https://x.supabase.co/rest/v1/upload_commands'),
+        body: '{}');
+    now += 10;
+    expect((await c.get(url)).body, body);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(hits, 1);
+  });
+
+  test('맥이 고친 표(expire)는 서버에서 바로 읽고 앱 전체를 다시 읽히지 않는다', () async {
+    final other = Uri.parse('https://x.supabase.co/rest/v1/goals?select=*');
+    await c.get(url);
+    await c.get(other);
+    var changed = 0;
+    SwrClient.onChanged = () => changed++;
+    now += 10;
+    SwrClient.expire(['books']);
+    body = '[{"id":1,"t":"mac"}]';
+    expect((await c.get(url)).body, body);
+    expect((await c.get(other)).body, '[{"id":1}]'); // 다른 표는 저장분 그대로
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(hits, 3);
+    expect(changed, 0);
+  });
+
   test('데이터 조회가 아니면(로그인 등) 건드리지 않는다', () async {
     final auth = Uri.parse('https://x.supabase.co/auth/v1/user');
     await c.get(auth);

@@ -6,6 +6,7 @@ import 'package:gap/gap.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/data/swr_client.dart';
 import '../../core/format/formatters.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
@@ -81,6 +82,7 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
       final finds = ref.read(trialFindsProvider).asData?.value ?? const [];
       final scanning = scan != null && const {'대기', '실행 중'}.contains(scan['status']);
       if (scanning || finds.any((f) => f.busy)) {
+        SwrClient.expire(const ['trial_finds']); // 맥이 고치는 표 — 앱 전체 다시 읽기 없이
         ref.invalidate(trialScanProvider);
         ref.invalidate(trialFindsProvider);
       }
