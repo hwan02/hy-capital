@@ -233,17 +233,17 @@ const dividendSpec = BuiltinSpec(
   title: '배당 종목',
   accent: AppColors.primary,
   fields: [
-    FieldSpec(key: 'ticker', label: '종목', type: FieldType.text, required: true),
+    // 티커만 적으면 이름·현재가·연배당률은 저장할 때 받아 채운다(withDividendQuote, 12/17 «평가액을 적는게
+    // 맞아?? 알아서 판단 가능하잖아», «티커만 넣으면 찾아서 이름 찾아올수있지않아?»).
+    FieldSpec(key: 'symbol', label: '티커/코드 (국장=6자리 예 441800 · 미장=심볼 예 AGNC)', type: FieldType.text,
+        required: true),
+    FieldSpec(key: 'ticker', label: '종목 이름 (비우면 티커로 찾아 넣음)', type: FieldType.text),
     FieldSpec(key: 'owner', label: '누구', type: FieldType.select, required: true,
         options: ['와이프', '남편']),
     FieldSpec(key: 'account', label: '계좌', type: FieldType.select, required: true,
         options: ['일반', '연금', 'ISA', 'IRP']),
     FieldSpec(key: 'market', label: '시장', type: FieldType.select, required: true,
         options: ['국장', '미장']),
-    // 현재가·연배당률은 적지 않는다 — 저장할 때 이 티커로 받아 채운다(withDividendQuote, 12/17 «평가액을 적는게
-    // 맞아?? 알아서 판단 가능하잖아»). 그래서 티커는 꼭 적는다.
-    FieldSpec(key: 'symbol', label: '티커/코드 (국장=6자리 예 441800 · 미장=심볼 예 AGNC)', type: FieldType.text,
-        required: true),
     FieldSpec(key: 'shares', label: '수량(주)', type: FieldType.number),
     FieldSpec(key: 'purchase_amount', label: '매입액 (주당·미장은 \$)', type: FieldType.number),
   ],

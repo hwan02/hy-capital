@@ -174,20 +174,31 @@ void main() {
           httpClient: MockClient((req) async => f(req)),
         );
 
+    http.Response quote(http.Request req) => http.Response(
+        jsonEncode({'441800': {'name': 'TIME Korea플러스배당액티브', 'price': 10000, 'dividend': 50}}),
+        200,
+        headers: {'content-type': 'application/json'},
+        request: req);
+
     test('받으면 market_value·annual_yield 를 넣는다', () async {
-      final sb = client((req) => http.Response(
-          jsonEncode({'441800': {'price': 10000, 'dividend': 50}}), 200,
-          headers: {'content-type': 'application/json'}, request: req));
-      final v = await withDividendQuote(sb, {'symbol': ' 441800 ', 'shares': 3});
+      final v = await withDividendQuote(client(quote), {'symbol': ' 441800 ', 'shares': 3});
       expect(v['market_value'], 10000);
       expect(v['annual_yield'], closeTo(6.0, 1e-9)); // 50 × 12 / 10000
       expect(v['shares'], 3);
     });
 
-    test('못 받으면 그대로 — 수정이면 있던 값이 남는다', () async {
+    test('종목 이름을 비우면 찾은 이름, 적었으면 그대로', () async {
+      expect((await withDividendQuote(client(quote), {'symbol': '441800'}))['ticker'],
+          'TIME Korea플러스배당액티브');
+      expect((await withDividendQuote(client(quote), {'symbol': '441800', 'ticker': '코플배'}))['ticker'],
+          '코플배');
+    });
+
+    test('못 받으면 그대로 — 수정이면 있던 값이 남고, 빈 이름은 티커로', () async {
       final sb = client((req) => http.Response('oops', 500, request: req));
       final v = await withDividendQuote(sb, {'symbol': 'AGNC'});
       expect(v.containsKey('market_value'), isFalse);
+      expect(v['ticker'], 'AGNC');
     });
   });
 

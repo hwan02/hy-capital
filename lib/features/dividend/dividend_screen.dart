@@ -17,25 +17,30 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
 
-/// 저장 직전에 티커로 현재가(market_value)·연배당률(annual_yield)을 받아 채운다 — «시세·배당 새로고침»과 같은 계산.
-/// 못 받으면 [values] 그대로(수정이면 있던 값이 남는다).
+/// 저장 직전에 티커로 이름(종목 이름을 비워 뒀을 때)·현재가(market_value)·연배당률(annual_yield)을 받아 채운다 —
+/// 현재가·배당률은 «시세·배당 새로고침»과 같은 계산. 못 받으면 그대로(수정이면 있던 값), 이름은 티커로.
 Future<Map<String, dynamic>> withDividendQuote(
     SupabaseClient sb, Map<String, dynamic> values) async {
   final sym = (values['symbol'] as String? ?? '').trim();
   if (sym.isEmpty) return values;
+  final noName = (values['ticker'] as String? ?? '').trim().isEmpty;
+  final out = {...values, if (noName) 'ticker': sym};
   try {
     final res = await sb.functions.invoke('stock-price', body: {'symbols': [sym]});
     final info = (res.data as Map)[sym];
-    final price = info is Map ? (info['price'] as num?)?.toDouble() : null;
-    if (price == null || price <= 0) return values;
+    if (info is! Map) return out;
+    final name = (info['name'] as String? ?? '').trim();
+    if (noName && name.isNotEmpty) out['ticker'] = name;
+    final price = (info['price'] as num?)?.toDouble();
+    if (price == null || price <= 0) return out;
     final div = (info['dividend'] as num?)?.toDouble();
     return {
-      ...values,
+      ...out,
       'market_value': price,
       if (div != null) 'annual_yield': div * 12 / price * 100,
     };
   } catch (_) {
-    return values;
+    return out;
   }
 }
 
