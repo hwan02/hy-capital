@@ -105,49 +105,48 @@ void main() {
     expect(t.getTopLeft(row).dy, y0);
   });
 
-  testWidgets('배당 월별 추적 ‹ › — 앞 달·뒤 달로 옮겨 본다', (t) async {
+  testWidgets('배당 월별 추적 — 처음엔 지난 3달·이번 달·다음 3달, ‹ › 로 한 칸씩', (t) async {
     final now = DateTime.now();
     DateTime mo(int i) => DateTime(now.year, now.month + i);
     await pump(t, [holding(createdAt: mo(-10))]);
 
-    // 처음엔 4달 전 ~ 3달 뒤 예상(넓은 화면 8칸)
-    expect(find.text(Dates.ym(mo(-4))), findsOneWidget);
-    expect(find.text(Dates.ym(mo(-5))), findsNothing);
+    expect(find.text(Dates.ym(mo(-3))), findsOneWidget);
+    expect(find.text(Dates.ym(mo(-4))), findsNothing);
+    expect(find.text(Dates.ym(mo(0))), findsOneWidget);
     expect(find.text('${Dates.ym(mo(3))} 예상'), findsOneWidget);
+    expect(find.text('${Dates.ym(mo(4))} 예상'), findsNothing);
 
     await t.tap(find.byIcon(Icons.chevron_left_rounded));
     await t.pump();
-    expect(find.text(Dates.ym(mo(-5))), findsOneWidget);
+    expect(find.text(Dates.ym(mo(-4))), findsOneWidget);
     expect(find.text('${Dates.ym(mo(3))} 예상'), findsNothing);
 
     await t.tap(find.byIcon(Icons.chevron_right_rounded));
     await t.pump();
     await t.tap(find.byIcon(Icons.chevron_right_rounded));
     await t.pump();
-    expect(find.text(Dates.ym(mo(-4))), findsNothing);
+    expect(find.text(Dates.ym(mo(-3))), findsNothing);
     expect(find.text('${Dates.ym(mo(4))} 예상'), findsOneWidget);
   });
 
-  testWidgets('배당 월별 추적 ‹ — 다시 넣기 전 기록도 본다(빈 달은 건너뜀)', (t) async {
+  testWidgets('배당 월별 추적 — 지난 3칸엔 다시 넣기 전 기록도(빈 달은 건너뜀)', (t) async {
     final now = DateTime.now();
     DateTime mo(int i) => DateTime(now.year, now.month + i);
     MonthlyEntry old(int i, String id) => MonthlyEntry(
         id: id, category: 'dividend', refId: 'gone', month: mo(i), amount: 1, krw: 300000);
     await pump(t, [holding(createdAt: mo(-1))],
-        entries: [old(-9, 'x'), old(-8, 'y')]);
+        entries: [old(-10, 'w'), old(-9, 'x'), old(-8, 'y')]);
 
-    // 처음엔 다시 넣은 달부터
-    expect(find.text(Dates.ym(mo(-1))), findsOneWidget);
-    expect(find.text(Dates.ym(mo(-8))), findsNothing);
-
-    await t.tap(find.byIcon(Icons.chevron_left_rounded));
-    await t.pump();
-    expect(find.text(Dates.ym(mo(-8))), findsOneWidget);
-    expect(find.text(Dates.ym(mo(-2))), findsNothing); // 기록 없는 달은 건너뛴다
-
-    await t.tap(find.byIcon(Icons.chevron_left_rounded));
-    await t.pump();
+    // 지난 3칸 = 9달 전 · 8달 전 · 지난달(그 사이 빈 달은 건너뜀)
+    expect(find.text(Dates.ym(mo(-10))), findsNothing);
     expect(find.text(Dates.ym(mo(-9))), findsOneWidget);
+    expect(find.text(Dates.ym(mo(-8))), findsOneWidget);
+    expect(find.text(Dates.ym(mo(-2))), findsNothing);
+    expect(find.text(Dates.ym(mo(-1))), findsOneWidget);
+
+    await t.tap(find.byIcon(Icons.chevron_left_rounded));
+    await t.pump();
+    expect(find.text(Dates.ym(mo(-10))), findsOneWidget);
     final left = t.widget<IconButton>(find.ancestor(
         of: find.byIcon(Icons.chevron_left_rounded), matching: find.byType(IconButton)));
     expect(left.onPressed, isNull); // 맨 앞

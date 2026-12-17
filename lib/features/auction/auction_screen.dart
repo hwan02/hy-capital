@@ -54,13 +54,13 @@ class AuctionTab {
 const _amber = Color(0xFFFBBF24);
 const _orange = Color(0xFFF97316);
 
-/// 탭 목록. 경매 찾기가 맨 앞·기본(2026-12-07 사용자). 나머지는 프로세스 순서.
+/// 탭 목록. «공주가 1억 이하»가 맨 앞·기본(2026-12-17 사용자, 전엔 경매 찾기). 나머지는 프로세스 순서.
 ///   경매 순서(입찰 전 11단계) → 발굴(모아·신통·임장·뉴스) → 판단(계산기)
 ///   → 실행(진행) → 참고(나머지)
 /// id 는 «고정»이다 — 숨김 설정을 id 로 저장하므로 순서를 바꿔도 안 깨진다.
 const kAuctionTabs = <AuctionTab>[
-  AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
   AuctionTab(17, '공주가 1억 이하', Icons.filter_alt_rounded, AppColors.rose),
+  AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
   AuctionTab(16, '공매분석', Icons.policy_rounded, _teal),
   // 옛 사이드 메뉴 «경공매 달력» — 부동산 탭으로 다시 넣었다(2026-12-16 사용자).
   AuctionTab(18, '경공매 달력', Icons.calendar_month_rounded, AppColors.gold),
@@ -398,10 +398,14 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
   // 0=매물·단지 · 1=진행 · 3=기준 · 4=자료실 · 5=강의 질문 · 6=계산기 · 7=세제
   // · 8=재개발절차 · 9=모아타운 · 10=뉴스 · 11=신통 · 12=임장예정 · 13=경매 순서
   // · 18=경공매 달력
-  int _tab = 14; // 경매 찾기
-
   /// 숨긴 탭 id. 기본값은 참고 탭 5개 + 12-16 사용자가 숨긴 5개.
   late Set<int> _hidden = _loadHidden();
+
+  late int _tab = _firstShown(); // 공주가 1억 이하(숨겼으면 보이는 첫 탭)
+
+  int _firstShown() => kAuctionTabs
+      .firstWhere((x) => !_hidden.contains(x.id), orElse: () => kAuctionTabs.first)
+      .id;
 
   // 다른 탭의 버튼이 «이 탭으로» 바꿔 달라고 할 때(공매 물건 → 공매분석).
   void _onTabRequest() {
@@ -465,9 +469,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
       setState(() {
         _hidden.contains(t.id) ? _hidden.remove(t.id) : _hidden.add(t.id);
         // 보고 있던 탭을 껐으면 살아있는 첫 탭으로 옮긴다.
-        if (_hidden.contains(_tab)) {
-          _tab = kAuctionTabs.firstWhere((x) => !_hidden.contains(x.id)).id;
-        }
+        if (_hidden.contains(_tab)) _tab = _firstShown();
         _saveHidden(_hidden);
       });
       setLocal(() {});
@@ -522,7 +524,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
               onPressed: () {
                 setState(() {
                   _hidden = {..._kHiddenByDefault};
-                  if (_hidden.contains(_tab)) _tab = 14;
+                  if (_hidden.contains(_tab)) _tab = _firstShown();
                   _saveHidden(_hidden);
                 });
                 setLocal(() {});

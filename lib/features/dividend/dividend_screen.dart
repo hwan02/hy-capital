@@ -749,7 +749,7 @@ class _DragHandle extends StatelessWidget {
 }
 
 /// 월별 추적 — 아무 달이나 종목별 '주당 분배금' 입력 → ×수량(×환율) = 실제 배당.
-/// ‹ › 로 한 달씩 앞뒤 달을 본다(2026-12-17 주인: «좌우클릭하면 왼쪽 꺼 보게 하거나 오른쪽꺼 보게»).
+/// ‹ › 로 한 칸씩 앞뒤 달을 본다(2026-12-17 주인: «좌우클릭하면 왼쪽 꺼 보게 하거나 오른쪽꺼 보게»).
 /// 가로 스크롤은 쓰지 않는다 — 스와이프가 브라우저 뒤로가기로 먹힌다.
 class _DividendMonthly extends ConsumerStatefulWidget {
   final List<DividendHolding> holdings;
@@ -856,10 +856,9 @@ class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
       for (final d in holdings)
         if (d.createdAt != null) DateTime(d.createdAt!.year, d.createdAt!.month)
     ]..sort();
-    // 볼 수 있는 달 전부. 처음엔 다시 넣은 달부터, 이번 달 뒤 3달 예상까지 보인다.
-    // ‹ 로 그 앞 기록(지운 종목 것)도 본다 — 기록이 없는 달은 건너뛴다.
+    // 볼 수 있는 달 전부 — 종목을 다시 넣기 전 기록(지운 종목 것)은 기록이 있는 달만(빈 달은 건너뛴다).
     final timeline = <({String label, double value, bool estimate})>[];
-    var thisIdx = -1, firstIdx = 0;
+    var thisIdx = -1;
     if (starts.isEmpty) {
       for (final k in byMonth.keys.toList()..sort()) {
         timeline.add((label: k, value: byMonth[k]!, estimate: false));
@@ -872,7 +871,6 @@ class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
           timeline.add((label: k, value: byMonth[k]!, estimate: false));
         }
       }
-      firstIdx = timeline.length;
       for (var m = starts.first; !m.isAfter(last); m = DateTime(m.year, m.month + 1)) {
         final k = Dates.ym(m);
         if (m == thisMonth) thisIdx = timeline.length;
@@ -911,13 +909,10 @@ class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
                   style: TextStyle(color: AppColors.textFaint)),
             )
           else
-            LayoutBuilder(builder: (context, c) {
-              // 한 번에 보이는 달 — 폰은 6, 넓으면 8.
-              final w = c.maxWidth < 520 ? 6 : 8;
-              final n = timeline.length < w ? timeline.length : w;
-              final home = thisIdx < 0
-                  ? timeline.length - n
-                  : (thisIdx + 4 - n < firstIdx ? firstIdx : thisIdx + 4 - n);
+            Builder(builder: (context) {
+              // 한 번에 7칸 — 처음엔 지난 3칸 · 이번 달 · 다음 3달 예상(12/17 «과거3개 미래 3개가 보여지는거 디폴트로»).
+              final n = timeline.length < 7 ? timeline.length : 7;
+              final home = thisIdx < 0 ? timeline.length - n : thisIdx - 3;
               final maxStart = timeline.length - n;
               final start = (home + _shift).clamp(0, maxStart);
               final bars = timeline.sublist(start, start + n);
