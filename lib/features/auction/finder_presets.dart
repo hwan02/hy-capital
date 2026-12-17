@@ -38,7 +38,11 @@ class FinderPresets {
     final path = _path(sb);
     if (path == null) return empty;
     try {
-      final m = jsonDecode(utf8.decode(await sb.storage.from(_bucket).download(path))) as Map<String, dynamic>;
+      // 저장소 CDN 이 파일을 한 시간 캐시해서, 지운 즐겨찾기가 새로고침하면 되살아났다 — 매번 새 주소로 받는다.
+      final bytes = await sb.storage
+          .from(_bucket)
+          .download(path, queryParams: {'t': '${DateTime.now().millisecondsSinceEpoch}'});
+      final m = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       return FinderPresets(
         [for (final p in (m['saved'] as List? ?? const [])) FinderPreset.fromJson(Map<String, dynamic>.from(p as Map))],
         [for (final r in (m['recent'] as List? ?? const [])) Map<String, dynamic>.from(r as Map)],
@@ -53,7 +57,7 @@ class FinderPresets {
     if (path == null) return;
     final body = jsonEncode({'saved': [for (final p in saved) p.toJson()], 'recent': recent});
     await sb.storage.from(_bucket).uploadBinary(path, utf8.encode(body),
-        fileOptions: const FileOptions(upsert: true, contentType: 'application/json'));
+        fileOptions: const FileOptions(upsert: true, contentType: 'application/json', cacheControl: '0'));
   }
 
   /// [f]를 맨 앞에 넣는다(같은 조건은 앞으로 옮김).
