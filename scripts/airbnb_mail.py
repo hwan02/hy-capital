@@ -23,6 +23,10 @@
       ② 그래도 없는 예약은 체크인 다음 날 오는 «대금 지급» 메일(확인 코드·수령액)과
          게스트 대화 메일 제목의 「예약(11월 12일~18일)」로 체크인일·박수를 찾아 넣는다.
       ③ 숙박에 묶이지 않는 지급(보상금·위약금 등)은 지급일에 «추가지급»으로 넣는다.
+  · 홍대 숙소(LISTING) 메일만 넣는다. 공동 호스트로 붙은 다른 숙소(2026-12-09부터 성수)의
+    예약 메일도 같은 메일함으로 와서 장부에 섞였다(2026-12-17 «에어비앤비 내꺼 아니고 공용호스트까지
+    다 가져왔네 … 홍대꺼만 가져와야해»). 확정·취소 메일 본문의 숙소 링크(/rooms/<id>)로 가른다.
+    지급 메일엔 링크가 없지만 대금을 받는 숙소는 홍대뿐이라 그대로 본다.
   · 로그도 공개다 — 게스트 이름·금액은 찍지 않는다. 건수만.
 
     python3 scripts/airbnb_mail.py              # 넣는다
@@ -53,6 +57,10 @@ TAG = '메일'          # 이 스크립트가 넣은 줄 표시 — 취소 때 �
 START = datetime.date(2026, 11, 1)
 # 예약마다 나가는 청소비 — 늘 같은 금액이라 기본으로 넣는다. 다르면 앱에서 고친다.
 CLEANING = 55000
+
+# 홍대(연희·연남) 숙소 — 에어비앤비 숙소 주소 /rooms/<id> 의 id. 다른 숙소 메일은 건너뛴다.
+LISTING = '1679457331224179554'
+ROOM = re.compile(r'/rooms/(?:plus/)?(\d{5,})')
 
 CODE = re.compile(r'\b(HM[A-Z0-9]{8})\b')
 NIGHTS = re.compile(r'(\d+)\s*박')
@@ -141,9 +149,11 @@ def parse(subject, text, sent):
         kind = 'payout'
 
     code = CODE.search(subject + '\n' + flat)
+    rooms = ROOM.findall(text)
     out = {'kind': kind, 'code': code.group(1) if code else None,
-           'checkin': None, 'checkout': None, 'nights': None,
-           'payout': None, 'listing': None, 'guests': None}
+           'checkin': None, 'checkout': None, 'nights': None, 'payout': None,
+           'listing': LISTING if LISTING in rooms else (rooms[0] if rooms else None),
+           'guests': None}
 
     # 인원 — 「게스트」 머리 줄 «다음 줄»에 「성인 4명」「성인 2명, 어린이 1명」.
     for i, ln in enumerate(lines):
@@ -270,6 +280,10 @@ def main():
 
     mails, stays = fetch(days)
     parsed = [(s, parse(s, t, d)) for s, t, d in mails]
+    other = sum(1 for _, p in parsed if p['listing'] not in (None, LISTING))
+    parsed = [(s, p) for s, p in parsed if p['listing'] in (None, LISTING)]
+    if other:
+        print(f'다른 숙소 메일 {other}통 건너뜀')
     if dump:
         # 로컬에서만 — 메일을 어떻게 읽었는지 본다(게스트 이름은 제목에서 가린다).
         for s, p in parsed:
