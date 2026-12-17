@@ -10,7 +10,7 @@ import 'package:gap/gap.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/data/calendar_link.dart' show isSameAuction;
+import '../../core/data/calendar_link.dart' show isSameAuction, saleCaseNoOf, unionDoneLabel;
 import '../../core/data/data_providers.dart';
 import '../../core/data/mark_status.dart';
 import '../../core/edit/builtin_crud.dart' show AddButton;
@@ -124,6 +124,31 @@ const _kShowReview = false;
 /// 감정가·최저가를 종이 달력처럼 «억» 두 자리로. 348000000 → 3.48
 String _eok(double v) => (v / 100000000).toStringAsFixed(2);
 
+final _hankIdRe = RegExp(r'/search/auction/(\d+)');
+final _caseItemRe = RegExp(r'\(\d+\)$');
+
+/// 달력 칸마다 행크 물건을 찾아 조합설립인가 뒤면 그 구역 글을 단다(승계 제한 경고).
+/// 칸 × 물건을 다 맞대면 느려서 행크 id·사건번호로 먼저 추린다.
+Map<String, String> _unionMap(List<SaleItem> items, List<MarketAuction> auctions) {
+  final byId = <int, MarketAuction>{};
+  final byCase = <String, List<MarketAuction>>{};
+  for (final a in auctions) {
+    if (!a.unionDone(-1)) continue;
+    byId[a.id] = a;
+    (byCase[saleCaseNoOf(a).replaceFirst(_caseItemRe, '')] ??= []).add(a);
+  }
+  if (byId.isEmpty) return const {};
+  final out = <String, String>{};
+  for (final it in items) {
+    final hid = _hankIdRe.firstMatch(it.url ?? '')?.group(1);
+    final a = hid != null
+        ? byId[int.parse(hid)]
+        : byCase[it.caseNo.replaceFirst(_caseItemRe, '')]?.where((x) => isSameAuction(it, x)).firstOrNull;
+    if (a != null) out[it.id] = unionDoneLabel(a);
+  }
+  return out;
+}
+
 class SaleCalendarView extends ConsumerStatefulWidget {
   const SaleCalendarView({super.key});
 
@@ -139,6 +164,11 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
 
   /// «추적» 사건번호 → 처음 추적을 단 회차의 매각기일(build 에서 채운다).
   Map<String, DateTime> _tracked = const {};
+
+  /// 칸 id → 조합설립인가 뒤 구역 글(build 에서 채운다). 달력 칸은 구역 이름만 있어
+  /// 모아 «관리지역고시» 안 가로주택 조합설립인가가 안 보였다
+  /// (2026-12-17 사용자 «2026타경101255 조합설립인가 났는데??» — 봉천동 41-695(A4) 가로주택).
+  Map<String, String> _union = const {};
 
   /// 칸의 태그. 유찰되면 다음 회차는 태그 없는 새 칸으로 들어오니(0075처럼 유찰분 다음 회차를 넣는다),
   /// 같은 사건의 앞 회차에 «추적»을 달았으면 뒤 회차도 «추적»으로 본다. 직접 단 태그가 먼저다.
@@ -267,6 +297,13 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (_union[it.id] != null) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Pill('승계 제한: ${_union[it.id]}', color: AppColors.rose),
+                  ),
+                  const Gap(8),
+                ],
                 if ((it.address ?? '').isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -580,6 +617,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
           if (d == null || it.saleDate.isBefore(d)) tracked[it.caseNo] = it.saleDate;
         }
         _tracked = tracked;
+        _union = _unionMap(all, ref.watch(marketAuctionsProvider).value ?? const []);
         final monthItems = all.where(_inMonth).toList();
         final shown = monthItems
             .where((it) => _matchTag(_tagOf(it), _tagF))
@@ -1080,6 +1118,11 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                                 color: AppColors.textSecondary,
                               ),
                             ),
+                            if (_union[it.id] != null)
+                              const TextSpan(
+                                text: '  조합설립인가',
+                                style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.rose),
+                              ),
                           ],
                         ),
                         style: const TextStyle(fontSize: AppFont.caption),

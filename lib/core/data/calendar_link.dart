@@ -138,3 +138,15 @@ Future<bool> linkMarkToCalendar(
   );
   return true;
 }
+
+/// 조합설립인가 뒤 구역을 한 줄로. 지도에서 이 필지가 든 사업 중 인가 뒤 단계인 것
+/// (모아타운 안 가로주택 A1·A2… 포함), 없으면 가까운 앱 구역. 예) «가로 봉천동 41-695(A4) 조합설립인가»
+String unionDoneLabel(MarketAuction a) {
+  for (var i = 0; i < a.zoneStages.length; i++) {
+    if (!MarketAuction.stageTextUnionDone(a.zoneStages[i])) continue;
+    final k = i < a.zoneKinds.length ? MarketAuction.zoneKey(a.zoneKinds[i]) : null;
+    final name = i < a.zoneNames.length ? a.zoneNames[i].replaceAll('(행크)', '').trim() : '';
+    return [?k, if (name.isNotEmpty) name, a.zoneStages[i]].join(' ');
+  }
+  return '조합설립인가 이후';
+}
