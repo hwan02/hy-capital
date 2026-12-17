@@ -10,7 +10,9 @@ import 'package:gap/gap.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/data/calendar_link.dart' show isSameAuction;
 import '../../core/data/data_providers.dart';
+import '../../core/data/mark_status.dart';
 import '../../core/edit/builtin_crud.dart' show AddButton;
 import '../../core/edit/field_spec.dart';
 import '../../core/edit/plain_controller.dart';
@@ -26,16 +28,9 @@ import 'sale_review.dart';
 
 const _accent = AppColors.gold;
 
-/// 태그 → 색. 순서가 곧 칩 순서다.
-const kSaleTags = <String, Color>{
-  '관심': AppColors.sky,
-  '임장': AppColors.gold,
-  '입찰예정': AppColors.primary,
-  // 이번 회차는 넘기고 유찰되면 다음 회차에 본다(2026-12-16 사용자). 뒤 회차 칸에도 이어진다(_tagOf).
-  _kTrack: AppColors.violet,
-  '패스': AppColors.textFaint,
-};
-const _kTrack = '추적';
+/// 태그 → 색. 경매 찾기·공주가 1억 이하와 같은 한 벌(mark_status.dart). 순서가 곧 칩 순서다.
+const kSaleTags = kMarkStatuses;
+const _kTrack = kTrackStatus;
 
 /// 행크옥션(hauction.co.kr — hankauction.com 이 아니다) 사건번호 검색 주소.
 /// 사이트 검색창에 넣었을 때 실제로 가는 주소를 그대로 쓴다(2026-11-05 확인).
@@ -481,8 +476,23 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
         patch['memo'] != it.memo ||
         patch['url'] != it.url;
     if (changed) await _patch(it, patch);
+    if (tag != it.tag) _linkMark(it, tag);
     if (r == 'note' && mounted) await openSaleReview(context, ref, it);
     if (r == 'rights' && mounted) await openGongmaeAnalysis(ref, caseNo: it.caseNo);
+  }
+
+  /// 달력에서 바꾼 태그 → 경매 찾기·공주가 1억 이하의 표시(auction_marks)도 같게.
+  /// 반대 방향(찾기 → 달력)은 AuctionMarks._linkCalendar. 여기서 넘길 땐 달력을 다시 건드리지 않는다.
+  /// 태그를 지웠으면 찾기 표시가 지운 태그와 같을 때만 지운다. 행크 목록에 없는 칸(직접 넣은 것)은 넘기지 않는다.
+  void _linkMark(SaleItem it, String? tag) {
+    final all = ref.read(marketAuctionsProvider).value ?? const <MarketAuction>[];
+    final a = all.where((x) => isSameAuction(it, x)).firstOrNull;
+    if (a == null) return;
+    final marks = ref.read(auctionMarksProvider.notifier);
+    final cur = ref.read(auctionMarksProvider).value?[a.id]?.status;
+    if (tag == null && cur != it.tag) return;
+    if (tag == cur) return;
+    marks.setStatus(a.id, tag, calendar: false).catchError((Object e) => debugPrint('찾기 표시 연동 실패 — $e'));
   }
 
   static const _fields = [

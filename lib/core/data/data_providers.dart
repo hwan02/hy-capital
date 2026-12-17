@@ -7,6 +7,7 @@ import '../../models/custom.dart';
 import '../supabase/supabase_providers.dart';
 import 'calendar_link.dart';
 import 'fx_provider.dart';
+import 'mark_status.dart';
 import 'member_exempt.dart';
 
 /// 각 테이블을 조회하는 FutureProvider 모음.
@@ -129,7 +130,7 @@ final auctionExemptionsProvider = FutureProvider<Map<int, Exemption>>((ref) asyn
   }
 });
 
-/// 경매 물건에 단 내 상태(입찰예정·관심·패스)와 메모 — 표 auction_marks(0085), 행크 id 로 잇는다.
+/// 경매 물건에 단 내 상태(kMarkStatuses — 달력과 같은 한 벌)와 메모 — 표 auction_marks(0085), 행크 id 로 잇는다.
 /// 누르면 화면부터 바꾸고(낙관적) 뒤에서 저장한다. 실패하면 다시 읽는다.
 typedef AuctionMark = ({String status, String? memo});
 
@@ -137,7 +138,7 @@ final auctionMarksProvider =
     AsyncNotifierProvider<AuctionMarks, Map<int, AuctionMark>>(AuctionMarks.new);
 
 class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
-  static const statuses = ['입찰예정', '관심', '패스'];
+  static final statuses = kMarkStatuses.keys.toList();
 
   @override
   Future<Map<int, AuctionMark>> build() async {
@@ -151,14 +152,16 @@ class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
   }
 
   /// 상태를 바꾼다. null 이면 표시(메모 포함)를 지운다.
-  Future<void> setStatus(int id, String? status) =>
-      _save(id, status == null ? null : (status: status, memo: state.value?[id]?.memo));
+  /// [calendar] = false 면 달력 칸은 건드리지 않는다(달력에서 바꿔 이리 넘어온 경우).
+  Future<void> setStatus(int id, String? status, {bool calendar = true}) => _save(
+      id, status == null ? null : (status: status, memo: state.value?[id]?.memo),
+      calendar: calendar);
 
   /// 메모를 단다. 상태가 없던 물건은 «관심»으로 표시한다.
   Future<void> setMemo(int id, String memo) => _save(
       id, (status: state.value?[id]?.status ?? '관심', memo: memo.trim().isEmpty ? null : memo.trim()));
 
-  Future<void> _save(int id, AuctionMark? mark) async {
+  Future<void> _save(int id, AuctionMark? mark, {bool calendar = true}) async {
     final sb = ref.read(supabaseProvider);
     final before = state.value?[id]?.status;
     final cur = {...(state.value ?? const <int, AuctionMark>{})};
@@ -179,7 +182,7 @@ class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
       ref.invalidateSelf();
       rethrow;
     }
-    if (mark?.status != before) _calendar = _calendar.then((_) => _linkCalendar(id, mark, before));
+    if (calendar && mark?.status != before) _calendar = _calendar.then((_) => _linkCalendar(id, mark, before));
   }
 
   /// 달력 맞추기를 한 줄로 세운다 — 눌렀다 바로 또 누르면 앞 칸이 생기기 전에 뒤가 칸을 못 찾는다.

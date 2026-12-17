@@ -6,7 +6,7 @@ import '../data/data_providers.dart';
 import '../theme/app_theme.dart';
 
 /// 모듈 화면 공통 래퍼: 최대폭 제한 + 헤더 + 당겨서 새로고침.
-class ModulePage extends ConsumerWidget {
+class ModulePage extends ConsumerStatefulWidget {
   final String title;
   final String? subtitle;
   final IconData icon;
@@ -40,7 +40,40 @@ class ModulePage extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ModulePage> createState() => _ModulePageState();
+}
+
+/// 이만큼 내려가면 오른쪽 아래에 «TOP» 버튼이 뜬다.
+const _kTopShowAt = 600.0;
+
+class _ModulePageState extends ConsumerState<ModulePage> {
+  // 모든 화면 공통 «TOP» 버튼(2026-12-17 사용자 «TOP 버튼 하나 플로팅으로 띄워줘라 오른쪽 아래에»).
+  final _scroll = ScrollController();
+  final _showTop = ValueNotifier(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() => _showTop.value = _scroll.hasClients && _scroll.offset > _kTopShowAt);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _showTop.dispose();
+    super.dispose();
+  }
+
+  void _toTop() => _scroll.animateTo(0,
+      duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+
+  @override
+  Widget build(BuildContext context) {
+    final w0 = widget;
+    final (title, subtitle, icon, color, children, slivers, action, fab, onRefresh, maxWidth) = (
+      w0.title, w0.subtitle, w0.icon, w0.color, w0.children, w0.slivers, w0.action, w0.fab,
+      w0.onRefresh, w0.maxWidth,
+    );
     final header = Row(
       children: [
         Container(
@@ -68,7 +101,7 @@ class ModulePage extends ConsumerWidget {
               if (subtitle != null) ...[
                 const Gap(3),
                 Text(
-                  subtitle!,
+                  subtitle,
                   style: const TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: AppFont.label,
@@ -88,7 +121,7 @@ class ModulePage extends ConsumerWidget {
           icon: const Icon(Icons.refresh_rounded,
               size: 18, color: AppColors.textFaint),
         ),
-        if (action != null) action!,
+        if (action != null) action,
       ],
     );
 
@@ -103,12 +136,12 @@ class ModulePage extends ConsumerWidget {
           // 긴 목록 화면 — 보이는 줄만 만든다. 폭·여백은 아래 ListView 와 같게.
           final inner = w.clamp(0.0, c.maxWidth - pad * 2);
           final side = (c.maxWidth - inner) / 2;
-          return CustomScrollView(slivers: [
+          return CustomScrollView(controller: _scroll, slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(side, pad, side, 24),
               sliver: SliverToBoxAdapter(child: header),
             ),
-            for (final s in slivers!)
+            for (final s in slivers)
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: side),
                 sliver: s,
@@ -117,6 +150,7 @@ class ModulePage extends ConsumerWidget {
           ]);
         }
         return ListView(
+          controller: _scroll,
           padding: EdgeInsets.fromLTRB(pad, pad, pad, 60),
           children: [
             Center(
@@ -144,10 +178,31 @@ class ModulePage extends ConsumerWidget {
             }, child: page)
         : page;
 
-    if (fab == null) return body;
+    final top = ValueListenableBuilder<bool>(
+      valueListenable: _showTop,
+      builder: (context, show, _) => AnimatedScale(
+        scale: show ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        child: FloatingActionButton.small(
+          heroTag: null,
+          tooltip: '맨 위로',
+          onPressed: show ? _toTop : null,
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.textPrimary,
+          shape: const CircleBorder(side: BorderSide(color: AppColors.border)),
+          child: const Text('TOP',
+              style: TextStyle(fontSize: AppFont.micro, fontWeight: FontWeight.w800)),
+        ),
+      ),
+    );
     return Stack(children: [
       body,
-      Positioned(right: 18, bottom: 22, child: fab!),
+      // 화면 버튼(fab)이 있으면 그 위에 얹는다.
+      Positioned(right: 18, bottom: 22, child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [top, if (fab != null) ...[const Gap(12), fab]],
+      )),
     ]);
   }
 }

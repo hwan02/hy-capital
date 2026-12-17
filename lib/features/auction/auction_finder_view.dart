@@ -16,6 +16,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/data/mark_status.dart';
 import '../../core/data/member_exempt.dart';
 import '../../core/edit/record_form.dart' show confirmDelete;
 import '../../core/format/formatters.dart';
@@ -50,11 +51,8 @@ Future<void> _open(String? url) async {
 
 enum _Sort { bid, price, toOfficial, gap }
 
-Color _markColor(String s) => switch (s) {
-      '입찰예정' => AppColors.rose,
-      '관심' => AppColors.gold,
-      _ => AppColors.textSecondary,
-    };
+/// 상태 색은 달력과 같은 한 벌(mark_status.dart).
+Color _markColor(String s) => markColor(s);
 
 /// 거르기 칩. 안 고른 칩은 테두리만 있는 흐린 글씨, 고른 칩은 색을 채우고 ✓ 를 붙인다.
 /// (기본 ChoiceChip 은 안 고른 칩도 흰 굵은 글씨라 이미 고른 것처럼 보였다 — 2026-12-07 사용자)
@@ -160,7 +158,7 @@ class _PresetChip extends StatelessWidget {
   }
 }
 
-/// 입찰예정·관심·패스 칩 — 같은 걸 다시 누르면 표시를 지운다.
+/// 상태 칩(관심·임장·입찰예정·추적·패스, 달력과 같다) — 같은 걸 다시 누르면 표시를 지운다.
 class _MarkChips extends ConsumerWidget {
   final int id;
   const _MarkChips(this.id);
@@ -200,7 +198,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   bool _noRedFlag = false; // 지분·대지권·위반·선순위 빼기
   bool _gap1 = false; // 같은 건물 시세가 감정가보다 1억 이상 높은 것만
   _Sort _sort = _Sort.bid;
-  String _mark = '패스 빼고'; // 패스 빼고 · 입찰예정 · 관심 · 패스 · 전체
+  String _mark = '패스 빼고'; // 패스 빼고, kMarkStatuses 하나, 전체
   int _show = 50;
 
   // 즐겨찾기·최근 조건 (2026-12-17 사용자 «경매찾기 최근검색이랑 즐겨찾기 이런거좀 만들어줘»)

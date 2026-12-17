@@ -6,11 +6,11 @@
 
 단계 (기본은 전부, 이미 한 것은 건너뛴다)
   list   행크 목록 → auction_market (감정가·최저가·면적·연식·특이사항 …)
-  calendar 앱에서 관심·입찰예정을 단 물건의 지금 회차(유찰·변경 뒤 새 매각기일) → 경공매 달력 sale_items
+  calendar 앱에서 보는 중(관심·임장·입찰예정·추적)으로 단 물건의 지금 회차(유찰·변경 뒤 새 매각기일) → 경공매 달력 sale_items
   price  행크 시세 API → 공주가·같은 건물 공주가 범위·세대수·반경 1km 정비사업 (주거용만, 7일 지나면 다시)
   detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
-         행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건. 관심·입찰예정 → 안 읽은 빌라 → 안 읽은 나머지
+         행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건. 보는 중(WATCH) → 안 읽은 빌라 → 안 읽은 나머지
          → 3일 지난 빌라 → 3일 지난 나머지, 각각 입찰 가까운 순. price 보다 먼저 돈다 — 시세 API 가 한 건 6초라 price 3천 건 뒤에는
          상세가 거의 안 돌아, 진행 중 빌라 1,795건 중 1,386건이 «인수 보증금»을 몰랐다(2026-12-17).
   onbid  행크 공매 상세 → 앱 파일 저장소 knowledge/<user id>/onbid/<id>.json (주거용 공매, 3일 지나면 다시).
@@ -33,7 +33,7 @@
     python3 scripts/sync_auction_market.py                    # 전부
     python3 scripts/sync_auction_market.py --steps price,zones
     python3 scripts/sync_auction_market.py --page <browserPageId>
-    python3 scripts/sync_auction_market.py --steps detail --ids marked   # 관심·입찰예정만 지금 상세
+    python3 scripts/sync_auction_market.py --steps detail --ids marked   # 보는 중(WATCH)만 지금 상세
     python3 scripts/sync_auction_market.py --hourly           # 한 시간치만(단계마다 몇백 건, list 3시간마다)
     python3 scripts/sync_auction_market.py --install          # 이 맥 launchd 매시 20분 --hourly (멈추면 슬랙 한 번)
 """
@@ -232,6 +232,9 @@ def to_row(x):
 
 
 ONBID_ID = 10_000_000_000  # 공매 id = 행크 공매 id + 100억. 2026-12-15 행크 경매 목록이 공매를 이 번호로 섞어 줬다
+# 보는 중 표시 — 앱 lib/core/data/mark_status.dart 의 kMarkStatuses 에서 패스만 뺀 것(2026-12-17 통일).
+# 상세 먼저 읽기·달력 새 회차 넣기가 이걸 쓴다.
+WATCH = ('관심', '임장', '입찰예정', '추적')
 
 
 def onbid_row(x):
@@ -641,8 +644,8 @@ def parse_detail(d):
 
 
 def marked_ids(token):
-    """앱에서 «관심»·«입찰예정»으로 찍은 경매 물건 id(공매 줄 제외)."""
-    return [r['id'] for r in rest('auction_marks?select=id&status=in.(관심,입찰예정)', token=token)
+    """앱에서 보는 중(WATCH)으로 찍은 경매 물건 id(공매 줄 제외)."""
+    return [r['id'] for r in rest(f'auction_marks?select=id&status=in.({",".join(WATCH)})', token=token)
             if r["id"] < ONBID_ID]
 
 
@@ -680,14 +683,14 @@ def _same_auction(s, a):
 
 
 def step_calendar(token):
-    """찾기·공주가 1억 이하에서 관심·입찰예정을 단 물건의 «지금 회차»를 경공매 달력(sale_items)에 꽂는다.
+    """찾기·공주가 1억 이하에서 관심·임장·입찰예정·추적을 단 물건의 «지금 회차»를 경공매 달력(sale_items)에 꽂는다.
 
     2026-12-17 사용자 «경매찾기에서 찾은거 자동으로 경매 달력에 연동이 되고있어? 안되면 되게 만들어».
     앱은 누를 때 그 회차 칸을 만든다(calendar_link.dart). 여기서는 유찰·변경으로 매각기일이 바뀐 새 회차와
     앱이 놓친 칸을 넣는다. 이미 있는 칸은 건드리지 않는다(달력에서 바꾼 태그가 먼저).
     앞 회차 칸을 표시보다 나중에 손봤으면 그 칸 태그를 잇는다 — 달력에서 «패스»했으면 넣지 않는다.
     «자동 패스»(12/11 일괄 거르기)는 사용자 판단이 아니라 표시를 따른다."""
-    marks = {m['id']: m for m in rest('auction_marks?select=id,status,memo,updated_at&status=in.(관심,입찰예정)',
+    marks = {m['id']: m for m in rest(f'auction_marks?select=id,status,memo,updated_at&status=in.({",".join(WATCH)})',
                                       token=token)}
     if not marks:
         return
@@ -723,7 +726,7 @@ def step_calendar(token):
     if rows:
         rest('sale_items?on_conflict=user_id,case_no,address,sale_date', 'POST', rows, token,
              'resolution=ignore-duplicates,return=minimal')
-    print(f'calendar: 관심·입찰예정 {len(live)}건 중 달력에 새 회차 {len(rows)}칸', flush=True)
+    print(f'calendar: 보는 중 {len(live)}건 중 달력에 새 회차 {len(rows)}칸', flush=True)
 
 
 def step_detail(page, token, limit, max_age_days=3, ids=None):
@@ -750,7 +753,7 @@ def step_detail(page, token, limit, max_age_days=3, ids=None):
             f'auction_market?select=id&id=in.({",".join(map(str, mk or [0]))})&gone_at=is.null'
             f'&or=(rights_at.is.null,rights_at.lt.{day})', token=token)]
         todo = mine + [x for x in rest_ids if x not in set(mine)]
-        print(f'detail: 관심·입찰예정 {len(mine)}건 먼저', flush=True)
+        print(f'detail: 보는 중 {len(mine)}건 먼저', flush=True)
     else:
         todo = list(ids)
     # 행크는 빠르게 800건쯤 받으면 한 건에 9초씩 늦춘다(2026-12-06) → 한 번에 limit 건만, 입찰 가까운 순.
@@ -985,7 +988,7 @@ def main():
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
-    ap.add_argument('--ids', help='이 물건 id(쉼표)만 상세를 지금 읽는다. «marked» = 관심·입찰예정 전부')
+    ap.add_argument('--ids', help='이 물건 id(쉼표)만 상세를 지금 읽는다. «marked» = 보는 중(WATCH) 전부')
     ap.add_argument('--notify', action='store_true', help='멈추면 슬랙으로 알린다(launchd)')
     ap.add_argument('--hourly', action='store_true',
                     help='한 시간치만: 단계마다 HOURLY 건씩, list 는 3시간·zones/hank/rooms 는 20시간마다(--steps 무시)')
@@ -1036,7 +1039,7 @@ def run(a):
     if 'list' in steps:
         step_list(page, token)
         done('list')
-    if 'calendar' in steps:  # 관심·입찰예정 물건의 새 회차 → 경공매 달력
+    if 'calendar' in steps:  # 보는 중(WATCH) 물건의 새 회차 → 경공매 달력
         step_calendar(token)
     if 'detail' in steps:  # price 보다 먼저 — 행크가 늦추기 전에 임차인·등기를 읽는다(2026-12-17)
         ids = None
