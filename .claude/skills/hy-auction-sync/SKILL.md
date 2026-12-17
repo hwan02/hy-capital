@@ -22,6 +22,7 @@ description: HY CAPITAL 경매 DB(행크옥션 경매, 공매 목록, 공주가,
    - 그 프로필 탭에서 `https://hy-capital.vercel.app` 에 로그인한다(앱 토큰을 여기서 읽는다).
    - 같은 프로필 탭에서 `https://www.hauction.co.kr` 에 로그인한다. 다른 기기에서 행크에 다시 로그인하면 여기가 풀린다.
    - 로그인은 사용자가 직접 한다(본인 확인). Claude는 탭을 열어 주고 기다린다.
+   - «HY CAPITAL» 프로필이 없으면 행크는 기본(Default) 프로필 탭으로, 앱 토큰은 키체인 비밀번호로 받는다. 집 맥북(«서승환의 MacBook Pro»)은 2026-12-17 이렇게 옮겼다(기본 프로필 행크 카카오 로그인).
 4. 슬랙 알림을 받으려면 `env.local.json`(git에 없다)을 원래 맥에서 가져와 저장소 맨 위에 둔다. `SLACK_WEBHOOK`만 있으면 된다. 없어도 동기화는 돈다.
 5. 설치하고 맡는다:
    ```bash
@@ -53,6 +54,7 @@ description: HY CAPITAL 경매 DB(행크옥션 경매, 공매 목록, 공주가,
 | `Orca 프로필 «HY CAPITAL…» 가 없다` | 프로필 이름이 다르다 | 프로필 이름을 «HY CAPITAL …»로 시작하게 바꾼다 |
 | `… 맥이 맡고 있어 건너뜀` 만 찍힌다 | 다른 맥이 맡았다 | 정상. 이 맥에서 돌리려면 `--install` |
 | 슬랙 «다시 돌아요» | 멈췄다가 다시 돈다 | 할 일 없음. 멈춤 알림은 처음 한 번만 간다 |
+| `No such file or directory: 'scutil'` | launchd PATH 에 /usr/sbin 이 없어 맡은 맥 이름을 못 읽었다(12-17 14:54~22:50 어느 맥이든 매시 작업이 매번 멈춤) | e057cd7 에서 고침 → 그 맥에서 `git pull` 후 `--install` |
 
 ## 하지 말 것
 
