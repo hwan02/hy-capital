@@ -206,18 +206,16 @@ class DividendScreen extends ConsumerWidget {
                 const Gap(20),
                 _PortfolioPie(holdings: holdings, rate: rate),
                 const Gap(20),
-                for (final owner in _owners)
-                  _OwnerSection(
-                    owner: owner,
-                    rate: rate,
-                    holdings: holdings.where((d) => d.owner == owner).toList(),
-                    onAdd: (account) => editBuiltinRecord(context, ref, dividendSpec,
-                        initial: {'owner': owner, 'account': account, 'market': '국장'}),
-                    onEdit: (d) => editBuiltinRecord(context, ref, dividendSpec,
-                        initial: _toMap(d), id: d.id),
-                    onDelete: (d) => deleteBuiltinRecord(
-                        context, ref, dividendSpec, d.id, name: d.ticker),
-                  ),
+                _OwnerBoard(
+                  holdings: holdings,
+                  rate: rate,
+                  onAdd: (owner, account) => editBuiltinRecord(context, ref, dividendSpec,
+                      initial: {'owner': owner, 'account': account, 'market': '국장'}),
+                  onEdit: (d) => editBuiltinRecord(context, ref, dividendSpec,
+                      initial: _toMap(d), id: d.id),
+                  onDelete: (d) => deleteBuiltinRecord(
+                      context, ref, dividendSpec, d.id, name: d.ticker),
+                ),
                 const Gap(4),
                 _DividendMonthly(holdings: holdings, entries: entries, rate: rate),
                 const Gap(20),
@@ -415,6 +413,77 @@ class _TotalHero extends StatelessWidget {
 }
 
 // ── 공용 · 와이프 · 남편 ─────────────────────────────────────
+// 종목 왼쪽 손잡이를 끌어 다른 사람·계좌 칸에 놓으면 옮겨진다(2026-12-17 주인: «공용 와이프 남편 배당금 쪽에
+// 드래그앤 드랍으로 옮길수있게»). 놓자마자 그 칸에 보이고, 저장이 실패하면 되돌린다.
+class _OwnerBoard extends ConsumerStatefulWidget {
+  final List<DividendHolding> holdings;
+  final double rate;
+  final void Function(String owner, String account) onAdd;
+  final void Function(DividendHolding) onEdit;
+  final void Function(DividendHolding) onDelete;
+  const _OwnerBoard({
+    required this.holdings,
+    required this.rate,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  ConsumerState<_OwnerBoard> createState() => _OwnerBoardState();
+}
+
+class _OwnerBoardState extends ConsumerState<_OwnerBoard> {
+  final _moved = <String, (String, String)>{}; // 종목 id → (사람, 계좌). 서버 값이 따라오면 지운다.
+
+  @override
+  void didUpdateWidget(covariant _OwnerBoard old) {
+    super.didUpdateWidget(old);
+    for (final d in widget.holdings) {
+      if (_moved[d.id] == (d.owner, d.account)) _moved.remove(d.id);
+    }
+  }
+
+  Future<void> _move(DividendHolding d, String owner, String account) async {
+    setState(() => _moved[d.id] = (owner, account));
+    try {
+      await ref
+          .read(supabaseProvider)
+          .from('dividend_holdings')
+          .update({'owner': owner, 'account': account}).eq('id', d.id);
+      ref.invalidate(dividendProvider);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _moved.remove(d.id));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('${d.ticker} 옮기기 실패: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final holdings = [
+      for (final d in widget.holdings)
+        if (_moved[d.id] case (final o, final a)) d.movedTo(o, a) else d,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final owner in _owners)
+          _OwnerSection(
+            owner: owner,
+            rate: widget.rate,
+            holdings: holdings.where((d) => d.owner == owner).toList(),
+            onAdd: (account) => widget.onAdd(owner, account),
+            onEdit: widget.onEdit,
+            onDelete: widget.onDelete,
+            onDrop: (d, account) => _move(d, owner, account),
+          ),
+      ],
+    );
+  }
+}
+
 class _OwnerSection extends StatelessWidget {
   final String owner;
   final double rate;
@@ -422,6 +491,7 @@ class _OwnerSection extends StatelessWidget {
   final void Function(String account) onAdd;
   final void Function(DividendHolding) onEdit;
   final void Function(DividendHolding) onDelete;
+  final void Function(DividendHolding d, String account) onDrop;
   const _OwnerSection({
     required this.owner,
     required this.rate,
@@ -429,6 +499,7 @@ class _OwnerSection extends StatelessWidget {
     required this.onAdd,
     required this.onEdit,
     required this.onDelete,
+    required this.onDrop,
   });
 
   @override
@@ -470,44 +541,64 @@ class _OwnerSection extends StatelessWidget {
               ],
             ),
             for (final account in accounts) ...[
-              const Gap(14),
-              Builder(builder: (context) {
-                final hs = holdings.where((d) => d.account == account).toList();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              const Gap(8),
+              // 계좌 칸 하나가 놓는 자리 — 끌고 올라오면 테두리가 켜진다(빈 칸에도 놓을 수 있다).
+              DragTarget<DividendHolding>(
+                onWillAcceptWithDetails: (e) =>
+                    e.data.owner != owner || e.data.account != account,
+                onAcceptWithDetails: (e) => onDrop(e.data, account),
+                builder: (context, cand, _) {
+                  final hs = holdings.where((d) => d.account == account).toList();
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: cand.isEmpty ? Colors.transparent : color.withValues(alpha: 0.10),
+                      border: Border.all(
+                          color: cand.isEmpty
+                              ? Colors.transparent
+                              : color.withValues(alpha: 0.7)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Pill(account, color: color),
-                        const Gap(10),
-                        Expanded(
-                          child: Text(
-                              hs.isEmpty
-                                  ? ''
-                                  : '평가 ${Won.compact(value(hs))}원 · 월 ${Won.compact(monthly(hs))}원',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary, fontSize: AppFont.label)),
+                        Row(
+                          children: [
+                            Pill(account, color: color),
+                            const Gap(10),
+                            Expanded(
+                              child: Text(
+                                  hs.isEmpty
+                                      ? ''
+                                      : '평가 ${Won.compact(value(hs))}원 · 월 ${Won.compact(monthly(hs))}원',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: AppFont.label)),
+                            ),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(foregroundColor: color),
+                              onPressed: () => onAdd(account),
+                              icon: const Icon(Icons.add_rounded, size: 16),
+                              label: const Text('추가'),
+                            ),
+                          ],
                         ),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(foregroundColor: color),
-                          onPressed: () => onAdd(account),
-                          icon: const Icon(Icons.add_rounded, size: 16),
-                          label: const Text('추가'),
-                        ),
+                        for (final d in hs) ...[
+                          const Gap(8),
+                          _HoldingRow(
+                              d: d,
+                              rate: rate,
+                              color: color,
+                              onEdit: () => onEdit(d),
+                              onDelete: () => onDelete(d)),
+                        ],
                       ],
                     ),
-                    for (final d in hs) ...[
-                      const Gap(8),
-                      _HoldingRow(
-                          d: d,
-                          rate: rate,
-                          onEdit: () => onEdit(d),
-                          onDelete: () => onDelete(d)),
-                    ],
-                  ],
-                );
-              }),
+                  );
+                },
+              ),
             ],
           ],
         ),
@@ -519,21 +610,27 @@ class _OwnerSection extends StatelessWidget {
 class _HoldingRow extends StatelessWidget {
   final DividendHolding d;
   final double rate;
+  final Color color; // 사람 색 — 끄는 동안 따라오는 이름표 테두리
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   const _HoldingRow(
-      {required this.d, required this.rate, required this.onEdit, required this.onDelete});
+      {required this.d,
+      required this.rate,
+      required this.color,
+      required this.onEdit,
+      required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
-    final color = d.isUsd ? AppColors.primary : AppColors.sky;
+    final marketColor = d.isUsd ? AppColors.primary : AppColors.sky;
     return Row(
       children: [
+        _DragHandle(d: d, color: color),
         CircleAvatar(
           radius: 16,
-          backgroundColor: color.withValues(alpha: 0.15),
+          backgroundColor: marketColor.withValues(alpha: 0.15),
           child: Text(d.ticker.characters.first,
-              style: TextStyle(color: color, fontWeight: FontWeight.w800)),
+              style: TextStyle(color: marketColor, fontWeight: FontWeight.w800)),
         ),
         const Gap(12),
         Expanded(
@@ -573,6 +670,56 @@ class _HoldingRow extends StatelessWidget {
         ),
         RecordMenu(onEdit: onEdit, onDelete: onDelete),
       ],
+    );
+  }
+}
+
+/// 끌어서 옮기는 손잡이. 줄 전체를 끌게 하면 폰에서 스크롤과 싸운다(책 화면과 같게). 끄는 동안 종목 이름이 따라온다.
+class _DragHandle extends StatelessWidget {
+  final DividendHolding d;
+  final Color color;
+  const _DragHandle({required this.d, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final handle = Padding(
+      padding: const EdgeInsets.fromLTRB(0, 8, 6, 8),
+      child: Icon(Icons.drag_indicator_rounded,
+          size: 20, color: AppColors.textFaint.withValues(alpha: 0.8)),
+    );
+    return MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: Draggable<DividendHolding>(
+        data: d,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: Material(
+          color: Colors.transparent,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 280),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: color),
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4)),
+              ],
+            ),
+            child: Text(d.ticker,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: AppFont.label,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary)),
+          ),
+        ),
+        childWhenDragging: Opacity(opacity: 0.3, child: handle),
+        child: handle,
+      ),
     );
   }
 }

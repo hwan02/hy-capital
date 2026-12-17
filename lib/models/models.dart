@@ -615,6 +615,21 @@ class DividendHolding {
 
   bool get isUsd => market == '미장';
 
+  /// 다른 사람·계좌로 옮긴 모습 — 끌어다 놓은 뒤 저장 결과가 오기 전에 먼저 보인다.
+  DividendHolding movedTo(String owner, String account) => DividendHolding(
+        id: id,
+        ticker: ticker,
+        market: market,
+        purchasePrice: purchasePrice,
+        price: price,
+        shares: shares,
+        annualYield: annualYield,
+        symbol: symbol,
+        owner: owner,
+        account: account,
+        createdAt: createdAt,
+      );
+
   // ── 원(native) 통화 기준 총액: 주당 값 × 수량 ──
   double get marketValue => price * shares; // 총 평가금액
   double get purchaseValue => purchasePrice * shares; // 총 매입금액
