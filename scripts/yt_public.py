@@ -23,6 +23,14 @@ CHANNELS = {
     '사실은요': 'https://www.youtube.com/@sasileunyo',  # 2026-12-16 추가
     '포커스온': 'https://www.youtube.com/@focuson_kr',  # 유튜브 이름은 «포커스_온»
 }
+# 공개 RSS(최근 영상과 조회수)용 채널 id — 채널 페이지 canonical 주소에서 읽은 값.
+CHANNEL_IDS = {
+    '생명의 순간': 'UCElZ-4Tr1coUU3vnNdJWB3Q',
+    '요정다이어리': 'UCQgEHIS4CHbIV_R8PbuPOGg',
+    '정치실검': 'UCwyTzAvBjeDVhWfe6Q4nIkA',
+    '사실은요': 'UCoHrJGVx0F-XVu8R47fuyaw',
+    '포커스온': 'UCZY581Uk9vw2-ycfEc_aO6Q',
+}
 UNIT = {'': 1, '천': 1000, '만': 10000, '억': 100000000}
 # 프로필 사진 파일 이름 — 앱 lib/features/shorts/shorts_ypp.dart 의 _avatars 와 같게.
 AVATARS = {'생명의 순간': 'life', '요정다이어리': 'fairy', '정치실검': 'politics',
@@ -51,6 +59,43 @@ def subs_now():
         if r:
             out[name] = r
     return out
+
+
+def latest(name):
+    """공개 RSS 의 가장 최근 영상 {id, title, views, at} 또는 None. 예약·비공개는 RSS 에 안 나온다."""
+    import html
+    cid = CHANNEL_IDS.get(name)
+    if not cid:
+        return None
+    x = urllib.request.urlopen(urllib.request.Request(
+        'https://www.youtube.com/feeds/videos.xml?channel_id=' + cid, headers={'User-Agent': 'Mozilla/5.0'}),
+        timeout=20).read().decode('utf-8', 'replace')
+    if '<entry>' not in x:
+        return None
+    e = x.split('<entry>')[1]
+    vid = re.search(r'<yt:videoId>([^<]+)<', e)
+    title = re.search(r'<title>([^<]*)</title>', e)
+    at = re.search(r'<published>([^<]+)<', e)
+    views = re.search(r'views="(\d+)"', e)
+    if not vid:
+        return None
+    return {'id': vid.group(1), 'title': html.unescape(title.group(1)) if title else '',
+            'views': int(views.group(1)) if views else 0, 'at': at.group(1) if at else None}
+
+
+def update_latest(t, call):
+    """shorts_channels.latest_video 를 고친다(0101). 못 읽은 채널 이름들."""
+    miss = []
+    for name in CHANNEL_IDS:
+        try:
+            v = latest(name)
+        except Exception:  # noqa: BLE001
+            v = None
+        if not v:
+            miss.append(name)
+            continue
+        call('PATCH', '/rest/v1/shorts_channels?name=eq.' + urllib.parse.quote(name), t, {'latest_video': v})
+    return miss
 
 
 def update(t, call):
@@ -101,4 +146,7 @@ if __name__ == '__main__':
         sys.exit(0)
     for n, (s, step) in subs_now().items():
         print(f'{n}: {s:,}명 (±{step / 2:g})')
+    for n in CHANNEL_IDS:
+        v = latest(n)
+        print(f'{n} 최근: {v["views"]:,}회 {v["at"]} {v["title"]}' if v else f'{n} 최근: 못 읽음')
     sys.exit(0)

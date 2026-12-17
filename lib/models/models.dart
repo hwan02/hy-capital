@@ -161,6 +161,9 @@ class ShortsChannel {
   final int subscribers;
   final DateTime? statsAt;
 
+  /// 가장 최근에 올린 영상(0101) — scripts/yt_public.py 가 공개 RSS 에서 채운다.
+  final LatestVideo? latestVideo;
+
   ShortsChannel({
     required this.id,
     required this.name,
@@ -176,6 +179,7 @@ class ShortsChannel {
     required this.monthlyTarget,
     this.subscribers = 0,
     this.statsAt,
+    this.latestVideo,
   });
 
   factory ShortsChannel.fromMap(Map<String, dynamic> m) => ShortsChannel(
@@ -193,7 +197,28 @@ class ShortsChannel {
         monthlyTarget: _d(m['monthly_target']),
         subscribers: _i(m['subscribers']),
         statsAt: _date(m['stats_at']),
+        latestVideo: LatestVideo.fromMap(m['latest_video']),
       );
+}
+
+class LatestVideo {
+  final String id;
+  final String title;
+  final int views;
+  final DateTime? at;
+  LatestVideo({required this.id, required this.title, required this.views, this.at});
+
+  static LatestVideo? fromMap(dynamic m) {
+    if (m is! Map || m['id'] == null) return null;
+    return LatestVideo(
+      id: m['id'] as String,
+      title: (m['title'] as String?) ?? '',
+      views: _i(m['views']),
+      at: m['at'] == null ? null : DateTime.tryParse(m['at'] as String)?.toLocal(),
+    );
+  }
+
+  String get url => 'https://www.youtube.com/shorts/$id';
 }
 
 class LandProject {

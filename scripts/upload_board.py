@@ -487,6 +487,12 @@ def run_quick(t, c, tab=''):
                 notes.append('유튜브 구독자 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001
             notes.append('유튜브 구독자를 못 읽음')
+        try:  # 채널마다 가장 최근 영상 조회수(공개 RSS) — 2026-12-18
+            miss = yt_public.update_latest(t, yp.call)
+            if miss:
+                notes.append('최근 영상 못 읽음: ' + ', '.join(miss))
+        except Exception:  # noqa: BLE001
+            notes.append('최근 영상 조회수를 못 읽음')
     push(t, board())
     done(t, c['id'], True, '\n'.join(['·'.join(read) + ' 최신으로 바꿈'] + notes))
 

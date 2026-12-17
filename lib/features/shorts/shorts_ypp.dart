@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
 import '../../core/format/formatters.dart';
@@ -195,7 +196,49 @@ class _ChannelCard extends StatelessWidget {
             ),
           ),
         ]),
+        if (c.ch.latestVideo case final v?) ...[
+          const Gap(10),
+          _Latest(v, color: color),
+        ],
       ]),
+    );
+  }
+}
+
+/// 가장 최근에 올린 영상 — 제목과 조회수. 누르면 그 영상.
+class _Latest extends StatelessWidget {
+  final LatestVideo v;
+  final Color color;
+  const _Latest(this.v, {required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final at = v.at;
+    return Material(
+      color: AppColors.surfaceAlt.withValues(alpha: 0.6),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => launchUrl(Uri.parse(v.url), webOnlyWindowName: '_blank'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(at == null ? '최근 업로드' : '최근 업로드 ${Dates.md(at)}',
+                    style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+                Text(v.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: AppFont.label, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+            const Gap(10),
+            Text('${Won.compact(v.views.toDouble())}회',
+                style: TextStyle(fontSize: AppFont.title, fontWeight: FontWeight.w800, color: color)),
+          ]),
+        ),
+      ),
     );
   }
 }
