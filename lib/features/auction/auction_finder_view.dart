@@ -266,11 +266,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           if (i < 0) continue;
           final k = '${a.appZoneKinds[i]}|${a.appZoneStages[i]}';
           stageCnt[k] = (stageCnt[k] ?? 0) + 1;
-          stageInfo[k] ??= (
-            '${a.appZoneKinds[i] == '모아타운' ? '모아' : '신통'}·${a.appStageLabel(i)}',
-            a.appUnionDone(i),
-            a.appZoneKinds[i] == '모아타운' ? a.appZoneStages[i] : 100 + a.appZoneStages[i],
-          );
+          stageInfo[k] ??= (a.appStageLabel(i), a.appUnionDone(i), a.appZoneStages[i]);
         }
         // 고른 칩은 숫자가 0이 돼도 남긴다(안 보이면 풀 수가 없다).
         for (final k in _stages) {
@@ -280,14 +276,19 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           final sin = kind == '신통기획';
           stageCnt[k] = 0;
           stageInfo[k] = (
-            '${sin ? '신통' : '모아'}·${(sin ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? '미정'}',
+            (sin ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? '미정',
             st >= (sin ? 8 : 9),
-            sin ? 100 + st : st,
+            st,
           );
         }
         final stageKeys = [
           for (final k in stageCnt.keys) (k, stageInfo[k]!.$1, stageCnt[k]!, stageInfo[k]!.$2),
         ]..sort((x, y) => stageInfo[x.$1]!.$3.compareTo(stageInfo[y.$1]!.$3));
+        // 모아·신통을 같이 고르면 칩이 한 줄에 섞여 보였다 — 종류마다 줄을 나눈다(2026-12-17 사용자).
+        final stageRows = {
+          for (final kind in const ['모아타운', '신통기획'])
+            kind: [for (final s in stageKeys) if (s.$1.startsWith('$kind|')) s],
+        };
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           GlassCard(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
@@ -323,13 +324,14 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                   _chip('국가 지자체 금융기관 경매는 남기기', _keepExempt, () => _keepExempt = !_keepExempt,
                       color: AppColors.primary),
               ]),
-              if (stageKeys.isNotEmpty)
-                _row('', [
-                  for (final k in stageKeys)
-                    _chip('${k.$2} ${k.$3}', _stages.contains(k.$1),
-                        () => _stages.contains(k.$1) ? _stages.remove(k.$1) : _stages.add(k.$1),
-                        color: k.$4 ? AppColors.rose : AppColors.violet, small: true),
-                ]),
+              for (final e in stageRows.entries)
+                if (e.value.isNotEmpty)
+                  _row(e.key == '모아타운' ? '모아 단계' : '신통 단계', [
+                    for (final k in e.value)
+                      _chip('${k.$2} ${k.$3}', _stages.contains(k.$1),
+                          () => _stages.contains(k.$1) ? _stages.remove(k.$1) : _stages.add(k.$1),
+                          color: k.$4 ? AppColors.rose : AppColors.violet, small: true),
+                  ]),
               _row('방', [
                 _chip('전체', _rooms == 0, () => _rooms = 0),
                 _chip('2룸+', _rooms == 2, () => _rooms = 2),
