@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/models.dart';
 import '../../models/custom.dart';
 import '../supabase/supabase_providers.dart';
+import 'calendar_link.dart';
 import 'fx_provider.dart';
 
 /// 각 테이블을 조회하는 FutureProvider 모음.
@@ -136,6 +138,7 @@ class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
 
   Future<void> _save(int id, AuctionMark? mark) async {
     final sb = ref.read(supabaseProvider);
+    final before = state.value?[id]?.status;
     final cur = {...(state.value ?? const <int, AuctionMark>{})};
     mark == null ? cur.remove(id) : cur[id] = mark;
     state = AsyncData(cur);
@@ -153,6 +156,25 @@ class AuctionMarks extends AsyncNotifier<Map<int, AuctionMark>> {
     } catch (_) {
       ref.invalidateSelf();
       rethrow;
+    }
+    if (mark?.status != before) _calendar = _calendar.then((_) => _linkCalendar(id, mark, before));
+  }
+
+  /// 달력 맞추기를 한 줄로 세운다 — 눌렀다 바로 또 누르면 앞 칸이 생기기 전에 뒤가 칸을 못 찾는다.
+  Future<void> _calendar = Future.value();
+
+  /// 경공매 달력의 이번 회차 칸도 같은 표시로(calendar_link.dart). 실패해도 표시는 그대로 두고,
+  /// 빠진 회차는 매일 아침 동기화(scripts/sync_auction_market.py «calendar»)가 채운다.
+  Future<void> _linkCalendar(int id, AuctionMark? mark, String? before) async {
+    final a = ref.read(marketAuctionsProvider).value?.where((x) => x.id == id).firstOrNull;
+    if (a == null) return;
+    try {
+      final items = await ref.read(saleItemsProvider.future);
+      final changed = await linkMarkToCalendar(ref.read(supabaseProvider), items, a,
+          status: mark?.status, before: before, memo: mark?.memo);
+      if (changed) ref.invalidate(saleItemsProvider);
+    } catch (e) {
+      debugPrint('달력 연동 실패 — $e');
     }
   }
 }

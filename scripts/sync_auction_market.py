@@ -6,6 +6,7 @@
 
 단계 (기본은 전부, 이미 한 것은 건너뛴다)
   list   행크 목록 → auction_market (감정가·최저가·면적·연식·특이사항 …)
+  calendar 앱에서 관심·입찰예정을 단 물건의 지금 회차(유찰·변경 뒤 새 매각기일) → 경공매 달력 sale_items
   price  행크 시세 API → 공주가·같은 건물 공주가 범위·세대수·반경 1km 정비사업 (주거용만, 7일 지나면 다시)
   detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
@@ -605,6 +606,86 @@ def marked_ids(token):
             if r["id"] < ONBID_ID]
 
 
+_ITEM_NO = re.compile(r'\(\d+\)$')
+
+
+def _sale_case(a):
+    """행크 사건번호 → 달력 사건번호. 경매 2025-11248(2) → 2025타경11248(2), 공매는 그대로."""
+    c = (a['case_no'] or '').strip()
+    return c if a['id'] >= ONBID_ID else re.sub(r'^(\d{4})-', r'\1타경', c)
+
+
+def _sale_addr(a):
+    """달력 주소 — 뒤에 붙은 도로명 «(서울 양천구 오목로15길 26)»을 뗀다."""
+    return re.sub(r'\s*\(서울[^()]*\)\s*$', '', a['address'] or '').strip()
+
+
+def _same_auction(s, a):
+    """달력 칸 s 가 경매 a 인가(회차 상관없이). 앱 lib/core/data/calendar_link.dart isSameAuction 과 같은 기준."""
+    m = re.search(r'/search/auction/(\d+)', s.get('url') or '')
+    if m:
+        return int(m.group(1)) == a['id']
+    mine = _sale_case(a)
+    if _ITEM_NO.sub('', s['case_no']) != _ITEM_NO.sub('', mine):
+        return False
+    parts = (s.get('address') or '').split()
+    if a.get('gu') and len(parts) > 1 and parts[1] != a['gu']:
+        return False
+    if not _ITEM_NO.search(mine):
+        return True
+    if _ITEM_NO.search(s['case_no']):
+        return s['case_no'] == mine
+    p = _sale_addr(a).split()
+    return len(p) < 4 or f'{p[2]} {p[3]}' in (s.get('address') or '')
+
+
+def step_calendar(token):
+    """찾기·공주가 1억 이하에서 관심·입찰예정을 단 물건의 «지금 회차»를 경공매 달력(sale_items)에 꽂는다.
+
+    2026-12-17 사용자 «경매찾기에서 찾은거 자동으로 경매 달력에 연동이 되고있어? 안되면 되게 만들어».
+    앱은 누를 때 그 회차 칸을 만든다(calendar_link.dart). 여기서는 유찰·변경으로 매각기일이 바뀐 새 회차와
+    앱이 놓친 칸을 넣는다. 이미 있는 칸은 건드리지 않는다(달력에서 바꾼 태그가 먼저).
+    앞 회차 칸을 표시보다 나중에 손봤으면 그 칸 태그를 잇는다 — 달력에서 «패스»했으면 넣지 않는다.
+    «자동 패스»(12/11 일괄 거르기)는 사용자 판단이 아니라 표시를 따른다."""
+    marks = {m['id']: m for m in rest('auction_marks?select=id,status,memo,updated_at&status=in.(관심,입찰예정)',
+                                      token=token)}
+    if not marks:
+        return
+    live = rest('auction_market_v?select=id,case_no,category,gu,dong,address,bid_date,appraisal,min_price,'
+                f'fail_count,zone_names,hank_url&is_live=eq.true&bid_date=gte.{time.strftime("%Y-%m-%d")}'
+                f'&id=in.({",".join(map(str, marks))})', token=token)
+    cal = select_all('sale_items?select=zone,case_no,kind,sale_date,address,tag,url,memo,updated_at', token)
+    uid, rows = _uid(token), []
+    for a in live:
+        same = sorted((s for s in cal if _same_auction(s, a)), key=lambda s: s['sale_date'])
+        if not a['bid_date'] or any(s['sale_date'] == a['bid_date'] for s in same):
+            continue
+        prev = ([s for s in same if s['sale_date'] < a['bid_date']] or [None])[-1]
+        m = marks[a['id']]
+        tag = m['status']
+        if prev and prev['tag'] and prev['updated_at'] > m['updated_at'] and '자동 패스' not in (prev['memo'] or ''):
+            tag = prev['tag']
+        if tag == '패스':
+            continue
+        zone = next((z.replace('(행크)', '').strip() for z in a['zone_names'] or [] if z.replace('(행크)', '').strip()),
+                    a['dong'] or a['gu'] or '')
+        onbid = a['id'] >= ONBID_ID
+        rows.append({
+            'user_id': uid, 'zone': prev['zone'] if prev else zone,
+            'case_no': prev['case_no'] if prev else _sale_case(a), 'source': '공매' if onbid else '경매',
+            'kind': prev['kind'] if prev else a['category'],
+            'appraisal': a['appraisal'] or 0, 'min_price': a['min_price'] or 0, 'fails': a['fail_count'] or 0,
+            'sale_date': a['bid_date'], 'address': prev['address'] if prev else _sale_addr(a),
+            'tag': tag, 'memo': m['memo'],
+            'url': (prev and prev['url']) or (None if onbid else a['hank_url']),
+        })
+        print(f'  달력 새 칸: {rows[-1]["case_no"]} {a["bid_date"]} {tag}', flush=True)
+    if rows:
+        rest('sale_items?on_conflict=user_id,case_no,address,sale_date', 'POST', rows, token,
+             'resolution=ignore-duplicates,return=minimal')
+    print(f'calendar: 관심·입찰예정 {len(live)}건 중 달력에 새 회차 {len(rows)}칸', flush=True)
+
+
 def step_detail(page, token, limit, max_age_days=3, ids=None):
     """ids 를 주면 그 물건만 지금 읽는다(나이·입찰일 상관없이).
 
@@ -789,7 +870,7 @@ def notify(text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--page')
-    ap.add_argument('--steps', default='list,price,realty,detail,onbid,zones,hank,rooms')
+    ap.add_argument('--steps', default='list,calendar,price,realty,detail,onbid,zones,hank,rooms')
     ap.add_argument('--rooms-scope', default='zone', choices=['zone', 'all'],
                     help='zone: 정비구역 안 빌라만(기본) · all: 빌라 전부')
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
@@ -817,6 +898,8 @@ def run(a):
     t0 = time.time()
     if 'list' in steps:
         step_list(page, token)
+    if 'calendar' in steps:  # 관심·입찰예정 물건의 새 회차 → 경공매 달력
+        step_calendar(token)
     if 'price' in steps:
         step_price(page, token)
     if 'realty' in steps:  # 아직 안 본 주거용 전부 → 공주가격알리미 호 코드·공주가 (scripts/realty_price.py)
