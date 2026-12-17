@@ -10,7 +10,9 @@
   price  행크 시세 API → 공주가·같은 건물 공주가 범위·세대수·반경 1km 정비사업 (주거용만, 7일 지나면 다시)
   detail 행크 상세 → 임차인(대항력·보증금·인수 분석)·말소기준·인수 등기·건물(세대·주차·승강기·위반)·
          지역 낙찰가율·방 수(건물현황 글)·감정평가서 주소 (주거용, 3일 지나면 다시). 초당 4건쯤.
-         행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건, 입찰 가까운 순.
+         행크가 800건쯤 뒤로 늦추므로 한 번에 --detail-limit(기본 700)건. 관심·입찰예정 → 빌라 → 나머지,
+         각각 입찰 가까운 순. price 보다 먼저 돈다 — 시세 API 가 한 건 6초라 price 3천 건 뒤에는
+         상세가 거의 안 돌아, 진행 중 빌라 1,795건 중 1,386건이 «인수 보증금»을 몰랐다(2026-12-17).
   onbid  행크 공매 상세 → 앱 파일 저장소 knowledge/<user id>/onbid/<id>.json (주거용 공매, 3일 지나면 다시).
          공매재산명세서의 표(배분요구·채권신고, 등기, 임대차, 점유)라 앱 «공매분석» 버튼이 그 물건 권리분석을 채운다.
   zones  서울도시공간포털 지도 → parcel_zones (처음 보는 필지만) + 포털 목록으로 추진단계 + 필지 좌표(lat/lng)
@@ -695,9 +697,11 @@ def step_detail(page, token, limit, max_age_days=3, ids=None):
     if ids is None:
         cats = ','.join(f'"{c}"' for c in HOUSING)
         since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
-        rest_ids = [r['id'] for r in select_all(
-            f'auction_market?select=id&category=in.({cats})&gone_at=is.null&auction_type=eq.경매'
-            f'&or=(rights_at.is.null,rights_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)]
+        rows = select_all(
+            f'auction_market?select=id,category&category=in.({cats})&gone_at=is.null&auction_type=eq.경매'
+            f'&or=(rights_at.is.null,rights_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)
+        # 빌라 먼저(경매 찾기 기본 종류) — 정렬은 안정적이라 각 묶음 안은 입찰 가까운 순 그대로.
+        rest_ids = [r['id'] for r in sorted(rows, key=lambda r: r['category'] != '다세대/빌라')]
         day = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 86400))
         mk = marked_ids(token)
         mine = [r['id'] for r in rest(
@@ -900,16 +904,16 @@ def run(a):
         step_list(page, token)
     if 'calendar' in steps:  # 관심·입찰예정 물건의 새 회차 → 경공매 달력
         step_calendar(token)
+    if 'detail' in steps:  # price 보다 먼저 — 행크가 늦추기 전에 임차인·등기를 읽는다(2026-12-17)
+        ids = None
+        if a.ids:
+            ids = marked_ids(token) if a.ids == 'marked' else [int(x) for x in a.ids.split(',')]
+        step_detail(page, token, a.detail_limit, ids=ids)
     if 'price' in steps:
         step_price(page, token)
     if 'realty' in steps:  # 아직 안 본 주거용 전부 → 공주가격알리미 호 코드·공주가 (scripts/realty_price.py)
         from realty_price import step_realty
         step_realty(token, all_=True)
-    if 'detail' in steps:
-        ids = None
-        if a.ids:
-            ids = marked_ids(token) if a.ids == 'marked' else [int(x) for x in a.ids.split(',')]
-        step_detail(page, token, a.detail_limit, ids=ids)
     if 'onbid' in steps:
         step_onbid(page, token)
     if 'zones' in steps:
