@@ -2543,18 +2543,22 @@ class MarketAuction {
 
   /// 조합설립인가가 난 뒤 단계 — 지도 단계 글 또는 [radius] 안 가장 가까운 앱 구역.
   /// [keys](모아·신통·재개발…)를 주면 그 종류 구역만 본다 — 모아만 고르면 옆 신통 단계로 빠지지 않게.
+  ///   지도에서 이 필지가 실제로 든 사업은 종류를 가리지 않고 본다. 모아타운 안 가로주택(A1·A2…)
+  ///   조합이 실제 사업 단위라, «모아»만 골라도 그 가로주택이 조합설립인가면 승계 제한이다
+  ///   (2026-12-17 대조동 호안빌 2026-50436: 모아 «관리지역고시» 안 가로주택 A2 «조합설립인가»가 걸러지지 않았다).
+  ///   [radius] < 0(반경 안 씀)이면 지도 경계 안 모아·신통만, 그 앱 구역은 300m 안 같은 종류로 찾는다(_stageIdx 와 같은 규칙).
   bool unionDone(int radius, [Set<String> keys = const {}]) {
     for (var i = 0; i < zoneStages.length; i++) {
       final k = i < zoneKinds.length ? zoneKey(zoneKinds[i]) : null;
-      if (k == null || (keys.isNotEmpty && !keys.contains(k))) continue;
+      if (k == null) continue;
       if (stageTextUnionDone(zoneStages[i])) return true;
     }
     final kinds = {
-      if (keys.isEmpty || keys.contains('모아')) '모아타운',
-      if (keys.isEmpty || keys.contains('신통')) '신통기획',
+      if ((keys.isEmpty || keys.contains('모아')) && (radius >= 0 || mapMoa)) '모아타운',
+      if ((keys.isEmpty || keys.contains('신통')) && (radius >= 0 || mapSintong)) '신통기획',
     };
     if (kinds.isEmpty) return false;
-    final i = nearestApp(radius, kinds);
+    final i = nearestApp(radius >= 0 ? radius : 300, kinds);
     return i >= 0 && appUnionDone(i);
   }
 

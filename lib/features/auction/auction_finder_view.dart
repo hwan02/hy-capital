@@ -569,10 +569,13 @@ List<(String, bool)> _zoneTags(MarketAuction a, Set<String> keys, List<String> s
   final done = <String>{};
   for (var i = 0; i < a.zoneNames.length; i++) {
     final k = i < a.zoneKinds.length ? MarketAuction.zoneKey(a.zoneKinds[i]) : null;
-    if (k == null || !want(k) || done.contains('$k|${a.zoneNames[i]}')) continue;
-    done.add('$k|${a.zoneNames[i]}');
+    if (k == null || done.contains('$k|${a.zoneNames[i]}')) continue;
     var stage = i < a.zoneStages.length ? a.zoneStages[i] : '';
     var blocked = MarketAuction.stageTextUnionDone(stage);
+    // 숨긴 종류(가로·재개발·재건축)도 조합설립인가 뒤면 보인다 — 모아타운 안 가로주택 조합이 실제 사업이라,
+    // 숨기면 «모아 · 관리계획 승인»만 보이고 승계 제한이 가려진다(2026-12-17 대조동 호안빌).
+    if (!want(k) && !blocked) continue;
+    done.add('$k|${a.zoneNames[i]}');
     if (k == '모아' || k == '신통') {
       final j = _appFor(a, a.zoneNames[i], k == '모아' ? '모아타운' : '신통기획');
       if (j >= 0) {
