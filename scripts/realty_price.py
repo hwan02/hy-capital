@@ -294,6 +294,13 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
         if not hit and under:  # 지하 호를 «101»처럼 올린 단지 — 전용면적이 맞을 때만
             hit = _by_floor(_match(units, dong, ho, under, strict_under=False), floor)
             g, why = pick(hit, True)
+            if not g and hit and bldg_sqm and not any(_ho_key(h['name'])[2] for _, _, h in units):
+                # 2026-12-17 다온빌 비101(41㎡)·스카이뷰 비101(179㎡): 단지 목록에 지하 호가 하나도 없고 같은 번호
+                # 지상 호는 면적이 다르다 → 지하 호는 알리미에 안 올라 있다(공주가 미공시). «미확인» 말고 «없음».
+                areas = [x and x.get('rp_area') for x in (_price(*y, base) for y in hit)]
+                if areas and all(a and _area_ok(a, bldg_sqm) is False for a in areas):
+                    return None, (f'알리미에 이 호 없음 — 지하 호가 알리미 목록에 없다 '
+                                  f'(같은 번호 지상 호 전용 {", ".join(map(str, areas))}㎡ ≠ {bldg_sqm}㎡)')
         if not hit and floor and not under and ho.isdigit() and len(ho) <= 2:
             # «제2층 제2호» — 알리미에는 «202»로 올라 있다(화곡로얄라동 459-11)
             hit = _match(units, dong, f'{floor}{int(ho):02d}', under)
