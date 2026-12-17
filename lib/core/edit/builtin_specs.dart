@@ -235,7 +235,7 @@ const dividendSpec = BuiltinSpec(
   fields: [
     FieldSpec(key: 'ticker', label: '종목', type: FieldType.text, required: true),
     FieldSpec(key: 'owner', label: '누구', type: FieldType.select, required: true,
-        options: ['공용', '와이프', '남편']),
+        options: ['와이프', '남편']),
     FieldSpec(key: 'account', label: '계좌', type: FieldType.select, required: true,
         options: ['일반', '연금', 'ISA', 'IRP']),
     FieldSpec(key: 'market', label: '시장', type: FieldType.select, required: true,

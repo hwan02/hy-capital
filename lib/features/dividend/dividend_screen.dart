@@ -381,18 +381,19 @@ class _PortfolioPie extends StatelessWidget {
   }
 }
 
-const _owners = ['공용', '와이프', '남편'];
+// 공용은 뺐다(12/17 «공용 ISA를 굳이 할 필요없겠다 … 공용은 없애줘»). 다른 사람으로 들어간 종목이 남아 있으면
+// 그 사람 칸이 따로 붙는다(_OwnerBoard).
+const _owners = ['와이프', '남편'];
 const _ownerColor = {
   '공용': AppColors.gold,
   '와이프': AppColors.rose,
   '남편': AppColors.sky,
 };
-// 공용은 ISA만, 와이프는 일반 · 연금 · ISA · IRP, 남편은 일반 · 연금 · IRP(12/17 «연금 IRP는 각각 칸을 나누어줘»
-// → «IRP를 제일 밑으로» → «공용 ISA로 바꾸고 남편 ISA는 빼줘»). 목록에 없는 계좌의 종목은 칸이 따로 붙는다.
+// 둘 다 일반 · 연금 · ISA · IRP(12/17 «연금 IRP는 각각 칸을 나누어줘» → «IRP를 제일 밑으로»
+// → «남편에 ISA 넣고»). 목록에 없는 계좌의 종목은 칸이 따로 붙는다.
 const _ownerAccounts = {
-  '공용': ['ISA'],
   '와이프': ['일반', '연금', 'ISA', 'IRP'],
-  '남편': ['일반', '연금', 'IRP'],
+  '남편': ['일반', '연금', 'ISA', 'IRP'],
 };
 
 // ── 최종 합산 자산 ───────────────────────────────────────────
@@ -449,7 +450,7 @@ class _TotalHero extends StatelessWidget {
   }
 }
 
-// ── 공용 · 와이프 · 남편 ─────────────────────────────────────
+// ── 와이프 · 남편 ─────────────────────────────────────────
 // 종목 왼쪽 손잡이를 끌어 다른 사람·계좌 칸에 놓으면 옮길지 복사할지 묻는다(2026-12-17 주인: «공용 와이프 남편
 // 배당금 쪽에 드래그앤 드랍으로 옮길수있게» → «드래그앤 드롭하면 복사할껀지 옮길건지 물어봐줘», 같은 ETF를 다른
 // 계좌에서도 샀다). 옮기면 바로 그 칸에 보이고 저장이 실패하면 되돌린다. 복사는 그 칸으로 채운 추가 폼을 연다.
@@ -525,10 +526,15 @@ class _OwnerBoardState extends ConsumerState<_OwnerBoard> {
       for (final d in widget.holdings)
         if (_moved[d.id] case (final o, final a)) d.movedTo(o, a) else d,
     ];
+    final owners = [
+      ..._owners,
+      for (final o in holdings.map((d) => d.owner).toSet())
+        if (!_owners.contains(o)) o,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final owner in _owners)
+        for (final owner in owners)
           _OwnerSection(
             owner: owner,
             rate: widget.rate,
@@ -563,12 +569,13 @@ class _OwnerSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _ownerColor[owner]!;
+    final color = _ownerColor[owner] ?? AppColors.gold;
+    final listed = _ownerAccounts[owner] ?? const <String>[];
     final accounts = [
-      ..._ownerAccounts[owner]!,
+      ...listed,
       // 목록에 없는 계좌로 들어간 종목도 빠뜨리지 않는다.
       for (final a in holdings.map((d) => d.account).toSet())
-        if (!_ownerAccounts[owner]!.contains(a)) a,
+        if (!listed.contains(a)) a,
     ];
     double value(Iterable<DividendHolding> hs) =>
         hs.fold(0.0, (s, d) => s + d.krw(d.marketValue, rate));

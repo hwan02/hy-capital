@@ -47,10 +47,10 @@ void main() {
   DividendHolding holding({DateTime? createdAt}) => DividendHolding(
       id: 'a', ticker: '가상배당A', market: '국장',
       purchasePrice: 10000, price: 10000, shares: 10, annualYield: 6,
-      owner: '공용', account: 'ISA', createdAt: createdAt);
+      owner: '남편', account: 'ISA', createdAt: createdAt);
 
-  // ISA 칸은 공용 · 와이프에만 있다(남편은 없음) — 두 번째가 와이프.
-  Finder wifeIsa() => find.text('ISA').at(1);
+  // ISA 칸은 와이프 · 남편 순 — 첫 번째가 와이프.
+  Finder wifeIsa() => find.text('ISA').first;
 
   Future<void> dragTo(WidgetTester t, Finder target) async {
     final g = await t.startGesture(t.getCenter(find.byIcon(Icons.drag_indicator_rounded)));
@@ -70,7 +70,9 @@ void main() {
     final row = find.text('가상배당A').last;
     final wifeTop = t.getTopLeft(find.text('와이프').last).dy;
     final husbandTop = t.getTopLeft(find.text('남편').last).dy;
-    expect(t.getTopLeft(row).dy, lessThan(wifeTop)); // 처음엔 공용
+    expect(t.getTopLeft(row).dy, greaterThan(husbandTop)); // 처음엔 남편 ISA
+    expect(wifeTop, lessThan(husbandTop));
+    expect(find.text('공용'), findsNothing); // 공용 칸은 없다
 
     await dragTo(t, isa);
     expect(find.text('옮길까요, 복사할까요?'), findsOneWidget);
@@ -159,7 +161,7 @@ void main() {
         id: id, ticker: '가상배당A', market: '국장', symbol: '000001',
         purchasePrice: 10000, price: 10000, shares: shares, annualYield: 6,
         owner: owner, account: account);
-    await pump(t, [h('a', '공용', 'ISA', 10), h('b', '남편', '연금', 30)]);
+    await pump(t, [h('a', '와이프', 'ISA', 10), h('b', '남편', '연금', 30)]);
     // 원형 범례 한 줄 + 종목 줄 두 개
     expect(find.text('가상배당A'), findsNWidgets(3));
     expect(find.text('100%'), findsOneWidget); // 범례 비율 — 한 칸이라 100%
@@ -187,5 +189,14 @@ void main() {
       final v = await withDividendQuote(sb, {'symbol': 'AGNC'});
       expect(v.containsKey('market_value'), isFalse);
     });
+  });
+
+  testWidgets('공용 칸은 없다 — 공용으로 남은 종목이 있으면 그 칸만 따로 붙는다', (t) async {
+    await pump(t, [
+      DividendHolding(
+          id: 'z', ticker: '가상배당Z', market: '국장', symbol: '000009',
+          purchasePrice: 1, price: 1, shares: 1, annualYield: 1, owner: '공용', account: 'ISA'),
+    ]);
+    expect(find.text('공용'), findsWidgets);
   });
 }
