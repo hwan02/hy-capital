@@ -16,7 +16,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 void main() {
   late List<Map<String, dynamic>> patches;
 
-  Future<void> pump(WidgetTester t, List<DividendHolding> holdings) async {
+  Future<void> pump(WidgetTester t, List<DividendHolding> holdings,
+      {List<MonthlyEntry> entries = const []}) async {
     patches = [];
     final sb = SupabaseClient(
       'https://x.supabase.co',
@@ -35,7 +36,7 @@ void main() {
       overrides: [
         supabaseProvider.overrideWithValue(sb),
         usdKrwProvider.overrideWith((ref) async => 1400),
-        monthlyEntriesProvider('dividend').overrideWith((ref) async => const []),
+        monthlyEntriesProvider('dividend').overrideWith((ref) async => entries),
         dividendProvider.overrideWith((ref) async => holdings),
       ],
       child: const MaterialApp(home: Scaffold(body: DividendScreen())),
@@ -96,5 +97,30 @@ void main() {
     await t.pump();
     expect(find.text(Dates.ym(mo(-4))), findsNothing);
     expect(find.text('${Dates.ym(mo(4))} 예상'), findsOneWidget);
+  });
+
+  testWidgets('배당 월별 추적 ‹ — 다시 넣기 전 기록도 본다(빈 달은 건너뜀)', (t) async {
+    final now = DateTime.now();
+    DateTime mo(int i) => DateTime(now.year, now.month + i);
+    MonthlyEntry old(int i, String id) => MonthlyEntry(
+        id: id, category: 'dividend', refId: 'gone', month: mo(i), amount: 1, krw: 300000);
+    await pump(t, [holding(createdAt: mo(-1))],
+        entries: [old(-9, 'x'), old(-8, 'y')]);
+
+    // 처음엔 다시 넣은 달부터
+    expect(find.text(Dates.ym(mo(-1))), findsOneWidget);
+    expect(find.text(Dates.ym(mo(-8))), findsNothing);
+
+    await t.tap(find.byIcon(Icons.chevron_left_rounded));
+    await t.pump();
+    expect(find.text(Dates.ym(mo(-8))), findsOneWidget);
+    expect(find.text(Dates.ym(mo(-2))), findsNothing); // 기록 없는 달은 건너뛴다
+
+    await t.tap(find.byIcon(Icons.chevron_left_rounded));
+    await t.pump();
+    expect(find.text(Dates.ym(mo(-9))), findsOneWidget);
+    final left = t.widget<IconButton>(find.ancestor(
+        of: find.byIcon(Icons.chevron_left_rounded), matching: find.byType(IconButton)));
+    expect(left.onPressed, isNull); // 맨 앞
   });
 }

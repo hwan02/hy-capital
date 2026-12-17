@@ -832,9 +832,10 @@ class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
       for (final d in holdings)
         if (d.createdAt != null) DateTime(d.createdAt!.year, d.createdAt!.month)
     ]..sort();
-    // 볼 수 있는 달 전부. 처음엔 이번 달 뒤 3달 예상까지 끝에 오게 보인다.
+    // 볼 수 있는 달 전부. 처음엔 다시 넣은 달부터, 이번 달 뒤 3달 예상까지 보인다.
+    // ‹ 로 그 앞 기록(지운 종목 것)도 본다 — 기록이 없는 달은 건너뛴다.
     final timeline = <({String label, double value, bool estimate})>[];
-    var thisIdx = -1;
+    var thisIdx = -1, firstIdx = 0;
     if (starts.isEmpty) {
       for (final k in byMonth.keys.toList()..sort()) {
         timeline.add((label: k, value: byMonth[k]!, estimate: false));
@@ -842,6 +843,12 @@ class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
     } else {
       final est = holdings.fold(0.0, (s, d) => s + d.krw(d.monthlyDividend, rate));
       final last = DateTime(thisMonth.year, thisMonth.month + 12);
+      for (final k in byMonth.keys.toList()..sort()) {
+        if (k.compareTo(Dates.ym(starts.first)) < 0) {
+          timeline.add((label: k, value: byMonth[k]!, estimate: false));
+        }
+      }
+      firstIdx = timeline.length;
       for (var m = starts.first; !m.isAfter(last); m = DateTime(m.year, m.month + 1)) {
         final k = Dates.ym(m);
         if (m == thisMonth) thisIdx = timeline.length;
@@ -884,7 +891,9 @@ class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
               // 한 번에 보이는 달 — 폰은 6, 넓으면 8.
               final w = c.maxWidth < 520 ? 6 : 8;
               final n = timeline.length < w ? timeline.length : w;
-              final home = thisIdx < 0 ? timeline.length - n : thisIdx + 4 - n;
+              final home = thisIdx < 0
+                  ? timeline.length - n
+                  : (thisIdx + 4 - n < firstIdx ? firstIdx : thisIdx + 4 - n);
               final maxStart = timeline.length - n;
               final start = (home + _shift).clamp(0, maxStart);
               final bars = timeline.sublist(start, start + n);
