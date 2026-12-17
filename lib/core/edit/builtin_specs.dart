@@ -237,7 +237,7 @@ const dividendSpec = BuiltinSpec(
     FieldSpec(key: 'owner', label: '누구', type: FieldType.select, required: true,
         options: ['공용', '와이프', '남편']),
     FieldSpec(key: 'account', label: '계좌', type: FieldType.select, required: true,
-        options: ['일반', '연금·IRP', 'ISA']),
+        options: ['일반', '연금', 'IRP', 'ISA']),
     FieldSpec(key: 'market', label: '시장', type: FieldType.select, required: true,
         options: ['국장', '미장']),
     FieldSpec(key: 'symbol', label: '티커/코드 (국장=6자리 예 441800 · 미장=심볼 예 AGNC)', type: FieldType.text),
