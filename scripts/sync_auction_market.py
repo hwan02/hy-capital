@@ -857,6 +857,28 @@ def save_state(st):
         json.dump(st, fh, ensure_ascii=False)
 
 
+HOST_FILE = 'sync/auction_host.json'  # 앱 파일 저장소 knowledge/<user id>/… — 매시 동기화를 맡은 맥
+
+
+def sync_host():
+    p = subprocess.run(['scutil', '--get', 'ComputerName'], capture_output=True, text=True)
+    return p.stdout.strip() or os.uname().nodename
+
+
+def host_owner(token):
+    """매시 동기화를 맡은 맥 이름. 행크는 한 계정 한 세션이라 두 맥이 같이 돌면 서로 로그아웃시킨다 —
+    --install 한 맥이 맡고, 나머지 맥의 --hourly 는 건너뛴다(다른 곳에서는 원래 맥 작업을 끌 수 없어서, 2026-12-17)."""
+    try:
+        return (_storage(f'object/{ONBID_BUCKET}/{_uid(token)}/{HOST_FILE}', token) or {}).get('host')
+    except urllib.error.HTTPError:
+        return None
+
+
+def claim_host(token):
+    _storage(f'object/{ONBID_BUCKET}/{_uid(token)}/{HOST_FILE}', token,
+             {'host': sync_host(), 'at': NOW()}, 'POST', upsert=True)
+
+
 def hourly_steps(st):
     now = time.time()
     return [s for s in ('list', 'calendar', 'detail', 'price', 'realty', 'onbid', 'zones', 'hank', 'rooms')
@@ -895,7 +917,11 @@ def install():
     dom = f'gui/{os.getuid()}'
     subprocess.run(['launchctl', 'bootout', f'{dom}/{LABEL}'], capture_output=True)
     subprocess.run(['launchctl', 'bootstrap', dom, path], check=True)
+    token = app_token()
+    before = host_owner(token)
+    claim_host(token)
     print(f'깔았다: {path} — 매시 20분. 멈추기: launchctl bootout {dom}/{LABEL}')
+    print(f'매시 동기화를 이 맥({sync_host()})이 맡는다' + (f' — 전에는 {before}' if before and before != sync_host() else ''))
 
 
 def notify(text):
@@ -950,6 +976,11 @@ def run(a):
     steps = hourly_steps(st) if a.hourly else a.steps.split(',')
     lim = HOURLY if a.hourly else {'detail': a.detail_limit}
     token = app_token()
+    if a.hourly:
+        owner = host_owner(token)
+        if owner and owner != sync_host():
+            print(f'── {time.strftime("%m-%d %H:%M")} {owner} 맥이 맡고 있어 건너뜀', flush=True)
+            return
     page = a.page or (find_page() if {'list', 'price', 'detail', 'onbid'} & set(steps) else None)
     t0 = time.time()
     print(f'── {time.strftime("%m-%d %H:%M")} {",".join(steps)}', flush=True)
