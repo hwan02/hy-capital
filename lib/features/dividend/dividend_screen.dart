@@ -725,14 +725,24 @@ class _DragHandle extends StatelessWidget {
 }
 
 /// 월별 추적 — 아무 달이나 종목별 '주당 분배금' 입력 → ×수량(×환율) = 실제 배당.
-class _DividendMonthly extends ConsumerWidget {
+/// ‹ › 로 한 달씩 앞뒤 달을 본다(2026-12-17 주인: «좌우클릭하면 왼쪽 꺼 보게 하거나 오른쪽꺼 보게»).
+/// 가로 스크롤은 쓰지 않는다 — 스와이프가 브라우저 뒤로가기로 먹힌다.
+class _DividendMonthly extends ConsumerStatefulWidget {
   final List<DividendHolding> holdings;
   final List<MonthlyEntry> entries;
   final double rate;
   const _DividendMonthly(
       {required this.holdings, required this.entries, required this.rate});
 
-  Future<void> _input(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<_DividendMonthly> createState() => _DividendMonthlyState();
+}
+
+class _DividendMonthlyState extends ConsumerState<_DividendMonthly> {
+  int _shift = 0; // ‹ › 로 옮긴 달 수(음수 = 앞 달)
+
+  Future<void> _input() async {
+    final holdings = widget.holdings, entries = widget.entries, rate = widget.rate;
     // 1) 기록할 월 선택 (월 전용)
     final picked = await pickMonth(context);
     if (picked == null) return;
@@ -756,7 +766,7 @@ class _DividendMonthly extends ConsumerWidget {
         }
       }
     }
-    if (!context.mounted) return;
+    if (!mounted) return;
     final values = await showRecordForm(context,
         title: '${Dates.ym(month)} 주당 분배금 (비우면 지움)',
         fields: fields,
@@ -799,7 +809,8 @@ class _DividendMonthly extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final holdings = widget.holdings, entries = widget.entries, rate = widget.rate;
     final sharesById = {for (final d in holdings) d.id: d.shares};
     final usdById = {for (final d in holdings) d.id: d.isUsd};
     final byMonth = <String, double>{};
@@ -821,36 +832,24 @@ class _DividendMonthly extends ConsumerWidget {
       for (final d in holdings)
         if (d.createdAt != null) DateTime(d.createdAt!.year, d.createdAt!.month)
     ]..sort();
-    final bars = <({String label, double value, bool estimate})>[];
+    // 볼 수 있는 달 전부. 처음엔 이번 달 뒤 3달 예상까지 끝에 오게 보인다.
+    final timeline = <({String label, double value, bool estimate})>[];
+    var thisIdx = -1;
     if (starts.isEmpty) {
-      final months = byMonth.keys.toList()..sort();
-      for (final k in months.length > 8 ? months.sublist(months.length - 8) : months) {
-        bars.add((label: k, value: byMonth[k]!, estimate: false));
+      for (final k in byMonth.keys.toList()..sort()) {
+        timeline.add((label: k, value: byMonth[k]!, estimate: false));
       }
     } else {
       final est = holdings.fold(0.0, (s, d) => s + d.krw(d.monthlyDividend, rate));
-      var m = starts.first;
-      final actualMonths = <DateTime>[];
-      while (!m.isAfter(thisMonth)) {
-        actualMonths.add(m);
-        m = DateTime(m.year, m.month + 1);
-      }
-      final shown = actualMonths.length > 8
-          ? actualMonths.sublist(actualMonths.length - 8)
-          : actualMonths;
-      for (final a in shown) {
-        bars.add((label: Dates.ym(a), value: byMonth[Dates.ym(a)] ?? 0, estimate: false));
-      }
-      for (var i = 1; bars.length < 8 || i <= 3; i++) {
-        final f = DateTime(thisMonth.year, thisMonth.month + i);
-        final k = Dates.ym(f);
-        bars.add(byMonth.containsKey(k)
-            ? (label: k, value: byMonth[k]!, estimate: false)
+      final last = DateTime(thisMonth.year, thisMonth.month + 12);
+      for (var m = starts.first; !m.isAfter(last); m = DateTime(m.year, m.month + 1)) {
+        final k = Dates.ym(m);
+        if (m == thisMonth) thisIdx = timeline.length;
+        timeline.add(!m.isAfter(thisMonth) || byMonth.containsKey(k)
+            ? (label: k, value: byMonth[k] ?? 0, estimate: false)
             : (label: k, value: est, estimate: true));
-        if (bars.length >= 12) break;
       }
     }
-    final maxV = bars.fold(1.0, (a, b) => b.value > a ? b.value : a);
 
     return GlassCard(
       child: Column(
@@ -867,78 +866,105 @@ class _DividendMonthly extends ConsumerWidget {
                   side: BorderSide(color: AppColors.primary.withValues(alpha: 0.5)),
                 ),
                 // 종목이 없으면 입력할 게 없다(지난 기록만 보여준다).
-                onPressed: holdings.isEmpty ? null : () => _input(context, ref),
+                onPressed: holdings.isEmpty ? null : _input,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('월 입력'),
               ),
             ],
           ),
           const Gap(16),
-          if (bars.isEmpty)
+          if (timeline.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Text('“월 입력”으로 원하는 달의 주당 분배금을 기록하세요',
                   style: TextStyle(color: AppColors.textFaint)),
             )
           else
-            SizedBox(
-              height: 132,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final b in bars)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('${Won.compact(b.value)}원',
-                                  style: TextStyle(
-                                      color: b.estimate
-                                          ? AppColors.textFaint
-                                          : AppColors.textPrimary,
-                                      fontSize: AppFont.label,
-                                      fontWeight: FontWeight.w800)),
-                            ),
-                            const Gap(6),
-                            Container(
-                              height: (b.value / maxV * 62).clamp(4, 62),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: b.estimate
-                                      ? [
-                                          AppColors.primary.withValues(alpha: 0.28),
-                                          const Color(0xFF15803D).withValues(alpha: 0.28),
-                                        ]
-                                      : const [AppColors.primary, Color(0xFF15803D)],
-                                ),
-                                borderRadius: BorderRadius.circular(5),
+            LayoutBuilder(builder: (context, c) {
+              // 한 번에 보이는 달 — 폰은 6, 넓으면 8.
+              final w = c.maxWidth < 520 ? 6 : 8;
+              final n = timeline.length < w ? timeline.length : w;
+              final home = thisIdx < 0 ? timeline.length - n : thisIdx + 4 - n;
+              final maxStart = timeline.length - n;
+              final start = (home + _shift).clamp(0, maxStart);
+              final bars = timeline.sublist(start, start + n);
+              final maxV = bars.fold(1.0, (a, b) => b.value > a ? b.value : a);
+              Widget arrow(IconData icon, int to) => IconButton(
+                    onPressed: to < 0 || to > maxStart
+                        ? null
+                        : () => setState(() => _shift = to - home),
+                    icon: Icon(icon, size: 22),
+                    color: AppColors.textSecondary,
+                    disabledColor: AppColors.textFaint.withValues(alpha: 0.3),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 40),
+                  );
+              return SizedBox(
+                height: 132,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Align(
+                        alignment: Alignment.center,
+                        child: arrow(Icons.chevron_left_rounded, start - 1)),
+                    for (final b in bars)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('${Won.compact(b.value)}원',
+                                    style: TextStyle(
+                                        color: b.estimate
+                                            ? AppColors.textFaint
+                                            : AppColors.textPrimary,
+                                        fontSize: AppFont.label,
+                                        fontWeight: FontWeight.w800)),
                               ),
-                            ),
-                            const Gap(7),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(b.estimate ? '${b.label} 예상' : b.label,
-                                  style: TextStyle(
-                                      color: b.estimate
-                                          ? AppColors.textFaint
-                                          : AppColors.textSecondary,
-                                      fontSize: AppFont.caption,
-                                      fontWeight: FontWeight.w600)),
-                            ),
-                          ],
+                              const Gap(6),
+                              Container(
+                                height: (b.value / maxV * 62).clamp(4, 62),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: b.estimate
+                                        ? [
+                                            AppColors.primary.withValues(alpha: 0.28),
+                                            const Color(0xFF15803D).withValues(alpha: 0.28),
+                                          ]
+                                        : const [AppColors.primary, Color(0xFF15803D)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                              const Gap(7),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(b.estimate ? '${b.label} 예상' : b.label,
+                                    style: TextStyle(
+                                        color: b.estimate
+                                            ? AppColors.textFaint
+                                            : AppColors.textSecondary,
+                                        fontSize: AppFont.caption,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ),
+                    Align(
+                        alignment: Alignment.center,
+                        child: arrow(Icons.chevron_right_rounded, start + 1)),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
