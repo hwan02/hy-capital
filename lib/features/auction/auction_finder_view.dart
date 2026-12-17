@@ -780,7 +780,10 @@ class AuctionPickView extends ConsumerWidget {
 
 /// 떠안을 보증금 배지 — 0(안전)·금액(위험)·미상·상세 안 읽음.
 Widget _assumePill(MarketAuction a) {
-  if (!a.hasRights) return const Pill('권리 미확인', color: AppColors.textFaint);
+  // 공매는 행크 상세를 읽지 않는다(step_detail 은 경매만) — 권리는 공매재산명세서로 본다(2026-12-17).
+  if (!a.hasRights) {
+    return Pill(a.isPublicSale ? '공매: 명세서로 확인' : '권리 미확인', color: AppColors.textFaint);
+  }
   if (a.assumeEst == null) return const Pill('인수 보증금 미상', color: AppColors.gold);
   if (a.assumeEst == 0) {
     return Pill(a.hugWaive ? '인수 0 (HUG 면제)' : '인수 0', color: AppColors.primary);
@@ -1066,10 +1069,13 @@ class _DetailSheet extends ConsumerWidget {
           error: AsyncStatus.error,
           data: (d) {
             if (d['rights_at'] == null) {
-              return const Padding(
-                padding: EdgeInsets.only(top: 4),
-                child: Text('임차인·등기 상세를 아직 안 읽었습니다. 행크옥션에서 직접 보세요.',
-                    style: TextStyle(fontSize: AppFont.label, color: AppColors.gold)),
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                    a.isPublicSale
+                        ? '공매는 행크 상세를 읽지 않습니다. 온비드 공매재산명세서를 «공매분석 →»(권리분석 탭)에 올려 확인하세요.'
+                        : '임차인·등기 상세를 아직 안 읽었습니다. 행크옥션에서 직접 보세요.',
+                    style: const TextStyle(fontSize: AppFont.label, color: AppColors.gold)),
               );
             }
             final tenants = ((d['tenants'] as List?) ?? const []).cast<Map<String, dynamic>>();

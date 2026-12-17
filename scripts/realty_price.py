@@ -334,7 +334,7 @@ def lookup(pnu, address, building=None, bldg_sqm=None, latlng=None):
     return None, f'알리미에 이 호 없음 — 공동주택가격 미공시(상가·오피스텔·근생 등) (동 {dong}, 호 {ho})'
 
 
-HOUSE = ('주택', '다가구')
+HOUSE = ('주택', '다가구', '근린주택')  # 근린주택(겸용) 2026-12-17 추가 — 주택 부분 개별주택가격
 
 
 def _pnu_of(address):
@@ -379,7 +379,7 @@ def lookup_house(pnu):
 def step_realty(token, limit=None, all_=False, ids=None, recheck=False):
     # «주거용 기타»는 공매(온비드) 주거 — 대부분 동·호가 있는 다세대라 공동주택으로 먼저 찾는다.
     sel = ('auction_market_v?select=id,pnu,address,building_name,bldg_sqm,lat,lng,category'
-           '&category=in.("다세대/빌라","아파트","도시형생활주택","주거용 기타","주택","다가구")'
+           '&category=in.("다세대/빌라","아파트","도시형생활주택","주거용 기타","주택","다가구","근린주택","오피스텔")'
            '&is_live=is.true&order=bid_date')
     if ids:
         sel += f'&id=in.({",".join(map(str, ids))})'
@@ -404,7 +404,11 @@ def step_realty(token, limit=None, all_=False, ids=None, recheck=False):
         try:
             if not r['pnu']:
                 r['pnu'] = _pnu_of(r['address'])
-            if r.get('category') in HOUSE:
+            if r.get('category') == '오피스텔':
+                # 2026-12-17 사용자 «공주가체크 안된거 왜캐많음»: 오피스텔 900여 건이 «미확인»이었다.
+                # 오피스텔은 공동주택가격을 매기지 않는다 → 묻지 않고 «없음»(앱이 «알리미에 이 호 없음»으로 읽는다).
+                got, why = None, '알리미에 이 호 없음 — 오피스텔은 공동주택가격을 매기지 않는다'
+            elif r.get('category') in HOUSE:
                 got, why = lookup_house(r['pnu'])
             else:
                 got, why = lookup(r['pnu'], r['address'], r.get('building_name'), r.get('bldg_sqm'),
