@@ -128,7 +128,7 @@ class DividendScreen extends ConsumerWidget {
       ref.invalidate(dividendProvider);
       ref.invalidate(monthlyEntriesProvider('dividend'));
       ref.invalidate(moduleIncomeThisMonthProvider);
-      snack('시세·배당 갱신 완료 ($updated종목)');
+      snack('시세 배당 갱신 완료 ($updated종목)');
     } catch (e) {
       snack('시세 조회 실패 — Edge Function 배포 여부 확인 ($e)');
     }
@@ -199,7 +199,7 @@ class DividendScreen extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text('환율 USD ${_comma(rate)}원 · 실시간',
+                      child: Text('환율 USD ${_comma(rate)}원',
                           style: const TextStyle(
                               color: AppColors.textFaint, fontSize: AppFont.label)),
                     ),
@@ -213,7 +213,7 @@ class DividendScreen extends ConsumerWidget {
                       ),
                       onPressed: () => _refreshPrices(context, ref, holdings),
                       icon: const Icon(Icons.refresh_rounded, size: 16),
-                      label: const Text('시세·배당 새로고침'),
+                      label: const Text('시세 배당 새로고침'),
                     ),
                   ],
                 ),
@@ -285,15 +285,8 @@ class _PortfolioPie extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 같은 종목은 계좌가 달라도 한 칸으로 합친다(12/17 «똑같은거면 하나로 합쳐야지»). 티커가 없으면 이름으로.
-    final byKey = <String, MapEntry<String, double>>{};
-    for (final d in holdings) {
-      final k = (d.symbol ?? '').trim().isEmpty ? d.ticker : d.symbol!.trim();
-      final v = d.krw(d.marketValue, rate);
-      final prev = byKey[k];
-      byKey[k] = MapEntry(prev?.key ?? d.ticker, (prev?.value ?? 0) + v);
-    }
-    final entries = byKey.values.toList()..sort((a, b) => b.value.compareTo(a.value));
+    // 같은 종목은 계좌가 달라도 한 칸으로 합친다(12/17 «똑같은거면 하나로 합쳐야지»), 몇 주인지도(«각 몇주인지»).
+    final entries = _byStock(holdings, rate);
     final total = entries.fold(0.0, (s, e) => s + e.value);
     if (total <= 0) return const SizedBox.shrink();
 
@@ -336,33 +329,46 @@ class _PortfolioPie extends StatelessWidget {
               children: [
                 for (var i = 0; i < entries.length; i++)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    padding: const EdgeInsets.symmetric(vertical: 7),
                     child: Row(
                       children: [
                         Container(
-                          width: 11, height: 11,
+                          width: 12, height: 12,
                           decoration: BoxDecoration(
                             color: _palette[i % _palette.length],
                             borderRadius: BorderRadius.circular(3),
                           ),
                         ),
-                        const Gap(8),
-                        Flexible(
-                          child: Text(entries[i].key,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: AppFont.label)),
+                        const Gap(10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(entries[i].name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700, fontSize: AppFont.label)),
+                              const Gap(2),
+                              Text(_count(entries[i].shares),
+                                  style: const TextStyle(
+                                      color: AppColors.textSecondary, fontSize: AppFont.caption)),
+                            ],
+                          ),
                         ),
-                        const Gap(10),
-                        Text(
-                            '${(entries[i].value / total * 100).toStringAsFixed(0)}%',
-                            style: const TextStyle(
-                                color: AppColors.textFaint, fontSize: AppFont.label)),
-                        const Gap(10),
-                        Text('${Won.compact(entries[i].value)}원',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: AppFont.label)),
+                        const Gap(12),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('${Won.compact(entries[i].value)}원',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: AppFont.body)),
+                            const Gap(2),
+                            Text('${(entries[i].value / total * 100).toStringAsFixed(0)}%',
+                                style: const TextStyle(
+                                    color: AppColors.textFaint, fontSize: AppFont.caption)),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -385,6 +391,39 @@ class _PortfolioPie extends StatelessWidget {
     );
   }
 }
+
+/// 같은 종목 한 묶음(계좌가 달라도) — 포트폴리오 범례·사람 칸의 «몇 주» 칩.
+class _Stock {
+  final String name; // 처음 본 종목 이름
+  final String short; // 칩에 쓸 짧은 이름
+  double shares = 0;
+  double value = 0; // 원화 평가액
+  _Stock(this.name, this.short);
+}
+
+/// 티커(없으면 이름)로 묶어 평가액 큰 순.
+List<_Stock> _byStock(Iterable<DividendHolding> hs, double rate) {
+  final m = <String, _Stock>{};
+  for (final d in hs) {
+    final k = (d.symbol ?? '').trim().isEmpty ? d.ticker : d.symbol!.trim();
+    final s = m.putIfAbsent(k, () => _Stock(d.ticker, _short(d)));
+    s.shares += d.shares;
+    s.value += d.krw(d.marketValue, rate);
+  }
+  return m.values.toList()..sort((a, b) => b.value.compareTo(a.value));
+}
+
+/// 짧은 이름 — 이름 끝 괄호 속 별칭(«…(코플배)» → 코플배), 없으면 미장은 티커(AGNC), 아니면 이름.
+String _short(DividendHolding d) {
+  final alias = RegExp(r'\(([^)]+)\)\s*$').firstMatch(d.ticker);
+  if (alias != null) return alias.group(1)!;
+  final sym = (d.symbol ?? '').trim();
+  return d.isUsd && sym.isNotEmpty ? sym : d.ticker;
+}
+
+/// 393 → «393주», 1234 → «1,234주».
+String _count(double n) =>
+    '${n.round().toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')}주';
 
 // 공용은 뺐다(12/17 «공용 ISA를 굳이 할 필요없겠다 … 공용은 없애줘»). 다른 사람으로 들어간 종목이 남아 있으면
 // 그 사람 칸이 따로 붙는다(_OwnerBoard).
@@ -426,29 +465,53 @@ class _TotalHero extends StatelessWidget {
           Text('${Won.compact(total)}원',
               style: const TextStyle(
                   fontSize: AppFont.hero, fontWeight: FontWeight.w800)),
-          const Gap(12),
-          Wrap(
-            spacing: 16,
-            runSpacing: 6,
-            children: [
-              for (final o in _owners)
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: 9, height: 9,
-                    decoration: BoxDecoration(
-                        color: _ownerColor[o], borderRadius: BorderRadius.circular(3)),
-                  ),
-                  const Gap(6),
-                  Text(o,
-                      style: const TextStyle(
-                          color: AppColors.textSecondary, fontSize: AppFont.label)),
-                  const Gap(6),
-                  Text('${Won.compact(value(holdings.where((d) => d.owner == o)))}원',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: AppFont.label)),
-                ]),
+          const Gap(14),
+          Row(children: [
+            for (final o in _owners) ...[
+              if (o != _owners.first) const Gap(10),
+              Expanded(child: _OwnerTotal(owner: o, holdings: holdings.where((d) => d.owner == o), rate: rate)),
             ],
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// 맨 위 합산 카드 안의 사람 한 칸 — 평가액과 월 배당.
+class _OwnerTotal extends StatelessWidget {
+  final String owner;
+  final Iterable<DividendHolding> holdings;
+  final double rate;
+  const _OwnerTotal({required this.owner, required this.holdings, required this.rate});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _ownerColor[owner] ?? AppColors.gold;
+    final value = holdings.fold(0.0, (s, d) => s + d.krw(d.marketValue, rate));
+    final monthly = holdings.fold(0.0, (s, d) => s + d.krw(d.monthlyDividend, rate));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: color, width: 3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(owner,
+              style: TextStyle(color: color, fontSize: AppFont.label, fontWeight: FontWeight.w700)),
+          const Gap(4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text('${Won.compact(value)}원',
+                style: const TextStyle(fontSize: AppFont.title, fontWeight: FontWeight.w800)),
           ),
+          const Gap(2),
+          Text('월 ${Won.compact(monthly)}원',
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: AppFont.caption)),
         ],
       ),
     );
@@ -594,23 +657,48 @@ class _OwnerSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 오른쪽엔 종목마다 몇 주(12/17 «와이프랑 남편에도 오른쪽에 각각 몇주인지»).
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(owner,
-                    style: TextStyle(
-                        color: color,
-                        fontSize: AppFont.title,
-                        fontWeight: FontWeight.w800)),
-                const Gap(10),
                 Expanded(
-                  child: Text(
-                      '${Won.compact(value(holdings))}원 · 월 ${Won.compact(monthly(holdings))}원',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: AppFont.body)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(owner,
+                          style: TextStyle(
+                              color: color, fontSize: AppFont.title, fontWeight: FontWeight.w800)),
+                      const Gap(4),
+                      Wrap(
+                        spacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.end,
+                        children: [
+                          Text('${Won.compact(value(holdings))}원',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: AppFont.section)),
+                          Text('월 ${Won.compact(monthly(holdings))}원',
+                              style: const TextStyle(
+                                  color: AppColors.textSecondary, fontSize: AppFont.label)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Gap(12),
+                Flexible(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final st in _byStock(holdings, rate))
+                        _ShareChip(name: st.short, shares: st.shares, color: color),
+                    ],
+                  ),
                 ),
               ],
             ),
+            const Gap(6),
             for (final account in accounts) ...[
               const Gap(8),
               // 계좌 칸 하나가 놓는 자리 — 끌고 올라오면 테두리가 켜진다(빈 칸에도 놓을 수 있다).
@@ -622,13 +710,15 @@ class _OwnerSection extends StatelessWidget {
                   final hs = holdings.where((d) => d.account == account).toList();
                   return AnimatedContainer(
                     duration: const Duration(milliseconds: 120),
-                    padding: const EdgeInsets.all(6),
+                    padding: EdgeInsets.fromLTRB(10, 6, 4, hs.isEmpty ? 6 : 10),
                     decoration: BoxDecoration(
-                      color: cand.isEmpty ? Colors.transparent : color.withValues(alpha: 0.10),
+                      color: cand.isNotEmpty
+                          ? color.withValues(alpha: 0.12)
+                          : AppColors.surfaceAlt.withValues(alpha: hs.isEmpty ? 0.3 : 0.6),
                       border: Border.all(
-                          color: cand.isEmpty
-                              ? Colors.transparent
-                              : color.withValues(alpha: 0.7)),
+                          color: cand.isNotEmpty
+                              ? color.withValues(alpha: 0.7)
+                              : AppColors.border.withValues(alpha: 0.6)),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
@@ -639,17 +729,20 @@ class _OwnerSection extends StatelessWidget {
                             Pill(account, color: color),
                             const Gap(10),
                             Expanded(
-                              child: Text(
-                                  hs.isEmpty
-                                      ? ''
-                                      : '평가 ${Won.compact(value(hs))}원 · 월 ${Won.compact(monthly(hs))}원',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: AppFont.label)),
+                              child: Wrap(spacing: 10, children: [
+                                if (hs.isNotEmpty) ...[
+                                  Text('${Won.compact(value(hs))}원',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700, fontSize: AppFont.label)),
+                                  Text('월 ${Won.compact(monthly(hs))}원',
+                                      style: const TextStyle(
+                                          color: AppColors.textSecondary, fontSize: AppFont.label)),
+                                ],
+                              ]),
                             ),
                             TextButton.icon(
-                              style: TextButton.styleFrom(foregroundColor: color),
+                              style: TextButton.styleFrom(
+                                  foregroundColor: color, visualDensity: VisualDensity.compact),
                               onPressed: () => onAdd(account),
                               icon: const Icon(Icons.add_rounded, size: 16),
                               label: const Text('추가'),
@@ -708,25 +801,26 @@ class _HoldingRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(d.ticker,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: AppFont.body)),
-                  ),
-                  const Gap(8),
-                  Text('${d.market}${d.isUsd ? ' \$' : ''} · ${d.shares.toStringAsFixed(0)}주',
-                      style: const TextStyle(
-                          color: AppColors.textFaint, fontSize: AppFont.caption)),
-                ],
-              ),
-              const Gap(2),
-              Text(
-                  '평가 ${Won.compact(d.krw(d.marketValue, rate))}원 · 손익 ${Pct.signed(d.returnPct)} · 배당률 ${Pct.of(d.annualYield, digits: 1)}',
-                  style: const TextStyle(
-                      color: AppColors.textSecondary, fontSize: AppFont.label)),
+              Text(d.ticker,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: AppFont.body)),
+              const Gap(3),
+              // 중간점으로 잇지 않고 띄운다(12/17 «중간점? 그건 절대 쓰지마»).
+              Wrap(spacing: 12, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text(_count(d.shares),
+                    style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: AppFont.label)),
+                Text(d.isUsd ? '미장 \$' : '국장',
+                    style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption)),
+                Text('평가 ${Won.compact(d.krw(d.marketValue, rate))}원',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label)),
+                Text('손익 ${Pct.signed(d.returnPct)}',
+                    style: TextStyle(
+                        color: d.returnPct < 0 ? AppColors.rose : AppColors.primary,
+                        fontSize: AppFont.label)),
+                Text('배당률 ${Pct.of(d.annualYield, digits: 1)}',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label)),
+              ]),
             ],
           ),
         ),
@@ -741,6 +835,34 @@ class _HoldingRow extends StatelessWidget {
         ),
         RecordMenu(onEdit: onEdit, onDelete: onDelete),
       ],
+    );
+  }
+}
+
+/// 사람 칸 제목 오른쪽 «코플배 393주» 칩.
+class _ShareChip extends StatelessWidget {
+  final String name;
+  final double shares;
+  final Color color;
+  const _ShareChip({required this.name, required this.shares, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(name,
+            style: const TextStyle(
+                color: AppColors.textPrimary, fontSize: AppFont.label, fontWeight: FontWeight.w600)),
+        const Gap(6),
+        Text(_count(shares),
+            style: TextStyle(color: color, fontSize: AppFont.label, fontWeight: FontWeight.w800)),
+      ]),
     );
   }
 }
@@ -1141,9 +1263,12 @@ class _YieldTableState extends State<_YieldTable> {
             ],
           ),
           const Gap(10),
-          Text('배당률 ${Pct.of(y, digits: 1)} ($source) · 배당소득세 15.4%',
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: AppFont.label)),
+          Wrap(spacing: 14, runSpacing: 4, children: [
+            Text('배당률 ${Pct.of(y, digits: 1)} ($source)',
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label)),
+            const Text('배당소득세 15.4%',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label)),
+          ]),
           const Gap(14),
           Row(children: [
             const Expanded(flex: 5, child: Text('투자금', style: head)),
@@ -1162,15 +1287,20 @@ class _YieldTableState extends State<_YieldTable> {
                 child: Row(children: [
                   Expanded(
                     flex: 5,
-                    child: Row(children: [
-                      Text('${Won.compact(a)}원',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: AppFont.body)),
-                      if (over) ...[
-                        const Gap(6),
-                        const Flexible(child: Pill('종합과세', color: AppColors.rose)),
-                      ],
-                    ]),
+                    // 폰 폭에선 «10억원 종합과세»가 칸을 살짝 넘는다 — 넘치면 줄여 넣는다.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('${Won.compact(a)}원',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: AppFont.body)),
+                        if (over) ...[
+                          const Gap(6),
+                          const Pill('종합과세', color: AppColors.rose),
+                        ],
+                      ]),
+                    ),
                   ),
                   cell('${Won.compact(gross)}원',
                       flex: 4,

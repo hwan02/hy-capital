@@ -162,9 +162,29 @@ void main() {
         purchasePrice: 10000, price: 10000, shares: shares, annualYield: 6,
         owner: owner, account: account);
     await pump(t, [h('a', '와이프', 'ISA', 10), h('b', '남편', '연금', 30)]);
-    // 원형 범례 한 줄 + 종목 줄 두 개
-    expect(find.text('가상배당A'), findsNWidgets(3));
+    // 원형 범례 한 줄 + 사람 칸 «몇 주» 칩 두 개 + 종목 줄 두 개
+    expect(find.text('가상배당A'), findsNWidgets(5));
     expect(find.text('100%'), findsOneWidget); // 범례 비율 — 한 칸이라 100%
+    expect(find.text('40주'), findsOneWidget); // 범례엔 합친 주식 수
+  });
+
+  testWidgets('폰 폭(360)에서도 넘치지 않고, 화면 글에 중간점(·)이 없다', (t) async {
+    await pump(t, [
+      DividendHolding(
+          id: 'a', ticker: 'TIME Korea플러스배당액티브(코플배)', market: '국장', symbol: '441800',
+          purchasePrice: 20000, price: 21850, shares: 223, annualYield: 5.9,
+          owner: '남편', account: '연금'),
+      DividendHolding(
+          id: 'b', ticker: 'AGNC Investment', market: '미장', symbol: 'AGNC',
+          purchasePrice: 9, price: 7.63, shares: 56, annualYield: 18.9, owner: '남편', account: '일반'),
+    ]);
+    await t.binding.setSurfaceSize(const Size(360, 5000));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('코플배'), findsOneWidget); // 남편 칸 칩 — 괄호 속 별칭
+    expect(find.text('AGNC'), findsOneWidget); // 미장은 티커
+    final dots = find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('·'));
+    expect(dots, findsNothing);
   });
 
   group('저장할 때 티커로 현재가·배당률을 채운다', () {
