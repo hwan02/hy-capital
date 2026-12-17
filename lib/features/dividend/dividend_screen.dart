@@ -251,10 +251,15 @@ class _PortfolioPie extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final entries = [
-      for (final d in holdings)
-        MapEntry(d, d.krw(d.marketValue, rate)),
-    ]..sort((a, b) => b.value.compareTo(a.value));
+    // 같은 종목은 계좌가 달라도 한 칸으로 합친다(12/17 «똑같은거면 하나로 합쳐야지»). 티커가 없으면 이름으로.
+    final byKey = <String, MapEntry<String, double>>{};
+    for (final d in holdings) {
+      final k = (d.symbol ?? '').trim().isEmpty ? d.ticker : d.symbol!.trim();
+      final v = d.krw(d.marketValue, rate);
+      final prev = byKey[k];
+      byKey[k] = MapEntry(prev?.key ?? d.ticker, (prev?.value ?? 0) + v);
+    }
+    final entries = byKey.values.toList()..sort((a, b) => b.value.compareTo(a.value));
     final total = entries.fold(0.0, (s, e) => s + e.value);
     if (total <= 0) return const SizedBox.shrink();
 
@@ -309,7 +314,7 @@ class _PortfolioPie extends StatelessWidget {
                         ),
                         const Gap(8),
                         Flexible(
-                          child: Text(entries[i].key.ticker,
+                          child: Text(entries[i].key,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

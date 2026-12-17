@@ -153,4 +153,15 @@ void main() {
         of: find.byIcon(Icons.chevron_left_rounded), matching: find.byType(IconButton)));
     expect(left.onPressed, isNull); // 맨 앞
   });
+
+  testWidgets('포트폴리오 구성 — 같은 종목은 계좌가 달라도 한 칸', (t) async {
+    DividendHolding h(String id, String owner, String account, double shares) => DividendHolding(
+        id: id, ticker: '가상배당A', market: '국장', symbol: '000001',
+        purchasePrice: 10000, price: 10000, shares: shares, annualYield: 6,
+        owner: owner, account: account);
+    await pump(t, [h('a', '공용', 'ISA', 10), h('b', '남편', '연금', 30)]);
+    // 원형 범례 한 줄 + 종목 줄 두 개
+    expect(find.text('가상배당A'), findsNWidgets(3));
+    expect(find.text('100%'), findsOneWidget); // 범례 비율 — 한 칸이라 100%
+  });
 }
