@@ -900,8 +900,13 @@ HOST_FILE = 'sync/auction_host.json'  # 앱 파일 저장소 knowledge/<user id>
 
 
 def sync_host():
-    p = subprocess.run(['scutil', '--get', 'ComputerName'], capture_output=True, text=True)
-    return p.stdout.strip() or os.uname().nodename
+    # launchd PATH 에는 /usr/sbin 이 없다 → 절대 경로로. 맡은 맥 파일이 생긴 뒤(12-17 14:54) 매시 작업이
+    # 이 줄에서 «No such file: 'scutil'» 로 매번 멈췄다(2026-12-17 22:47 집 맥북으로 옮기며 찾음).
+    try:
+        p = subprocess.run(['/usr/sbin/scutil', '--get', 'ComputerName'], capture_output=True, text=True)
+        return p.stdout.strip() or os.uname().nodename
+    except OSError:
+        return os.uname().nodename
 
 
 def host_owner(token):
@@ -939,7 +944,7 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
   <key>EnvironmentVariables</key><dict>
-    <key>PATH</key><string>/Applications/Orca.app/Contents/Resources/bin:/usr/bin:/bin</string>
+    <key>PATH</key><string>/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>PYTHONIOENCODING</key><string>utf-8</string>
   </dict>
 </dict></plist>
