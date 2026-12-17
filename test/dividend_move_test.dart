@@ -49,7 +49,17 @@ void main() {
       purchasePrice: 10000, price: 10000, shares: 10, annualYield: 6,
       createdAt: createdAt);
 
-  testWidgets('배당 종목을 끌어 와이프 ISA 칸에 놓으면 그 칸으로 옮겨 저장한다', (t) async {
+  Future<void> dragTo(WidgetTester t, Finder target) async {
+    final g = await t.startGesture(t.getCenter(find.byIcon(Icons.drag_indicator_rounded)));
+    await g.moveBy(const Offset(0, 20));
+    await t.pump();
+    await g.moveTo(t.getCenter(target));
+    await t.pump();
+    await g.up();
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('배당 종목을 끌어 와이프 ISA 칸에 놓고 «옮기기» — 그 칸으로 옮겨 저장한다', (t) async {
     await pump(t, [holding()]);
 
     // 와이프 칸의 «ISA» 배지 — 공용엔 ISA 가 없어서 첫 번째가 와이프다.
@@ -60,12 +70,10 @@ void main() {
     final husbandTop = t.getTopLeft(find.text('남편').last).dy;
     expect(t.getTopLeft(row).dy, lessThan(wifeTop)); // 처음엔 공용
 
-    final g = await t.startGesture(t.getCenter(find.byIcon(Icons.drag_indicator_rounded)));
-    await g.moveBy(const Offset(0, 20));
-    await t.pump();
-    await g.moveTo(t.getCenter(isa));
-    await t.pump();
-    await g.up();
+    await dragTo(t, isa);
+    expect(find.text('옮길까요, 복사할까요?'), findsOneWidget);
+    expect(find.text('가상배당A → 와이프 ISA'), findsOneWidget);
+    await t.tap(find.text('옮기기'));
     await t.pumpAndSettle();
 
     expect(patches, [
@@ -74,6 +82,27 @@ void main() {
     final y = t.getTopLeft(row).dy;
     expect(y, greaterThan(t.getTopLeft(isa).dy)); // ISA 칸 안
     expect(y, lessThan(husbandTop));
+  });
+
+  testWidgets('«복사» — 옮기지 않고 그 칸으로 채운 추가 폼을 연다', (t) async {
+    await pump(t, [holding()]);
+    await dragTo(t, find.text('ISA').first);
+    await t.tap(find.text('복사'));
+    await t.pumpAndSettle();
+    expect(patches, isEmpty);
+    expect(find.text('배당 종목 추가'), findsOneWidget);
+  });
+
+  testWidgets('«취소» — 아무것도 안 한다', (t) async {
+    await pump(t, [holding()]);
+    final row = find.text('가상배당A').last;
+    final y0 = t.getTopLeft(row).dy;
+    await dragTo(t, find.text('ISA').first);
+    await t.tap(find.text('취소'));
+    await t.pumpAndSettle();
+    expect(patches, isEmpty);
+    expect(find.text('배당 종목 추가'), findsNothing);
+    expect(t.getTopLeft(row).dy, y0);
   });
 
   testWidgets('배당 월별 추적 ‹ › — 앞 달·뒤 달로 옮겨 본다', (t) async {

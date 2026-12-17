@@ -211,6 +211,8 @@ class DividendScreen extends ConsumerWidget {
                   rate: rate,
                   onAdd: (owner, account) => editBuiltinRecord(context, ref, dividendSpec,
                       initial: {'owner': owner, 'account': account, 'market': '국장'}),
+                  onCopy: (d, owner, account) => editBuiltinRecord(context, ref, dividendSpec,
+                      initial: {..._toMap(d), 'owner': owner, 'account': account}),
                   onEdit: (d) => editBuiltinRecord(context, ref, dividendSpec,
                       initial: _toMap(d), id: d.id),
                   onDelete: (d) => deleteBuiltinRecord(
@@ -413,18 +415,21 @@ class _TotalHero extends StatelessWidget {
 }
 
 // ── 공용 · 와이프 · 남편 ─────────────────────────────────────
-// 종목 왼쪽 손잡이를 끌어 다른 사람·계좌 칸에 놓으면 옮겨진다(2026-12-17 주인: «공용 와이프 남편 배당금 쪽에
-// 드래그앤 드랍으로 옮길수있게»). 놓자마자 그 칸에 보이고, 저장이 실패하면 되돌린다.
+// 종목 왼쪽 손잡이를 끌어 다른 사람·계좌 칸에 놓으면 옮길지 복사할지 묻는다(2026-12-17 주인: «공용 와이프 남편
+// 배당금 쪽에 드래그앤 드랍으로 옮길수있게» → «드래그앤 드롭하면 복사할껀지 옮길건지 물어봐줘», 같은 ETF를 다른
+// 계좌에서도 샀다). 옮기면 바로 그 칸에 보이고 저장이 실패하면 되돌린다. 복사는 그 칸으로 채운 추가 폼을 연다.
 class _OwnerBoard extends ConsumerStatefulWidget {
   final List<DividendHolding> holdings;
   final double rate;
   final void Function(String owner, String account) onAdd;
+  final void Function(DividendHolding d, String owner, String account) onCopy;
   final void Function(DividendHolding) onEdit;
   final void Function(DividendHolding) onDelete;
   const _OwnerBoard({
     required this.holdings,
     required this.rate,
     required this.onAdd,
+    required this.onCopy,
     required this.onEdit,
     required this.onDelete,
   });
@@ -442,6 +447,25 @@ class _OwnerBoardState extends ConsumerState<_OwnerBoard> {
     for (final d in widget.holdings) {
       if (_moved[d.id] == (d.owner, d.account)) _moved.remove(d.id);
     }
+  }
+
+  Future<void> _drop(DividendHolding d, String owner, String account) async {
+    final pick = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('옮길까요, 복사할까요?'),
+        content: Text('${d.ticker} → $owner $account'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, 'copy'), child: const Text('복사')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'move'), child: const Text('옮기기')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (pick == 'move') await _move(d, owner, account);
+    if (pick == 'copy') widget.onCopy(d, owner, account);
   }
 
   Future<void> _move(DividendHolding d, String owner, String account) async {
@@ -477,7 +501,7 @@ class _OwnerBoardState extends ConsumerState<_OwnerBoard> {
             onAdd: (account) => widget.onAdd(owner, account),
             onEdit: widget.onEdit,
             onDelete: widget.onDelete,
-            onDrop: (d, account) => _move(d, owner, account),
+            onDrop: (d, account) => _drop(d, owner, account),
           ),
       ],
     );
