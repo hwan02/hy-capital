@@ -7,6 +7,7 @@ import '../../models/custom.dart';
 import '../supabase/supabase_providers.dart';
 import 'calendar_link.dart';
 import 'fx_provider.dart';
+import 'member_exempt.dart';
 
 /// 각 테이블을 조회하는 FutureProvider 모음.
 /// invalidate 로 새로고침 가능.
@@ -103,6 +104,27 @@ final marketAuctionsProvider = FutureProvider<List<MarketAuction>>((ref) async {
         .order('id', ascending: true)
         .range(from, from + 999);
     out.addAll(rows.map<MarketAuction>(MarketAuction.fromMap));
+    if (rows.length < 1000) return out;
+  }
+});
+
+/// 진행 중 경매의 조합원 승계 예외(member_exempt.dart) — 예외인 물건만 담는다.
+/// 신청채권자는 뷰에 칸이 없어 표 auction_market 의 raw(행크 목록 원본)에서 이름만 꺼낸다(1,000줄 0.5초쯤).
+final auctionExemptionsProvider = FutureProvider<Map<int, Exemption>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  final out = <int, Exemption>{};
+  for (var from = 0;; from += 1000) {
+    final rows = await sb
+        .from('auction_market')
+        .select('id,procedure,creditor:raw->>creditor')
+        .isFilter('gone_at', null)
+        .eq('auction_type', '경매')
+        .order('id', ascending: true)
+        .range(from, from + 999);
+    for (final r in rows) {
+      final e = memberExemption(r['creditor'] as String?, r['procedure'] as String?);
+      if (e != null) out[(r['id'] as num).toInt()] = e;
+    }
     if (rows.length < 1000) return out;
   }
 });
@@ -1060,6 +1082,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(landProvider);
   ref.invalidate(auctionProvider);
   ref.invalidate(marketAuctionsProvider);
+  ref.invalidate(auctionExemptionsProvider);
   ref.invalidate(auctionMarksProvider);
   ref.invalidate(knowledgeProvider);
   ref.invalidate(campaignsProvider);

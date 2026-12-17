@@ -12,6 +12,7 @@ import 'package:gap/gap.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
+import '../../core/data/member_exempt.dart';
 import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -125,6 +126,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   int _radius = -1; // 앱 구역 대표 번지까지 거리(m) — 경계가 아니라 «근처». -1 = 안 씀(지도 경계만, 기본)
   final _stages = <String>{}; // 세부 단계 '모아타운|4' — 반경 안 가장 가까운 앱 구역의 단계
   bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
+  bool _keepExempt = true; // 그래도 국가·지자체·금융기관 경매(승계 예외, member_exempt.dart)는 남기기
+  Map<int, Exemption> _exempt = const {};
   int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
   num? _maxMin; // 최저가 상한
   num? _maxOfficial; // 공주가 상한
@@ -156,7 +159,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   }
 
   bool _stageOk(MarketAuction a) {
-    if (_noUnion && a.unionDone(_radius, _zones)) return false;
+    if (_noUnion && a.unionDone(_radius, _zones) && !(_keepExempt && _exempt.containsKey(a.id))) return false;
     if (_stages.isEmpty) return true;
     final i = _stageIdx(a);
     return i >= 0 && _stages.contains('${a.appZoneKinds[i]}|${a.appZoneStages[i]}');
@@ -244,6 +247,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
             message: '경매 DB가 비어 있어요.\nscripts/sync_auction_market.py 로 채워 주세요.',
           );
         }
+        _exempt = ref.watch(auctionExemptionsProvider).value ?? const {};
         final gus = {for (final a in all) if (a.gu != null) a.gu!}.toList()..sort();
         final marks = ref.watch(auctionMarksProvider).value ?? const <int, AuctionMark>{};
         final liveIds = {for (final a in all) a.id};
@@ -319,6 +323,9 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
               ]),
               _row('단계', [
                 _chip('조합설립인가 이후 빼기', _noUnion, () => _noUnion = !_noUnion, color: AppColors.rose),
+                if (_noUnion)
+                  _chip('국가 지자체 금융기관 경매는 남기기', _keepExempt, () => _keepExempt = !_keepExempt,
+                      color: AppColors.primary),
               ]),
               if (stageKeys.isNotEmpty)
                 _row('', [
@@ -595,6 +602,8 @@ class _Card extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mark = ref.watch(auctionMarksProvider).value?[a.id];
+    // 조합설립인가 뒤 물건만 — 그 전이면 승계 제한이 없어 따질 일이 없다.
+    final exempt = a.unionDone(radius, keys) ? (ref.watch(auctionExemptionsProvider).value ?? const {})[a.id] : null;
     final title = [a.buildingName, a.dong].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
     final sub = [
       a.caseNo,
@@ -678,6 +687,9 @@ class _Card extends ConsumerWidget {
           if (a.hasSeniorRights) const Pill('선순위 권리', color: AppColors.rose),
           for (final z in _zoneTags(a, radius, keys))
             Pill(z.$1, color: z.$2 ? AppColors.rose : AppColors.violet),
+          if (exempt != null)
+            Pill(exemptionLabel(exempt),
+                color: exempt.kind == MemberExempt.check ? AppColors.gold : AppColors.primary),
         ]),
         if (mark?.memo != null) ...[
           const Gap(6),
