@@ -6,17 +6,24 @@
 //
 // 판단 순서대로 칸을 놓는다: 어디(구·구역) → 얼마(최저가·공주가) → 떠안나(인수 보증금·권리) → 방·건물.
 // 인수 보증금은 «최악»(대항력 임차인 보증금 전부)이다. 배당으로 줄 수 있다 — 상세 시트에서 분석 문구를 본다.
+// 맨 위 «즐겨찾기»·«최근»은 조건 묶음을 한 번에 되돌린다(finder_presets.dart, 폰·PC 같이 보임).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/data_providers.dart';
 import '../../core/data/member_exempt.dart';
+import '../../core/edit/record_form.dart' show confirmDelete;
 import '../../core/format/formatters.dart';
+import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../models/models.dart';
+import 'finder_presets.dart';
 import 'rights/rights_analysis_view.dart' show openGongmaeAnalysis;
 
 const _teal = Color(0xFF14B8A6);
@@ -83,12 +90,69 @@ class _Opt extends StatelessWidget {
               Icon(Icons.check_rounded, size: small ? 12 : 14, color: ink),
               const Gap(3),
             ],
-            Text(label,
-                style: TextStyle(
-                  fontSize: small ? AppFont.caption : AppFont.label,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                  color: on ? ink : AppColors.textSecondary,
-                )),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: small ? AppFont.caption : AppFont.label,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                    color: on ? ink : AppColors.textSecondary,
+                  )),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 즐겨찾기 칩 — 누르면 그 조건으로 바꾸고, ×는 지운다.
+class _PresetChip extends StatelessWidget {
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+  const _PresetChip(this.label, this.on, this.onTap, this.onDelete);
+
+  @override
+  Widget build(BuildContext context) {
+    const color = AppColors.gold;
+    final ink = color.computeLuminance() > 0.3 ? AppColors.bg : Colors.white;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+          decoration: BoxDecoration(
+            color: on ? color : AppColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? color : AppColors.border),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.star_rounded, size: 14, color: on ? ink : color),
+            const Gap(4),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppFont.label,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                    color: on ? ink : AppColors.textPrimary,
+                  )),
+            ),
+            const Gap(2),
+            InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onDelete,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.close_rounded, size: 14, color: on ? ink : AppColors.textFaint),
+              ),
+            ),
           ]),
         ),
       ),
@@ -138,6 +202,153 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   _Sort _sort = _Sort.bid;
   String _mark = '패스 빼고'; // 패스 빼고 · 입찰예정 · 관심 · 패스 · 전체
   int _show = 50;
+
+  // 즐겨찾기·최근 조건 (2026-12-17 사용자 «경매찾기 최근검색이랑 즐겨찾기 이런거좀 만들어줘»)
+  late final SupabaseClient _sb;
+  late final String _defaultKey; // 처음 연 조건 — 최근에 넣지 않는다
+  FinderPresets _presets = FinderPresets.empty;
+  Timer? _recentTimer, _saveTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _sb = ref.read(supabaseProvider);
+    _defaultKey = FinderPresets.key(_snap());
+    FinderPresets.load(_sb).then((p) {
+      if (mounted) setState(() => _presets = p);
+    });
+  }
+
+  @override
+  void dispose() {
+    _recentTimer?.cancel();
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer!.cancel();
+      _presets.save(_sb).ignore();
+    }
+    super.dispose();
+  }
+
+  /// 지금 조건. 같은 조건이 같은 글이 되게 늘 이 순서로 만든다.
+  Map<String, dynamic> _snap() => {
+        'cat': _cat,
+        'gu': _gu,
+        'zones': [..._zones]..sort(),
+        'stages': [..._stages]..sort(),
+        'noUnion': _noUnion,
+        'keepExempt': _keepExempt,
+        'rooms': _rooms,
+        'maxMin': _maxMin,
+        'maxOfficial': _maxOfficial,
+        'noAssume': _noAssume,
+        'noRedFlag': _noRedFlag,
+        'gap1': _gap1,
+        'sort': _sort.name,
+        'mark': _mark,
+      };
+
+  void _apply(Map<String, dynamic> f) {
+    setState(() {
+      _cat = f['cat'] as String? ?? '다세대/빌라';
+      _gu = f['gu'] as String?;
+      _zones
+        ..clear()
+        ..addAll([for (final z in f['zones'] as List? ?? const []) if (_zoneKeys.contains(z)) '$z']);
+      _stages
+        ..clear()
+        ..addAll([for (final s in f['stages'] as List? ?? const []) '$s']);
+      _noUnion = f['noUnion'] == true;
+      _keepExempt = f['keepExempt'] != false;
+      _rooms = (f['rooms'] as num?)?.toInt() ?? 0;
+      _maxMin = f['maxMin'] as num?;
+      _maxOfficial = f['maxOfficial'] as num?;
+      _noAssume = f['noAssume'] == true;
+      _noRedFlag = f['noRedFlag'] == true;
+      _gap1 = f['gap1'] == true;
+      _sort = _Sort.values.firstWhere((s) => s.name == f['sort'], orElse: () => _Sort.bid);
+      _mark = f['mark'] as String? ?? '패스 빼고';
+      _show = 50;
+    });
+    _touch();
+  }
+
+  /// 조건을 바꾸고 2초 동안 더 안 바꾸면 최근에 넣는다 — 칩을 연달아 누르는 중간 조건은 안 남긴다.
+  void _touch() {
+    _recentTimer?.cancel();
+    _recentTimer = Timer(const Duration(seconds: 2), () {
+      final f = _snap();
+      if (!mounted || FinderPresets.key(f) == _defaultKey) return;
+      setState(() => _presets = _presets.pushRecent(f));
+      _saveSoon();
+    });
+  }
+
+  void _saveSoon() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 1), () => _presets.save(_sb).ignore());
+  }
+
+  Future<void> _savePreset() async {
+    final f = _snap();
+    final ctl = TextEditingController(text: _summary(f));
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('즐겨찾기 이름'),
+        content: TextField(controller: ctl, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('저장')),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    setState(() => _presets = _presets.addSaved(FinderPreset(name.trim(), f)));
+    _saveTimer?.cancel();
+    try {
+      await _presets.save(_sb);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('즐겨찾기를 저장하지 못했어요: $e')));
+      }
+    }
+  }
+
+  Future<void> _deletePreset(FinderPreset p) async {
+    if (!await confirmDelete(context, name: p.name) || !mounted) return;
+    setState(() => _presets = _presets.removeSaved(p));
+    _saveSoon();
+  }
+
+  static String _stageText(String s) {
+    final p = s.split('|');
+    final st = int.tryParse(p.last) ?? 0;
+    final sin = p.first == '신통기획';
+    return '${sin ? '신통' : '모아'} ${(sin ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? ''}'.trim();
+  }
+
+  /// 조건을 짧은 글로 — 최근 칩과 즐겨찾기 이름 기본값.
+  String _summary(Map<String, dynamic> f) {
+    String won(Object? v) => Won.compact(v as num);
+    const sorts = {'price': '최저가순', 'toOfficial': '공주가 대비순', 'gap': '시세차순'};
+    final parts = [
+      if (f['cat'] != '전체') f['cat'] == '다세대/빌라' ? '빌라' : '${f['cat']}',
+      if (f['gu'] != null) '${f['gu']}',
+      for (final z in f['zones'] as List? ?? const []) '$z',
+      for (final s in f['stages'] as List? ?? const []) _stageText('$s'),
+      if (f['noUnion'] == true) '조합설립 뒤 빼기',
+      if ((f['rooms'] ?? 0) != 0) '${f['rooms']}룸+',
+      if (f['maxMin'] != null) '최저 ${won(f['maxMin'])} 이하',
+      if (f['maxOfficial'] != null) '공주가 ${won(f['maxOfficial'])} 이하',
+      if (f['gap1'] == true) '시세 1억+',
+      if (f['noAssume'] == true) '인수 0',
+      if (f['noRedFlag'] == true) '하자 빼기',
+      if (sorts[f['sort']] != null) sorts[f['sort']]!,
+      if (f['mark'] != '패스 빼고') '${f['mark']}',
+    ];
+    return parts.isEmpty ? '기본 조건' : parts.join(', ');
+  }
 
   static const _cats = ['다세대/빌라', '아파트', '오피스텔', '전체'];
   // 지금은 모아·신통만 — 재개발·재건축·가로는 숨김(2026-12-17 사용자 «모아 신통만 하면되 지금은 나머지는 다 숨김처리해»).
@@ -216,10 +427,13 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   }
 
   Widget _chip(String label, bool on, VoidCallback tap, {Color color = _teal, bool small = false}) =>
-      _Opt(label, on, () => setState(() {
-            tap();
-            _show = 50;
-          }), color: color, small: small);
+      _Opt(label, on, () {
+        setState(() {
+          tap();
+          _show = 50;
+        });
+        _touch();
+      }, color: color, small: small);
 
   Widget _row(String title, List<Widget> chips) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -289,10 +503,22 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           for (final kind in const ['모아타운', '신통기획'])
             kind: [for (final s in stageKeys) if (s.$1.startsWith('$kind|')) s],
         };
+        final curKey = FinderPresets.key(_snap());
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           GlassCard(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _row('즐겨찾기', [
+                for (final p in _presets.saved)
+                  _PresetChip(p.name, FinderPresets.key(p.f) == curKey, () => _apply(p.f), () => _deletePreset(p)),
+                _Opt('+ 지금 조건 저장', false, _savePreset, color: AppColors.gold),
+              ]),
+              if (_presets.recent.isNotEmpty)
+                _row('최근', [
+                  for (final r in _presets.recent)
+                    _Opt(_summary(r), FinderPresets.key(r) == curKey, () => _apply(r), color: AppColors.sky, small: true),
+                ]),
+              const Divider(height: 16, color: AppColors.border),
               _row('종류', [
                 for (final c in _cats) _chip(c == '다세대/빌라' ? '빌라' : c, _cat == c, () => _cat = c),
               ]),
@@ -307,10 +533,13 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                     const DropdownMenuItem(value: null, child: Text('서울 전체')),
                     for (final g in gus) DropdownMenuItem(value: g, child: Text(g)),
                   ],
-                  onChanged: (v) => setState(() {
-                    _gu = v;
-                    _show = 50;
-                  }),
+                  onChanged: (v) {
+                    setState(() {
+                      _gu = v;
+                      _show = 50;
+                    });
+                    _touch();
+                  },
                 ),
               ]),
               _row('구역', [
