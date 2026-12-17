@@ -164,4 +164,28 @@ void main() {
     expect(find.text('가상배당A'), findsNWidgets(3));
     expect(find.text('100%'), findsOneWidget); // 범례 비율 — 한 칸이라 100%
   });
+
+  group('저장할 때 티커로 현재가·배당률을 채운다', () {
+    SupabaseClient client(http.Response Function(http.Request) f) => SupabaseClient(
+          'https://x.supabase.co', 'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((req) async => f(req)),
+        );
+
+    test('받으면 market_value·annual_yield 를 넣는다', () async {
+      final sb = client((req) => http.Response(
+          jsonEncode({'441800': {'price': 10000, 'dividend': 50}}), 200,
+          headers: {'content-type': 'application/json'}, request: req));
+      final v = await withDividendQuote(sb, {'symbol': ' 441800 ', 'shares': 3});
+      expect(v['market_value'], 10000);
+      expect(v['annual_yield'], closeTo(6.0, 1e-9)); // 50 × 12 / 10000
+      expect(v['shares'], 3);
+    });
+
+    test('못 받으면 그대로 — 수정이면 있던 값이 남는다', () async {
+      final sb = client((req) => http.Response('oops', 500, request: req));
+      final v = await withDividendQuote(sb, {'symbol': 'AGNC'});
+      expect(v.containsKey('market_value'), isFalse);
+    });
+  });
 }

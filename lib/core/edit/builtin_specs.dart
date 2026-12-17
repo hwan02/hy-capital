@@ -240,11 +240,12 @@ const dividendSpec = BuiltinSpec(
         options: ['일반', '연금', 'ISA', 'IRP']),
     FieldSpec(key: 'market', label: '시장', type: FieldType.select, required: true,
         options: ['국장', '미장']),
-    FieldSpec(key: 'symbol', label: '티커/코드 (국장=6자리 예 441800 · 미장=심볼 예 AGNC)', type: FieldType.text),
+    // 현재가·연배당률은 적지 않는다 — 저장할 때 이 티커로 받아 채운다(withDividendQuote, 12/17 «평가액을 적는게
+    // 맞아?? 알아서 판단 가능하잖아»). 그래서 티커는 꼭 적는다.
+    FieldSpec(key: 'symbol', label: '티커/코드 (국장=6자리 예 441800 · 미장=심볼 예 AGNC)', type: FieldType.text,
+        required: true),
     FieldSpec(key: 'shares', label: '수량(주)', type: FieldType.number),
     FieldSpec(key: 'purchase_amount', label: '매입액 (주당·미장은 \$)', type: FieldType.number),
-    FieldSpec(key: 'market_value', label: '평가액 (주당·미장은 \$)', type: FieldType.number),
-    FieldSpec(key: 'annual_yield', label: '연배당률(%)', type: FieldType.percent),
   ],
 );
 

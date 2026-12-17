@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/data/data_providers.dart';
 import '../../core/data/fx_provider.dart';
@@ -15,6 +16,28 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
+
+/// 저장 직전에 티커로 현재가(market_value)·연배당률(annual_yield)을 받아 채운다 — «시세·배당 새로고침»과 같은 계산.
+/// 못 받으면 [values] 그대로(수정이면 있던 값이 남는다).
+Future<Map<String, dynamic>> withDividendQuote(
+    SupabaseClient sb, Map<String, dynamic> values) async {
+  final sym = (values['symbol'] as String? ?? '').trim();
+  if (sym.isEmpty) return values;
+  try {
+    final res = await sb.functions.invoke('stock-price', body: {'symbols': [sym]});
+    final info = (res.data as Map)[sym];
+    final price = info is Map ? (info['price'] as num?)?.toDouble() : null;
+    if (price == null || price <= 0) return values;
+    final div = (info['dividend'] as num?)?.toDouble();
+    return {
+      ...values,
+      'market_value': price,
+      if (div != null) 'annual_yield': div * 12 / price * 100,
+    };
+  } catch (_) {
+    return values;
+  }
+}
 
 class DividendScreen extends ConsumerWidget {
   const DividendScreen({super.key});
@@ -140,7 +163,8 @@ class DividendScreen extends ConsumerWidget {
                   const EmptyState(icon: Icons.savings, message: '보유 종목이 없습니다'),
                   const Gap(8),
                   FilledButton.icon(
-                    onPressed: () => editBuiltinRecord(context, ref, dividendSpec),
+                    onPressed: () => editBuiltinRecord(context, ref, dividendSpec,
+                        prepare: (v) => withDividendQuote(ref.read(supabaseProvider), v)),
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('종목 추가'),
                   ),
@@ -210,11 +234,16 @@ class DividendScreen extends ConsumerWidget {
                   holdings: holdings,
                   rate: rate,
                   onAdd: (owner, account) => editBuiltinRecord(context, ref, dividendSpec,
-                      initial: {'owner': owner, 'account': account, 'market': '국장'}),
+                      initial: {'owner': owner, 'account': account, 'market': '국장'},
+                      prepare: (v) => withDividendQuote(ref.read(supabaseProvider), v)),
+                  // 복사는 시세를 못 받아도 원래 종목의 현재가·배당률로 들어간다.
                   onCopy: (d, owner, account) => editBuiltinRecord(context, ref, dividendSpec,
-                      initial: {..._toMap(d), 'owner': owner, 'account': account}),
+                      initial: {..._toMap(d), 'owner': owner, 'account': account},
+                      fixed: {'market_value': d.price, 'annual_yield': d.annualYield},
+                      prepare: (v) => withDividendQuote(ref.read(supabaseProvider), v)),
                   onEdit: (d) => editBuiltinRecord(context, ref, dividendSpec,
-                      initial: _toMap(d), id: d.id),
+                      initial: _toMap(d), id: d.id,
+                      prepare: (v) => withDividendQuote(ref.read(supabaseProvider), v)),
                   onDelete: (d) => deleteBuiltinRecord(
                       context, ref, dividendSpec, d.id, name: d.ticker),
                 ),
