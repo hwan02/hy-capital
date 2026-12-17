@@ -256,6 +256,38 @@ def fetch_list(page, kind):
     return items, total
 
 
+def pnu_from_text(r, codes):
+    """주소 글에서 동 바로 뒤 첫 지번 + 법정동 코드(codes[(구, 동)]) → 필지 19자리. 못 만들면 None."""
+    dong = r.get('dong') or ''
+    code = codes.get((r.get('gu'), dong))
+    addr = re.split(r'\s\(', r.get('address') or '')[0]
+    i = addr.find(f' {dong} ')
+    m = re.match(r'(산)?\s*(\d+)(?:-(\d+))?', addr[i + len(dong) + 2:]) if dong and i >= 0 else None
+    if not code or not m:
+        return None
+    return f"{code}{'2' if m.group(1) else '1'}{int(m.group(2)):04d}{int(m.group(3) or 0):04d}"
+
+
+def fill_pnu(rows, token):
+    """행크가 지번(address_raw)을 안 준 주거 물건 — 대개 «외 1필지»·여러 호 묶음 — 은 pnu 가 비어 지도 구역·좌표·
+    공주가가 다 «미확인»이었다(2026-12-17 진행 주거 35건, 사용자 «지역 체크 안된거 왜캐많음»). 카카오 키가 없는
+    맥에서도 되게, 같은 구·동 다른 물건의 법정동 코드(pnu 앞 10자리)에 주소 글의 첫 지번을 붙인다."""
+    want = HOUSING + ('주거용 기타',)
+    miss = [r for r in rows if not r.get('pnu') and r.get('category') in want and r.get('gu') and r.get('dong')]
+    if not miss:
+        return 0
+    codes = {(r['gu'], r['dong']): r['pnu'][:10] for r in rows if r.get('pnu') and r.get('gu') and r.get('dong')}
+    if any((r['gu'], r['dong']) not in codes for r in miss):
+        for r in select_all('auction_market?select=gu,dong,pnu&pnu=not.is.null', token):
+            if r['gu'] and r['dong']:
+                codes.setdefault((r['gu'], r['dong']), r['pnu'][:10])
+    n = 0
+    for r in miss:
+        r['pnu'] = pnu_from_text(r, codes)
+        n += bool(r['pnu'])
+    return n
+
+
 def step_list(page, token):
     t0 = NOW()
     # 공매는 2026-12-16부터 경매 목록에 안 온다 → 공매 목록을 따로 받는다. 매각만(임대·대부는 뺀다).
@@ -263,6 +295,8 @@ def step_list(page, token):
                                   ('onbid', '공매', onbid_row, lambda x: x.get('dpsl_method') == '매각')):
         items, total = fetch_list(page, kind)
         rows = list({r['id']: r for r in map(conv, filter(keep, items))}.values())
+        if (k := fill_pnu(rows, token)):
+            print(f'list: {typ} 지번 없는 주거 {k}건은 주소 글로 필지번호를 만들었다', flush=True)
         upsert('auction_market', rows, token, 'id')
         print(f'list: auction_market 에 {typ} {len(rows)}건', flush=True)
         # 이번 목록에 없는 물건 = 낙찰·취하·변경 → gone_at. 목록을 덜 받았으면(95% 미만) 찍지 않는다.
