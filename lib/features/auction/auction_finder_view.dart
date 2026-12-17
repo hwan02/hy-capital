@@ -140,7 +140,9 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   int _show = 50;
 
   static const _cats = ['다세대/빌라', '아파트', '오피스텔', '전체'];
-  static const _zoneKeys = ['모아', '신통', '재개발', '재건축', '가로'];
+  // 지금은 모아·신통만 — 재개발·재건축·가로는 숨김(2026-12-17 사용자 «모아 신통만 하면되 지금은 나머지는 다 숨김처리해»).
+  // 되살리려면 _shownZones 에 다시 넣는다. «공주가 1억 이하» 탭 카드는 그대로 전부 보인다.
+  static const _zoneKeys = _shownZones;
 
   /// 지금 보는 세부 단계 칸 종류 — 구역에서 모아·신통을 골랐으면 그것만, 아니면 둘 다.
   Set<String> get _stageKinds => {
@@ -511,7 +513,7 @@ class AuctionPickView extends ConsumerWidget {
         }
         Widget card((MarketAuction, bool) e) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: _Card(e.$1, const {}, extra: [
+              child: _Card(e.$1, const {}, shown: _allZones, extra: [
                 if (e.$1.isPublicSale) const Pill('공매', color: AppColors.gold),
                 if (e.$2) const Pill('정비구역 지정됨: 1억 중과 예외 없음', color: AppColors.rose),
               ]),
@@ -552,11 +554,15 @@ Widget _assumePill(MarketAuction a) {
   return Pill('인수 최대 ${Won.compact(a.assumeEst!)}', color: AppColors.rose);
 }
 
-/// 카드에 붙일 구역 표시 (글, 조합설립인가 이후?). 고른 구역 종류([keys], 비면 전부)만.
+/// 경매 찾기에 보이는 구역 종류. 재개발·재건축·가로는 지금 숨긴다.
+const _shownZones = ['모아', '신통'];
+const _allZones = ['모아', '신통', '재개발', '재건축', '가로'];
+
+/// 카드에 붙일 구역 표시 (글, 조합설립인가 이후?). 고른 구역 종류([keys], 비면 모아·신통 전부)만.
 ///   지도 경계 안 → «모아 · 구역명 · 단계». 모아·신통 단계는 같은 종류 앱 구역이 가까이 있으면 그 단계.
 ///   경계 밖 물건에는 «근처» 구역을 붙이지 않는다(2026-12-17 반경 뺌).
-List<(String, bool)> _zoneTags(MarketAuction a, Set<String> keys) {
-  bool want(String k) => keys.isEmpty || keys.contains(k);
+List<(String, bool)> _zoneTags(MarketAuction a, Set<String> keys, List<String> shown) {
+  bool want(String k) => shown.contains(k) && (keys.isEmpty || keys.contains(k));
   final out = <(String, bool)>[];
   final done = <String>{};
   for (var i = 0; i < a.zoneNames.length; i++) {
@@ -585,7 +591,9 @@ class _Card extends ConsumerWidget {
   final Set<String> keys;
   /// 배지 줄 맨 앞에 더 붙일 것(«공주가 1억 이하» 탭의 공매·중과 표시).
   final List<Widget> extra;
-  const _Card(this.a, this.keys, {this.extra = const []});
+  /// 카드에 보일 구역 종류 — 경매 찾기는 모아·신통만, «공주가 1억 이하» 탭은 전부.
+  final List<String> shown;
+  const _Card(this.a, this.keys, {this.extra = const [], this.shown = _shownZones});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -673,7 +681,7 @@ class _Card extends ConsumerWidget {
           if (a.noLandRight) const Pill('대지권 없음', color: AppColors.rose),
           if (a.isIllegalBldg) const Pill('위반건축물', color: AppColors.rose),
           if (a.hasSeniorRights) const Pill('선순위 권리', color: AppColors.rose),
-          for (final z in _zoneTags(a, keys))
+          for (final z in _zoneTags(a, keys, shown))
             Pill(z.$1, color: z.$2 ? AppColors.rose : AppColors.violet),
           if (exempt != null)
             Pill(exemptionLabel(exempt),
