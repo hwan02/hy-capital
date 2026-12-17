@@ -400,6 +400,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
     final out = all.where((a) {
       if (a.bidDate != null && a.bidDate!.isBefore(d0)) return false;
       if (_mark == '패스 빼고' && marks[a.id]?.status == '패스') return false;
+      // 지분 물건은 늘 뺀다(2026-12-17 사용자 «지분 물건은 빼줘»). 상태(입찰예정·관심·패스)로 볼 때는 위에서 이미 돌아갔다.
+      if (a.isShare) return false;
       if (_cat != '전체' && a.category != _cat) return false;
       if (_gu != null && a.gu != _gu) return false;
       if (!_zoneOk(a)) return false;
@@ -583,7 +585,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
               ]),
               _row('권리', [
                 _chip('인수 보증금 0만', _noAssume, () => _noAssume = !_noAssume, color: AppColors.primary),
-                _chip('지분·대지권·위반·선순위 빼기', _noRedFlag, () => _noRedFlag = !_noRedFlag,
+                _chip('대지권·위반·선순위 빼기', _noRedFlag, () => _noRedFlag = !_noRedFlag,
                     color: AppColors.primary),
               ]),
               _row('정렬', [
@@ -734,6 +736,7 @@ class AuctionPickView extends ConsumerWidget {
         for (final a in all) {
           if (a.bidDate != null && a.bidDate!.isBefore(d0)) continue;
           if (marks[a.id]?.status == '패스') continue;
+          if (a.isShare) continue; // 지분 물건은 뺀다(2026-12-17 사용자)
           final designated = _pickZone(a);
           if (designated == null) continue;
           if (_pickPrice(a)) {
