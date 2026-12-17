@@ -183,6 +183,10 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('코플배'), findsOneWidget); // 남편 칸 칩 — 괄호 속 별칭
     expect(find.text('AGNC'), findsOneWidget); // 미장은 티커
+    // 칩은 칸 오른쪽 끝에 붙는다 — 오른쪽 «추가» 버튼과 거의 같은 x
+    final chipRight = t.getTopRight(find.ancestor(of: find.text('AGNC'), matching: find.byType(Container)).first).dx;
+    final addRight = t.getTopRight(find.text('추가').last).dx;
+    expect((chipRight - addRight).abs(), lessThan(40));
     final dots = find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('·'));
     expect(dots, findsNothing);
   });

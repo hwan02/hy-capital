@@ -686,14 +686,18 @@ class _OwnerSection extends StatelessWidget {
                 ),
                 const Gap(12),
                 Flexible(
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final st in _byStock(holdings, rate))
-                        _ShareChip(name: st.short, shares: st.shares, color: color),
-                    ],
+                  // Wrap 은 내용만큼만 넓어서 Align 으로 오른쪽 끝에 붙인다.
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final st in _byStock(holdings, rate))
+                          _ShareChip(name: st.short, shares: st.shares, color: color),
+                      ],
+                    ),
                   ),
                 ),
               ],
