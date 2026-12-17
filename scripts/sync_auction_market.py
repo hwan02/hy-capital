@@ -34,7 +34,8 @@
     python3 scripts/sync_auction_market.py --steps price,zones
     python3 scripts/sync_auction_market.py --page <browserPageId>
     python3 scripts/sync_auction_market.py --steps detail --ids marked   # 관심·입찰예정만 지금 상세
-    python3 scripts/sync_auction_market.py --install          # 이 맥 launchd 매일 06:40 (멈추면 슬랙)
+    python3 scripts/sync_auction_market.py --hourly           # 한 시간치만(단계마다 몇백 건, list 3시간마다)
+    python3 scripts/sync_auction_market.py --install          # 이 맥 launchd 매시 20분 --hourly (멈추면 슬랙 한 번)
 """
 import argparse
 import json
@@ -293,12 +294,14 @@ def market_of(same, area):
     return out
 
 
-def step_price(page, token, max_age_days=7):
+def step_price(page, token, max_age_days=7, limit=None):
     cats = ','.join(f'"{c}"' for c in HOUSING)
     since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
     todo = select_all(f'auction_market?select=id,address_key,bldg_sqm&category=in.({cats})'
-                      f'&or=(detail_at.is.null,detail_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}', token)
-    print(f'price: 공주가 읽을 물건 {len(todo)}건', flush=True)
+                      f'&or=(detail_at.is.null,detail_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}'
+                      '&order=bid_at', token)
+    print(f'price: 공주가 읽을 물건 {len(todo)}건' + (f' — 이번엔 {min(limit, len(todo))}건' if limit else ''), flush=True)
+    todo = todo[:limit]
     for i in range(0, len(todo), 20):
         chunk = todo[i:i + 20]
         urls = [f'{HANK}/v1/auction/marketprice/house?' + urllib.parse.urlencode(
@@ -767,7 +770,7 @@ def _uid(token):
     return json.loads(__import__('base64').urlsafe_b64decode(p + '=' * (-len(p) % 4)))['sub']
 
 
-def step_onbid(page, token, max_age_days=3):
+def step_onbid(page, token, max_age_days=3, limit=None):
     uid = _uid(token)
     since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
     done, off = {}, 0
@@ -784,6 +787,7 @@ def step_onbid(page, token, max_age_days=3):
         f'&bid_at=gte.{time.strftime("%Y-%m-%d")}&order=bid_at', token)
             if done.get(f"{r['id']}.json", '') < since]
     print(f'onbid: 공매 상세 읽을 물건 {len(todo)}건 (받아 둔 것 {len(done)}건)', flush=True)
+    todo = todo[:limit]
     ok = 0
     for i in range(0, len(todo), 20):
         chunk = todo[i:i + 20]
@@ -828,6 +832,37 @@ def step_rooms(token, scope):
                 print(f'  감정평가서 {n}/{len(rows)}', flush=True)
 
 
+# ── 한 시간마다 조금씩 (--hourly) ─────────────────────────────
+# 2026-12-17 사용자 «매번 할 수는 없으니까 … 시간마다 몇개씩 가져와서 업데이트 치는게 낫지 않아? 너무 많잖아».
+# 하루 한 번 전부 돌리면 행크 시세 API(한 건 6초)에 3천 건이 몰려 1시간 반이 걸리고, 그 사이 로그인이 풀리면
+# 그날 뒤 단계가 통째로 빠졌다(12-17 아침 공주가 160/3202 에서 401). 한 시간에 조금씩 읽으면 행크도 덜 늦추고
+# 멈춰도 한 시간치만 빠진다. 다 읽고 나면 매시간 새 물건과 기한이 지난 것만 남아 몇 분이면 끝난다.
+# 한 번에 읽을 수 — 합쳐 10분 안쪽. 상세는 700건에 3.4분으로 빠르고, 시세(price)는 한 건 6초라 적게.
+HOURLY = {'detail': 200, 'price': 150, 'onbid': 40, 'realty': 40}
+EVERY = {'list': 3, 'zones': 20, 'hank': 20, 'rooms': 20}  # 이 시간(h)이 지나야 다시 — 나머지는 매번
+STATE = os.path.expanduser('~/Library/Application Support/hy-capital/auction_sync.json')
+
+
+def load_state():
+    try:
+        with open(STATE) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, 'w') as fh:
+        json.dump(st, fh, ensure_ascii=False)
+
+
+def hourly_steps(st):
+    now = time.time()
+    return [s for s in ('list', 'calendar', 'detail', 'price', 'realty', 'onbid', 'zones', 'hank', 'rooms')
+            if now - st.get(s, 0) >= EVERY.get(s, 0) * 3600]
+
+
 LABEL = 'com.ssh.hycapital.auction'
 PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -837,8 +872,9 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
     <string>/usr/bin/python3</string>
     <string>{script}</string>
     <string>--notify</string>
+    <string>--hourly</string>
   </array>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>40</integer></dict>
+  <key>StartCalendarInterval</key><dict><key>Minute</key><integer>20</integer></dict>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
   <key>EnvironmentVariables</key><dict>
@@ -850,7 +886,8 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def install():
-    """이 맥 launchd 에 매일 06:40 전체 동기화를 건다. 앱 «경매 › 기준 물건» 탭이 이걸 읽는다(2026-12-16 사용자 «매번 업데이트하자»)."""
+    """이 맥 launchd 에 매시 20분 --hourly 동기화를 건다. 앱 «경매 › 기준 물건» 탭이 이걸 읽는다(2026-12-16 사용자 «매번 업데이트하자»).
+    행크는 같은 계정이 다른 기기에서 접속하면 탭이 로그아웃된다 — 한 대에만 건다."""
     path = os.path.expanduser(f'~/Library/LaunchAgents/{LABEL}.plist')
     with open(path, 'w') as fh:
         fh.write(PLIST.format(label=LABEL, script=os.path.abspath(__file__),
@@ -858,7 +895,7 @@ def install():
     dom = f'gui/{os.getuid()}'
     subprocess.run(['launchctl', 'bootout', f'{dom}/{LABEL}'], capture_output=True)
     subprocess.run(['launchctl', 'bootstrap', dom, path], check=True)
-    print(f'깔았다: {path} — 매일 06:40. 멈추기: launchctl bootout {dom}/{LABEL}')
+    print(f'깔았다: {path} — 매시 20분. 멈추기: launchctl bootout {dom}/{LABEL}')
 
 
 def notify(text):
@@ -880,7 +917,9 @@ def main():
     ap.add_argument('--detail-limit', type=int, default=700, help='한 번에 읽을 상세 수(행크가 많이 받으면 늦춘다)')
     ap.add_argument('--ids', help='이 물건 id(쉼표)만 상세를 지금 읽는다. «marked» = 관심·입찰예정 전부')
     ap.add_argument('--notify', action='store_true', help='멈추면 슬랙으로 알린다(launchd)')
-    ap.add_argument('--install', action='store_true', help='이 맥 launchd 에 매일 06:40 실행을 건다')
+    ap.add_argument('--hourly', action='store_true',
+                    help='한 시간치만: 단계마다 HOURLY 건씩, list 는 3시간·zones/hank/rooms 는 20시간마다(--steps 무시)')
+    ap.add_argument('--install', action='store_true', help='이 맥 launchd 에 매시 20분 --hourly 실행을 건다')
     a = ap.parse_args()
     if a.install:
         return install()
@@ -888,40 +927,63 @@ def main():
         run(a)
     except BaseException as e:  # noqa: BLE001  sys.exit(«다시 로그인») 도 여기서 잡아 알린다
         if a.notify and not (isinstance(e, SystemExit) and not e.code):
-            notify(f'⚠️ 경매 DB 동기화가 멈췄어요 — {e}'[:500])
+            # 매시간 도니 로그인이 풀린 동안 같은 알림이 매시간 간다 — 멈춘 첫 번만 알리고, 다시 돌면 한 번 더.
+            st = load_state()
+            if not st.get('failing'):
+                notify(f'⚠️ 경매 DB 동기화가 멈췄어요 — {e}'[:500])
+            st['failing'] = str(e)[:200]
+            save_state(st)
         raise
+    else:
+        st = load_state()
+        if st.pop('failing', None):
+            save_state(st)
+            if a.notify:
+                notify('✅ 경매 DB 동기화가 다시 돌아요')
     finally:
         for page in _OPENED:
             subprocess.run([ORCA, 'tab', 'close', '--page', page], capture_output=True)
 
 
 def run(a):
-    steps = a.steps.split(',')
+    st = load_state()
+    steps = hourly_steps(st) if a.hourly else a.steps.split(',')
+    lim = HOURLY if a.hourly else {'detail': a.detail_limit}
     token = app_token()
     page = a.page or (find_page() if {'list', 'price', 'detail', 'onbid'} & set(steps) else None)
     t0 = time.time()
+    print(f'── {time.strftime("%m-%d %H:%M")} {",".join(steps)}', flush=True)
+
+    def done(step):  # 끝낸 시각 — --hourly 가 다음에 이 단계를 건너뛸지 본다
+        st[step] = time.time()
+        save_state(st)
+
     if 'list' in steps:
         step_list(page, token)
+        done('list')
     if 'calendar' in steps:  # 관심·입찰예정 물건의 새 회차 → 경공매 달력
         step_calendar(token)
     if 'detail' in steps:  # price 보다 먼저 — 행크가 늦추기 전에 임차인·등기를 읽는다(2026-12-17)
         ids = None
         if a.ids:
             ids = marked_ids(token) if a.ids == 'marked' else [int(x) for x in a.ids.split(',')]
-        step_detail(page, token, a.detail_limit, ids=ids)
+        step_detail(page, token, lim['detail'], ids=ids)
     if 'price' in steps:
-        step_price(page, token)
-    if 'realty' in steps:  # 아직 안 본 주거용 전부 → 공주가격알리미 호 코드·공주가 (scripts/realty_price.py)
+        step_price(page, token, limit=lim.get('price'))
+    if 'realty' in steps:  # 아직 안 본 주거용 → 공주가격알리미 호 코드·공주가 (scripts/realty_price.py)
         from realty_price import step_realty
-        step_realty(token, all_=True)
+        step_realty(token, limit=lim.get('realty'), all_=True)
     if 'onbid' in steps:
-        step_onbid(page, token)
+        step_onbid(page, token, limit=lim.get('onbid'))
     if 'zones' in steps:
         step_zones(token)
+        done('zones')
     if 'hank' in steps:  # 행크 지도 구역 — zones 의 필지 좌표가 있어야 한다
         step_hank_zones(token)
+        done('hank')
     if 'rooms' in steps:
         step_rooms(token, a.rooms_scope)
+        done('rooms')
     print(f'끝 ({(time.time() - t0) / 60:.1f}분)')
 
 
