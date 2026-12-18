@@ -54,16 +54,16 @@ class AuctionTab {
 const _amber = Color(0xFFFBBF24);
 const _orange = Color(0xFFF97316);
 
-/// 탭 목록. «공주가 1억 이하»가 맨 앞·기본(2026-12-17 사용자, 전엔 경매 찾기). 나머지는 프로세스 순서.
+/// 탭 목록. «경공매 달력»이 맨 앞·기본(2026-12-18 사용자, 전엔 공주가 1억 이하). 나머지는 프로세스 순서.
 ///   경매 순서(입찰 전 11단계) → 발굴(모아·신통·임장·뉴스) → 판단(계산기)
 ///   → 실행(진행) → 참고(나머지)
 /// id 는 «고정»이다 — 숨김 설정을 id 로 저장하므로 순서를 바꿔도 안 깨진다.
 const kAuctionTabs = <AuctionTab>[
+  // 옛 사이드 메뉴 «경공매 달력» — 부동산 탭으로 다시 넣었다(2026-12-16 사용자).
+  AuctionTab(18, '경공매 달력', Icons.calendar_month_rounded, AppColors.gold),
   AuctionTab(17, '공주가 1억 이하', Icons.filter_alt_rounded, AppColors.rose),
   AuctionTab(14, '경매 찾기', Icons.manage_search_rounded, _teal),
   AuctionTab(16, '공매분석', Icons.policy_rounded, _teal),
-  // 옛 사이드 메뉴 «경공매 달력» — 부동산 탭으로 다시 넣었다(2026-12-16 사용자).
-  AuctionTab(18, '경공매 달력', Icons.calendar_month_rounded, AppColors.gold),
   AuctionTab(13, '경매 순서', Icons.format_list_numbered_rounded, _teal),
   AuctionTab(9, '모아타운', Icons.map_rounded, _teal),
   AuctionTab(11, '신통기획', Icons.apartment_rounded, AppColors.violet),
@@ -401,7 +401,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
   /// 숨긴 탭 id. 기본값은 참고 탭 5개 + 12-16 사용자가 숨긴 5개.
   late Set<int> _hidden = _loadHidden();
 
-  late int _tab = _firstShown(); // 공주가 1억 이하(숨겼으면 보이는 첫 탭)
+  late int _tab = _firstShown(); // 경공매 달력(숨겼으면 보이는 첫 탭)
 
   int _firstShown() => kAuctionTabs
       .firstWhere((x) => !_hidden.contains(x.id), orElse: () => kAuctionTabs.first)
