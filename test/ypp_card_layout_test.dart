@@ -34,7 +34,7 @@ void main() {
     });
   }
 
-  // 2026-12-18 사용자: «하루대비 얼마나 구독자수 증가했는지» — 하루 증감을 먼저, 7일은 옆에.
+  // 2026-12-18 사용자: «하루대비 얼마나 구독자수 증가했는지» → «구분좀 해줘라» — 1일 줄 위, 7일 줄 아래.
   testWidgets('구독자 하루 증감과 7일 증감', (t) async {
     final d = DateTime.now();
     ShortsStat st(int ago, int subs) =>
@@ -47,9 +47,12 @@ void main() {
       child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: YppProgressCard()))),
     ));
     await t.pumpAndSettle();
-    expect(find.text('하루 ▲ 7'), findsOneWidget);
-    expect(find.text('7일 ▲ 143'), findsOneWidget);
-    expect(find.text('하루 0'), findsOneWidget); // 조회수는 그대로
+    // 1일·7일 딱지가 구독자·조회수 칸에 하나씩.
+    expect(find.text('1일'), findsNWidgets(2));
+    expect(find.text('7일'), findsNWidgets(2));
+    expect(find.text('▲ 7'), findsOneWidget);
+    expect(find.text('▲ 143'), findsOneWidget);
+    expect(find.text('0'), findsNWidgets(2)); // 조회수는 그대로
     expect(find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('·')), findsNothing);
   });
 }

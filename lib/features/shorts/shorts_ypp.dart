@@ -285,7 +285,7 @@ class _Ring extends StatelessWidget {
 class _Metric extends StatelessWidget {
   final String label, value;
 
-  /// (증감, 며칠 사이) — 하루, 7일 순.
+  /// (증감, 며칠 사이) — 1일, 7일 순.
   final List<(int, int)> deltas;
   final double progress;
   final Color color;
@@ -297,13 +297,37 @@ class _Metric extends StatelessWidget {
     required this.color,
   });
 
-  static Widget _delta(int dl, int days) => Text(
-        '${days == 1 ? '하루' : '$days일'} ${dl == 0 ? '0' : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())}'}',
-        style: TextStyle(
-            fontSize: AppFont.caption,
-            fontWeight: FontWeight.w700,
-            color: dl == 0 ? AppColors.textFaint : (dl > 0 ? AppColors.primary : AppColors.rose)),
-      );
+  /// 증감 한 줄 — 왼쪽에 «1일»·«7일» 딱지. 2026-12-18 사용자: «구분좀 해줘라 시각적으로 눈에 안들어온다 1일 7일»
+  /// → 줄을 나누고, 1일은 채널 색 딱지에 큰 글자, 7일은 회색 딱지에 작은 글자.
+  Widget _delta(int dl, int days, {required bool main}) {
+    final c = dl == 0 ? AppColors.textFaint : (dl > 0 ? AppColors.primary : AppColors.rose);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        width: 30,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        decoration: BoxDecoration(
+          color: main ? color.withValues(alpha: 0.22) : AppColors.surfaceAlt,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text('$days일',
+            style: TextStyle(
+                fontSize: AppFont.micro,
+                fontWeight: FontWeight.w800,
+                color: main ? color : AppColors.textSecondary)),
+      ),
+      const Gap(6),
+      Flexible(
+        child: Text(dl == 0 ? '0' : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: main ? AppFont.label : AppFont.caption,
+                fontWeight: main ? FontWeight.w800 : FontWeight.w600,
+                color: main ? c : c.withValues(alpha: 0.75))),
+      ),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -331,7 +355,10 @@ class _Metric extends StatelessWidget {
               style: TextStyle(
                   fontSize: AppFont.caption, fontWeight: FontWeight.w700, color: AppColors.textFaint))
         else
-          Wrap(spacing: 8, children: [for (final (dl, days) in deltas) _delta(dl, days)]),
+          for (final (i, (dl, days)) in deltas.indexed) ...[
+            if (i > 0) const Gap(4),
+            _delta(dl, days, main: i == 0),
+          ],
         const Gap(8),
         ProgressBar(value: progress, color: color, height: 6),
       ]),
