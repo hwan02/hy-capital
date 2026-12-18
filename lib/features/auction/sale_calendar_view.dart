@@ -197,8 +197,18 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
     super.dispose();
   }
 
-  bool _inMonth(SaleItem it) => saleDaysOf(it)
-      .any((d) => d.year == _month.year && d.month == _month.month);
+  bool _inMonth(SaleItem it, DateTime m) =>
+      saleDaysOf(it).any((d) => d.year == m.year && d.month == m.month);
+
+  /// 달력 맨 위(첫 달 머리줄)의 스크롤 위치 — build 에서 채운다.
+  double _calTop = 0;
+
+  /// 달 넘기기 — [m]을 맨 위 달로. 밑으로 내려 다음 달을 보다 눌렀으면 달력 맨 위로 올린다.
+  void _go(DateTime m) {
+    setState(() => _month = DateTime(m.year, m.month));
+    final pos = Scrollable.maybeOf(context)?.position;
+    if (pos != null && pos.pixels > _calTop) pos.jumpTo(_calTop);
+  }
 
   Future<void> _patch(SaleItem it, Map<String, dynamic> patch) async {
     try {
@@ -629,12 +639,24 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
         }
         _tracked = tracked;
         _union = _unionMap(all, ref.watch(marketAuctionsProvider).value ?? const []);
-        final monthItems = all.where(_inMonth).toList();
-        final shown = monthItems
-            .where((it) => _matchTag(_tagOf(it), _tagF))
+        // 맨 위 달부터 물건이 있는 마지막 달까지 — 밑으로 내리면 다음 달이 이어진다.
+        var lastMonth = _month;
+        for (final it in all) {
+          final d = saleDaysOf(it).last;
+          final m = DateTime(d.year, d.month);
+          if (m.isAfter(lastMonth)) lastMonth = m;
+        }
+        final months = [
+          for (var m = _month;
+              !m.isAfter(lastMonth) && m.difference(_month).inDays < 180;
+              m = DateTime(m.year, m.month + 1))
+            m,
+        ];
+        final rangeItems = all
+            .where((it) => months.any((m) => _inMonth(it, m)))
             .toList();
         int cnt(String? t) =>
-            monthItems.where((it) => _matchTag(_tagOf(it), t)).length;
+            rangeItems.where((it) => _matchTag(_tagOf(it), t)).length;
         final today = DateTime.now();
         final todo = all
             .where((it) => reviewStageOf(it, today)?.needsAction ?? false)
@@ -665,89 +687,138 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
             ),
           );
         }
-        final top = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        // ── 태그 필터 ── 아래 이어지는 달 전부에 건다.
+        final chips = Wrap(
+          spacing: 6,
+          runSpacing: 6,
           children: [
-            if (_kShowReview) ...[toggle, const Gap(12)],
-            // ── 달 이동 + 건수 + 추가 ── 폰 폭에서는 줄을 바꾼다(Wrap).
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 2,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.chevron_left_rounded),
-                        onPressed: () => setState(
-                          () =>
-                              _month = DateTime(_month.year, _month.month - 1),
-                        ),
-                      ),
-                      Text(
-                        '${_month.year}년 ${_month.month}월',
-                        style: const TextStyle(
-                          fontSize: AppFont.title,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.chevron_right_rounded),
-                        onPressed: () => setState(
-                          () =>
-                              _month = DateTime(_month.year, _month.month + 1),
-                        ),
-                      ),
-                      Text(
-                        '${monthItems.length}건',
-                        style: const TextStyle(
-                          fontSize: AppFont.section,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                AddButton(color: _accent, onTap: _add, label: '물건 추가'),
-              ],
-            ),
-            const Gap(10),
-            // ── 태그 필터 ──
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _chip(_fWatch, '$_fWatch ${cnt(_fWatch)}', _accent),
-                _chip(null, '전체 ${cnt(null)}', _accent),
-                for (final e in kSaleTags.entries)
-                  _chip(e.key, '${e.key} ${cnt(e.key)}', e.value),
-                _chip(_fNone, '$_fNone ${cnt(_fNone)}', AppColors.textSecondary),
-              ],
-            ),
-            const Gap(14),
-            if (shown.isEmpty)
-              EmptyState(
-                icon: Icons.calendar_month_rounded,
-                message: monthItems.isEmpty
-                    ? '이 달엔 물건이 없어요 — 「물건 추가」로 넣거나 다른 달을 보세요'
-                    : _tagF == _fWatch
-                        ? '이 달엔 보는 중인 물건이 없어요 — 「전체」에서 물건을 눌러 관심·임장·입찰예정으로 표시하세요'
-                        : '이 달엔 「$_tagF」 물건이 없어요',
-              ),
+            _chip(_fWatch, '$_fWatch ${cnt(_fWatch)}', _accent),
+            _chip(null, '전체 ${cnt(null)}', _accent),
+            for (final e in kSaleTags.entries)
+              _chip(e.key, '${e.key} ${cnt(e.key)}', e.value),
+            _chip(_fNone, '$_fNone ${cnt(_fNone)}', AppColors.textSecondary),
           ],
         );
-        return SliverMainAxisGroup(slivers: [
-          SliverToBoxAdapter(child: top),
-          if (shown.isNotEmpty)
-            SliverLayoutBuilder(
-              builder: (context, c) => c.crossAxisExtent < 720
-                  ? _dayList(shown)
-                  : _monthGrid(shown, c.crossAxisExtent),
-            ),
-        ]);
+        return SliverLayoutBuilder(
+          builder: (context, c) {
+            _calTop = c.precedingScrollExtent;
+            final wide = c.crossAxisExtent >= 720;
+            return SliverMainAxisGroup(
+              slivers: [
+                if (_kShowReview)
+                  SliverToBoxAdapter(
+                    child: Column(children: [toggle, const Gap(12)]),
+                  ),
+                for (final m in months)
+                  Builder(
+                    builder: (_) {
+                      final first = m == months.first;
+                      final monthItems = all
+                          .where((it) => _inMonth(it, m))
+                          .toList();
+                      final shown = monthItems
+                          .where((it) => _matchTag(_tagOf(it), _tagF))
+                          .toList();
+                      return SliverMainAxisGroup(
+                        slivers: [
+                          // 달 머리줄은 그 달을 내리는 동안 위에 붙어 있다 — 어디서든 좌우를 누른다.
+                          PinnedHeaderSliver(
+                            child: _monthHead(
+                              m,
+                              monthItems.length,
+                              first: first,
+                            ),
+                          ),
+                          if (first)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: chips,
+                              ),
+                            ),
+                          if (shown.isEmpty)
+                            SliverToBoxAdapter(
+                              child: first
+                                  ? EmptyState(
+                                      icon: Icons.calendar_month_rounded,
+                                      message: monthItems.isEmpty
+                                          ? '이 달엔 물건이 없어요 — 「물건 추가」로 넣거나 다른 달을 보세요'
+                                          : _tagF == _fWatch
+                                          ? '이 달엔 보는 중인 물건이 없어요 — 「전체」에서 물건을 눌러 관심·임장·입찰예정으로 표시하세요'
+                                          : '이 달엔 「$_tagF」 물건이 없어요',
+                                    )
+                                  : Text(
+                                      monthItems.isEmpty
+                                          ? '이 달엔 물건이 없어요'
+                                          : '이 달엔 「${_tagF ?? '전체'}」 물건이 없어요',
+                                      style: const TextStyle(
+                                        fontSize: AppFont.body,
+                                        color: AppColors.textFaint,
+                                      ),
+                                    ),
+                            )
+                          else if (wide)
+                            _monthGrid(shown, c.crossAxisExtent, m)
+                          else
+                            _dayList(shown, m),
+                          if (m != months.last)
+                            const SliverToBoxAdapter(child: Gap(28)),
+                        ],
+                      );
+                    },
+                  ),
+              ],
+            );
+          },
+        );
       },
+    );
+  }
+
+  /// 달 머리줄 — ‹ 2027년 1월 › 건수. 폰 폭에서는 줄을 바꾼다(Wrap).
+  Widget _monthHead(DateTime m, int n, {required bool first}) {
+    return Container(
+      color: AppColors.bg, // 붙어 있는 동안 밑으로 지나가는 칸을 가린다
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 2,
+              children: [
+                IconButton(
+                  tooltip: '지난달',
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  onPressed: () => _go(DateTime(m.year, m.month - 1)),
+                ),
+                Text(
+                  '${m.year}년 ${m.month}월',
+                  style: const TextStyle(
+                    fontSize: AppFont.title,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '다음 달',
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  onPressed: () => _go(DateTime(m.year, m.month + 1)),
+                ),
+                Text(
+                  '$n건',
+                  style: const TextStyle(
+                    fontSize: AppFont.section,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (first) AddButton(color: _accent, onTap: _add, label: '물건 추가'),
+        ],
+      ),
     );
   }
 
@@ -813,7 +884,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
   }
 
   // ── 넓은 화면: 종이 달력처럼 주 단위 격자(월~금, 주말은 물건이 있을 때만) ──
-  Widget _monthGrid(List<SaleItem> items, double width) {
+  Widget _monthGrid(List<SaleItem> items, double width, DateTime m) {
     // 하루짜리(경매)는 칸 안에, 여러 날(공매 3일 입찰)은 주 위에 걸친 막대 하나로.
     final byDay = <int, List<SaleItem>>{};
     final spans = <SaleItem>[];
@@ -822,13 +893,13 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
       final ds = saleDaysOf(it);
       if (ds.length > 1) spans.add(it);
       for (final d in ds) {
-        if (d.year != _month.year || d.month != _month.month) continue;
+        if (d.year != m.year || d.month != m.month) continue;
         if (ds.length == 1) byDay.putIfAbsent(d.day, () => []).add(it);
         if (d.weekday >= 6) hasWeekend = true;
       }
     }
-    final first = DateTime(_month.year, _month.month, 1);
-    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
+    final first = DateTime(m.year, m.month, 1);
+    final daysInMonth = DateTime(m.year, m.month + 1, 0).day;
     final cols = hasWeekend ? 7 : 5;
     const gap = 6.0;
     final w = (width - gap * (cols - 1)) / cols;
@@ -837,12 +908,12 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
     // 월요일 시작 주 단위로 자른다.
     final weeks = <List<DateTime?>>[];
     var cur = first.subtract(Duration(days: first.weekday - 1));
-    while (!cur.isAfter(DateTime(_month.year, _month.month, daysInMonth))) {
+    while (!cur.isAfter(DateTime(m.year, m.month, daysInMonth))) {
       weeks.add([
         for (var i = 0; i < cols; i++)
           (() {
             final d = cur.add(Duration(days: i));
-            return d.month == _month.month ? d : null;
+            return d.month == m.month ? d : null;
           })(),
       ]);
       cur = cur.add(const Duration(days: 7));
@@ -1012,12 +1083,12 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
 
   // ── 좁은 화면(폰): 날짜별 목록 ──
   // 날짜 머리와 물건을 한 줄씩 펴서, 화면에 보이는 줄만 만든다.
-  Widget _dayList(List<SaleItem> items) {
+  Widget _dayList(List<SaleItem> items, DateTime m) {
     final days = <DateTime, List<SaleItem>>{};
     // 공매는 3일 입찰이지만 목록엔 한 번 — 이 달 안의 첫날에(기간은 칸에 적는다).
     for (final it in items) {
       final k = saleDaysOf(it).firstWhere(
-        (d) => d.year == _month.year && d.month == _month.month,
+        (d) => d.year == m.year && d.month == m.month,
         orElse: () => it.saleDate,
       );
       days.putIfAbsent(k, () => []).add(it);

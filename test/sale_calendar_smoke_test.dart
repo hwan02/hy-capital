@@ -6,10 +6,10 @@ import 'package:hy_capital/features/auction/sale_calendar_view.dart';
 import 'package:hy_capital/models/models.dart';
 
 void main() {
-  SaleItem it(String id, DateTime d, {String? tag}) => SaleItem(
+  SaleItem it(String id, DateTime d, {String? tag, String caseNo = '2025타경102886'}) => SaleItem(
     id: id,
     zone: '신림5',
-    caseNo: '2025타경102886',
+    caseNo: caseNo,
     source: '경매',
     kind: '다세대',
     appraisal: 348000000,
@@ -20,14 +20,15 @@ void main() {
     tag: tag,
   );
 
-  Future<void> pump(WidgetTester t, List<SaleItem> items, double width) async {
+  Future<void> pump(WidgetTester t, List<SaleItem> items, double width,
+      {ScrollController? scroll}) async {
     await t.binding.setSurfaceSize(Size(width, 1200));
     await t.pumpWidget(
       ProviderScope(
         overrides: [saleItemsProvider.overrideWith((ref) async => items)],
-        child: const MaterialApp(
+        child: MaterialApp(
           home: Scaffold(
-            body: CustomScrollView(slivers: [SaleCalendarView()]),
+            body: CustomScrollView(controller: scroll, slivers: const [SaleCalendarView()]),
           ),
         ),
       ),
@@ -179,5 +180,57 @@ void main() {
       expect(find.text(gongmaePeriodNote(g)!), findsOneWidget);
       expect(t.takeException(), isNull);
     }
+  });
+
+  // 밑으로 내리면 다음 달이 이어지고, 달마다 머리줄의 좌우로 달을 넘긴다(2026-12-18 사용자).
+  String head(DateTime m) => '${m.year}년 ${m.month}월';
+
+  testWidgets('밑으로 내리면 다음 달이 이어진다 — 넓은 화면·좁은 화면', (t) async {
+    final now = DateTime.now();
+    final m0 = DateTime(now.year, now.month);
+    final m1 = DateTime(now.year, now.month + 1);
+    for (final width in [1200.0, 400.0]) {
+      await pump(t, [
+        it('a', DateTime(m0.year, m0.month, 3), tag: '관심', caseNo: '2026타경1'),
+        it('b', DateTime(m1.year, m1.month, 5), tag: '관심', caseNo: '2026타경2'),
+      ], width);
+      expect(find.text(head(m0)), findsOneWidget);
+      expect(find.text(head(m1)), findsOneWidget);
+      expect(find.text('보는 중 2'), findsOneWidget); // 이어지는 달까지 센다
+      await t.scrollUntilVisible(find.textContaining('2026타경2', findRichText: true), 300);
+      expect(find.textContaining('2026타경2', findRichText: true), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
+  });
+
+  testWidgets('좌우를 누르면 그 달이 맨 위로 — 내려간 데서 눌러도 달력 맨 위로 올라온다', (t) async {
+    final now = DateTime.now();
+    final m0 = DateTime(now.year, now.month);
+    final m1 = DateTime(now.year, now.month + 1);
+    final scroll = ScrollController();
+    await pump(t, [
+      for (var i = 0; i < 30; i++)
+        it('a$i', DateTime(m0.year, m0.month, 3), tag: '관심', caseNo: '2026타경1$i'),
+      it('b', DateTime(m1.year, m1.month, 5), tag: '관심', caseNo: '2026타경2'),
+    ], 400, scroll: scroll);
+
+    // 다음 달까지 내려도 이 달 머리줄은 화면 위에 붙어 있다.
+    await t.scrollUntilVisible(find.textContaining('2026타경2', findRichText: true), 400);
+    expect(scroll.offset, greaterThan(0));
+    final right = find.byIcon(Icons.chevron_right_rounded).hitTestable();
+    expect(right, findsNWidgets(2)); // 이 달(위에 붙은 것) + 다음 달
+    expect(t.getTopLeft(right.first).dy, lessThan(60));
+    await t.tap(right.first);
+    await t.pumpAndSettle();
+    expect(scroll.offset, 0);
+    expect(find.text(head(m0)), findsNothing);
+    expect(find.text(head(DateTime(m1.year, m1.month + 1))), findsNothing); // 물건 없는 달은 더 안 붙인다
+    expect(find.text(head(m1)), findsOneWidget);
+
+    await t.tap(find.byIcon(Icons.chevron_left_rounded).hitTestable());
+    await t.pumpAndSettle();
+    expect(find.text(head(m0)), findsOneWidget);
+    expect(find.text(head(m1), skipOffstage: false), findsOneWidget); // 밑으로 내리면 다시 이어진다
+    expect(t.takeException(), isNull);
   });
 }
