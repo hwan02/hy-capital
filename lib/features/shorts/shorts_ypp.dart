@@ -30,7 +30,7 @@ const _avatars = {
 };
 
 /// 콘텐츠 › Shorts 탭 맨 위 — 채널마다 카드 하나: 구독자·유효 Shorts 조회수(90일)를 같은 크기로 나란히,
-/// 각각 수익화 목표까지 진행바와 7일 증감, 오른쪽 위 수익화 % 고리.
+/// 각각 수익화 목표까지 진행바와 하루·7일 증감, 오른쪽 위 수익화 % 고리.
 ///
 /// 2026-12-13 사용자: «계정마다 구독자수» → «조회수도 중요한데 좀더 시각적으로».
 /// shorts_channels 의 subscribers·views, 증감은 shorts_stats(하루 한 줄).
@@ -93,15 +93,17 @@ class _Ypp {
     return a < b ? a : b;
   }
 
-  /// 7일 전(없으면 기록 중 가장 오래된 날)과 비교한 증감. 비교할 날이 없으면 null.
-  ({int subs, int views, int days})? get delta {
+  /// [n]일 전(그날 기록이 없으면 그 앞 가장 가까운 날, 그것도 없으면 가장 오래된 날)과 비교한 증감.
+  /// 비교할 날이 없으면 null. 2026-12-18 사용자: «하루대비 얼마나 구독자수 증가했는지» — 하루와 7일을 같이 본다.
+  ({int subs, int views, int days})? delta(int n) {
     if (history.isEmpty) return null;
-    final today = DateTime.now();
-    final since = DateTime(today.year, today.month, today.day).subtract(const Duration(days: 7));
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final since = today.subtract(Duration(days: n));
     final sorted = [...history]..sort((a, b) => a.day.compareTo(b.day));
     final older = sorted.where((s) => !s.day.isAfter(since)).toList();
     final base = older.isNotEmpty ? older.last : sorted.first;
-    final days = DateTime(today.year, today.month, today.day).difference(base.day).inDays;
+    final days = today.difference(base.day).inDays;
     if (days <= 0) return null;
     return (subs: ch.subscribers - base.subscribers, views: ch.views - base.views, days: days);
   }
@@ -149,7 +151,9 @@ class _ChannelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final d = c.delta;
+    final d1 = c.delta(1), d7 = c.delta(7);
+    // 기록이 며칠 없으면 두 비교가 같은 날을 기준으로 한다 — 그때는 한 번만.
+    final week = d7 != null && d7.days != d1?.days ? d7 : null;
     final updated = c.updated;
     return GlassCard(
       accent: color,
@@ -178,8 +182,10 @@ class _ChannelCard extends StatelessWidget {
             child: _Metric(
               label: '구독자',
               value: '${Won.compact(c.subsValue)}명',
-              delta: d?.subs,
-              days: d?.days,
+              deltas: [
+                if (d1 != null) (d1.subs, d1.days),
+                if (week != null) (week.subs, week.days),
+              ],
               progress: c.subsValue / _adsSubs,
               color: _subsC,
             ),
@@ -189,8 +195,10 @@ class _ChannelCard extends StatelessWidget {
             child: _Metric(
               label: 'Shorts 조회수(90일)',
               value: '${Won.compact(c.viewsValue)}회',
-              delta: d?.views,
-              days: d?.days,
+              deltas: [
+                if (d1 != null) (d1.views, d1.days),
+                if (week != null) (week.views, week.days),
+              ],
               progress: c.viewsValue / _adsViews,
               color: _viewsC,
             ),
@@ -276,21 +284,29 @@ class _Ring extends StatelessWidget {
 
 class _Metric extends StatelessWidget {
   final String label, value;
-  final int? delta, days;
+
+  /// (증감, 며칠 사이) — 하루, 7일 순.
+  final List<(int, int)> deltas;
   final double progress;
   final Color color;
   const _Metric({
     required this.label,
     required this.value,
-    required this.delta,
+    required this.deltas,
     required this.progress,
-    required this.days,
     required this.color,
   });
 
+  static Widget _delta(int dl, int days) => Text(
+        '${days == 1 ? '하루' : '$days일'} ${dl == 0 ? '0' : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())}'}',
+        style: TextStyle(
+            fontSize: AppFont.caption,
+            fontWeight: FontWeight.w700,
+            color: dl == 0 ? AppColors.textFaint : (dl > 0 ? AppColors.primary : AppColors.rose)),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final dl = delta;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
@@ -310,17 +326,12 @@ class _Metric extends StatelessWidget {
               style: TextStyle(fontSize: AppFont.display, fontWeight: FontWeight.w800, color: color)),
         ),
         const Gap(2),
-        Text(
-          dl == null || dl == 0
-              ? '변화 없음'
-              : '${dl > 0 ? '▲' : '▼'} ${Won.compact(dl.abs().toDouble())} · $days일',
-          style: TextStyle(
-              fontSize: AppFont.caption,
-              fontWeight: FontWeight.w700,
-              color: dl == null || dl == 0
-                  ? AppColors.textFaint
-                  : (dl > 0 ? AppColors.primary : AppColors.rose)),
-        ),
+        if (deltas.isEmpty)
+          const Text('변화 없음',
+              style: TextStyle(
+                  fontSize: AppFont.caption, fontWeight: FontWeight.w700, color: AppColors.textFaint))
+        else
+          Wrap(spacing: 8, children: [for (final (dl, days) in deltas) _delta(dl, days)]),
         const Gap(8),
         ProgressBar(value: progress, color: color, height: 6),
       ]),

@@ -33,4 +33,23 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  // 2026-12-18 사용자: «하루대비 얼마나 구독자수 증가했는지» — 하루 증감을 먼저, 7일은 옆에.
+  testWidgets('구독자 하루 증감과 7일 증감', (t) async {
+    final d = DateTime.now();
+    ShortsStat st(int ago, int subs) =>
+        ShortsStat(channel: '요정다이어리', day: DateTime(d.year, d.month, d.day - ago), subscribers: subs, views: 270000);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        shortsProvider.overrideWith((ref) async => [ch('요정다이어리', 331, 270000)]),
+        shortsStatsProvider.overrideWith((ref) async => [st(0, 331), st(1, 324), st(2, 318), st(7, 188), st(8, 148)]),
+      ],
+      child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: YppProgressCard()))),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('하루 ▲ 7'), findsOneWidget);
+    expect(find.text('7일 ▲ 143'), findsOneWidget);
+    expect(find.text('하루 0'), findsOneWidget); // 조회수는 그대로
+    expect(find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('·')), findsNothing);
+  });
 }
