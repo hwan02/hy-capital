@@ -33,7 +33,8 @@ class TrialExploreView extends ConsumerStatefulWidget {
   ConsumerState<TrialExploreView> createState() => _TrialExploreViewState();
 }
 
-const _kinds = ['배송형', '방문형', '구매형', '전체'];
+/// 12/18 «배송형이 디폴트가 아니라 전체가 디폴트여야 하고 제일 앞으로».
+const _kinds = ['전체', '배송형', '방문형', '구매형'];
 
 /// 하루 한 번 저절로 신청하는 사이트(카카오 선물하기, 밤 10시 아이폰 자동) — 탐색 목록에 안 띄운다.
 const _dailySites = {'kakao', 'musinsa', '29cm'};
@@ -99,7 +100,7 @@ const _stateColor = {
 
 class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
   final Set<String> _picked = {};
-  String _kind = '배송형';
+  String _kind = '전체';
   String? _site; // null = 전체
   bool _sending = false;
   bool _autoAsked = false;
