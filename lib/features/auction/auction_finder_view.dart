@@ -182,8 +182,12 @@ class AuctionFinderView extends ConsumerStatefulWidget {
 }
 
 class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
-  String _cat = '다세대/빌라';
-  String? _gu;
+  // 종류·구·방·상태는 여러 개 고른다(2026-12-18 사용자 «경매찾기 왜 중복 안되 빌라랑 아파트 같이 보고 싶을 수도있잖아 딴것도 그렇고»).
+  // 비어 있으면 전체. 최저가·공주가는 «N 이하» 상한이라 하나만 고른다.
+  final _catSet = <String>{'다세대/빌라'};
+  final _gus = <String>{};
+  final _roomSet = <int>{}; // 1룸, 2룸, 3(= 3룸 이상)
+  final _markSet = <String>{}; // 고른 상태만 본다. 비면 _mark(패스 빼고·전체)
   // 모아·신통·재개발·재건축·가로 — 서울시 지도 경계 안만. 앱 구역 대표 번지에서 잰 «반경»은 뺐다
   // (2026-12-17 사용자 «반경이 모아 신통 반경 500m야? 역이 아니고 … 그럼 반경이 필요가 없지»).
   final _zones = <String>{};
@@ -191,14 +195,13 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
   bool _keepExempt = true; // 그래도 국가·지자체·금융기관 경매(승계 예외, member_exempt.dart)는 남기기
   Map<int, Exemption> _exempt = const {};
-  int _rooms = 0; // 0 = 전체, 2 = 2룸 이상, 3 = 3룸 이상
   num? _maxMin; // 최저가 상한
   num? _maxOfficial; // 공주가 상한
   bool _noAssume = false; // 인수 보증금 0 만
   bool _noRedFlag = false; // 지분·대지권·위반·선순위 빼기
   bool _gap1 = false; // 같은 건물 시세가 감정가보다 1억 이상 높은 것만
   _Sort _sort = _Sort.bid;
-  String _mark = '패스 빼고'; // 패스 빼고, kMarkStatuses 하나, 전체
+  String _mark = '패스 빼고'; // 상태를 안 골랐을 때: 패스 빼고, 전체
   int _show = 50;
 
   // 즐겨찾기·최근 조건 (2026-12-17 사용자 «경매찾기 최근검색이랑 즐겨찾기 이런거좀 만들어줘»)
@@ -213,7 +216,12 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
     _sb = ref.read(supabaseProvider);
     _defaultKey = FinderPresets.key(_snap());
     FinderPresets.load(_sb).then((p) {
-      if (mounted) setState(() => _presets = p);
+      // 예전 꼴로 저장된 것도 지금 꼴로 — 최근에서 같은 조건이 두 번 보이지 않게.
+      final canon = FinderPresets(
+        [for (final s in p.saved) FinderPreset(s.name, _canon(s.f))],
+        [for (final r in p.recent) _canon(r)],
+      );
+      if (mounted) setState(() => _presets = canon);
     });
   }
 
@@ -227,15 +235,15 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
     super.dispose();
   }
 
-  /// 지금 조건. 같은 조건이 같은 글이 되게 늘 이 순서로 만든다.
-  Map<String, dynamic> _snap() => {
-        'cat': _cat,
-        'gu': _gu,
-        'zones': [..._zones]..sort(),
-        'stages': [..._stages]..sort(),
+  /// 지금 조건. 같은 조건이 같은 글이 되게 늘 [_canon]을 거친다.
+  Map<String, dynamic> _snap() => _canon({
+        'cats': [..._catSet],
+        'gus': [..._gus],
+        'zones': [..._zones],
+        'stages': [..._stages],
         'noUnion': _noUnion,
         'keepExempt': _keepExempt,
-        'rooms': _rooms,
+        'rooms': [..._roomSet],
         'maxMin': _maxMin,
         'maxOfficial': _maxOfficial,
         'noAssume': _noAssume,
@@ -243,28 +251,77 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         'gap1': _gap1,
         'sort': _sort.name,
         'mark': _mark,
-      };
+        'marks': [..._markSet],
+      });
 
-  void _apply(Map<String, dynamic> f) {
+  /// 조건 맵을 늘 같은 꼴·순서로. 하나씩 고르던 때 저장한 즐겨찾기·최근
+  /// ('cat'·'gu' 글 하나, 'rooms' 2 = 2룸 이상, 'mark' 상태 하나)도 이 꼴로 바꿔 읽는다.
+  static Map<String, dynamic> _canon(Map<String, dynamic> f) {
+    List<String> strs(Object? v) => [for (final x in v as List? ?? const []) '$x'];
+    final cats = f['cats'] is List
+        ? strs(f['cats'])
+        : switch (f['cat']) {
+            null => ['다세대/빌라'],
+            '전체' => <String>[],
+            final c => ['$c'],
+          };
+    final rooms = f['rooms'] is List
+        ? [for (final r in f['rooms'] as List) (r as num).toInt()]
+        : switch ((f['rooms'] as num?)?.toInt() ?? 0) {
+            2 => [2, 3],
+            3 => [3],
+            _ => <int>[],
+          };
+    final mark = f['mark'] as String? ?? '패스 빼고';
+    return {
+      'cats': cats..sort(),
+      'gus': (f['gus'] is List ? strs(f['gus']) : [if (f['gu'] != null) '${f['gu']}'])..sort(),
+      'zones': [for (final z in strs(f['zones'])) if (_zoneKeys.contains(z)) z]..sort(),
+      'stages': strs(f['stages'])..sort(),
+      'noUnion': f['noUnion'] == true,
+      'keepExempt': f['keepExempt'] != false,
+      'rooms': rooms..sort(),
+      'maxMin': f['maxMin'] as num?,
+      'maxOfficial': f['maxOfficial'] as num?,
+      'noAssume': f['noAssume'] == true,
+      'noRedFlag': f['noRedFlag'] == true,
+      'gap1': f['gap1'] == true,
+      'sort': _Sort.values.firstWhere((s) => s.name == f['sort'], orElse: () => _Sort.bid).name,
+      'mark': mark == '전체' ? '전체' : '패스 빼고',
+      'marks': (f['marks'] is List ? strs(f['marks']) : [if (AuctionMarks.statuses.contains(mark)) mark])..sort(),
+    };
+  }
+
+  void _apply(Map<String, dynamic> raw) {
+    final f = _canon(raw);
     setState(() {
-      _cat = f['cat'] as String? ?? '다세대/빌라';
-      _gu = f['gu'] as String?;
+      _catSet
+        ..clear()
+        ..addAll(f['cats'] as List<String>);
+      _gus
+        ..clear()
+        ..addAll(f['gus'] as List<String>);
       _zones
         ..clear()
-        ..addAll([for (final z in f['zones'] as List? ?? const []) if (_zoneKeys.contains(z)) '$z']);
+        ..addAll(f['zones'] as List<String>);
       _stages
         ..clear()
-        ..addAll([for (final s in f['stages'] as List? ?? const []) '$s']);
-      _noUnion = f['noUnion'] == true;
-      _keepExempt = f['keepExempt'] != false;
-      _rooms = (f['rooms'] as num?)?.toInt() ?? 0;
+        ..addAll(f['stages'] as List<String>);
+      _noUnion = f['noUnion'] as bool;
+      _keepExempt = f['keepExempt'] as bool;
+      _roomSet
+        ..clear()
+        ..addAll(f['rooms'] as List<int>);
       _maxMin = f['maxMin'] as num?;
       _maxOfficial = f['maxOfficial'] as num?;
-      _noAssume = f['noAssume'] == true;
-      _noRedFlag = f['noRedFlag'] == true;
-      _gap1 = f['gap1'] == true;
-      _sort = _Sort.values.firstWhere((s) => s.name == f['sort'], orElse: () => _Sort.bid);
-      _mark = f['mark'] as String? ?? '패스 빼고';
+      _noAssume = f['noAssume'] as bool;
+      _noRedFlag = f['noRedFlag'] as bool;
+      _gap1 = f['gap1'] as bool;
+      _sort = _Sort.values.byName(f['sort'] as String);
+      _mark = f['mark'] as String;
+      _markSet
+        ..clear()
+        ..addAll(f['marks'] as List<String>);
       _show = 50;
     });
     _touch();
@@ -327,28 +384,33 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   }
 
   /// 조건을 짧은 글로 — 최근 칩과 즐겨찾기 이름 기본값.
-  String _summary(Map<String, dynamic> f) {
+  String _summary(Map<String, dynamic> raw) {
+    final f = _canon(raw);
     String won(Object? v) => Won.compact(v as num);
     const sorts = {'price': '최저가순', 'toOfficial': '공주가 대비순', 'gap': '시세차순'};
+    final marks = f['marks'] as List<String>;
     final parts = [
-      if (f['cat'] != '전체') f['cat'] == '다세대/빌라' ? '빌라' : '${f['cat']}',
-      if (f['gu'] != null) '${f['gu']}',
-      for (final z in f['zones'] as List? ?? const []) '$z',
-      for (final s in f['stages'] as List? ?? const []) _stageText('$s'),
+      for (final c in f['cats'] as List<String>) c == '다세대/빌라' ? '빌라' : c,
+      ...f['gus'] as List<String>,
+      ...f['zones'] as List<String>,
+      for (final s in f['stages'] as List<String>) _stageText(s),
       if (f['noUnion'] == true) '조합설립 뒤 빼기',
-      if ((f['rooms'] ?? 0) != 0) '${f['rooms']}룸+',
+      for (final r in f['rooms'] as List<int>) _roomText(r),
       if (f['maxMin'] != null) '최저 ${won(f['maxMin'])} 이하',
       if (f['maxOfficial'] != null) '공주가 ${won(f['maxOfficial'])} 이하',
       if (f['gap1'] == true) '시세 1억+',
       if (f['noAssume'] == true) '인수 0',
       if (f['noRedFlag'] == true) '하자 빼기',
       if (sorts[f['sort']] != null) sorts[f['sort']]!,
-      if (f['mark'] != '패스 빼고') '${f['mark']}',
+      ...marks,
+      if (marks.isEmpty && f['mark'] == '전체') '패스 포함',
     ];
     return parts.isEmpty ? '기본 조건' : parts.join(', ');
   }
 
-  static const _cats = ['다세대/빌라', '아파트', '오피스텔', '전체'];
+  static String _roomText(int r) => r >= 3 ? '3룸+' : '$r룸';
+
+  static const _cats = ['다세대/빌라', '아파트', '오피스텔'];
   // 지금은 모아·신통만 — 재개발·재건축·가로는 숨김(2026-12-17 사용자 «모아 신통만 하면되 지금은 나머지는 다 숨김처리해»).
   // 되살리려면 _shownZones 에 다시 넣는다. «공주가 1억 이하» 탭 카드는 그대로 전부 보인다.
   static const _zoneKeys = _shownZones;
@@ -391,20 +453,22 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   List<MarketAuction> _filter(List<MarketAuction> all, Map<int, AuctionMark> marks, {bool skipStage = false}) {
     final today = DateTime.now();
     final d0 = DateTime(today.year, today.month, today.day);
-    // 입찰예정·관심·패스로 볼 때는 내가 단 표시만 본다(다른 조건은 안 건다).
-    if (AuctionMarks.statuses.contains(_mark)) {
-      return all.where((a) => marks[a.id]?.status == _mark).toList();
+    // 입찰예정·관심·패스로 볼 때는 내가 단 표시만 본다(다른 조건은 안 건다). 여러 개 고르면 그중 하나인 것.
+    if (_markSet.isNotEmpty) {
+      return all.where((a) => _markSet.contains(marks[a.id]?.status)).toList();
     }
     final out = all.where((a) {
       if (a.bidDate != null && a.bidDate!.isBefore(d0)) return false;
       if (_mark == '패스 빼고' && marks[a.id]?.status == '패스') return false;
       // 지분 물건은 늘 뺀다(2026-12-17 사용자 «지분 물건은 빼줘»). 상태(입찰예정·관심·패스)로 볼 때는 위에서 이미 돌아갔다.
       if (a.isShare) return false;
-      if (_cat != '전체' && a.category != _cat) return false;
-      if (_gu != null && a.gu != _gu) return false;
+      if (_catSet.isNotEmpty && !_catSet.contains(a.category)) return false;
+      if (_gus.isNotEmpty && !_gus.contains(a.gu)) return false;
       if (!_zoneOk(a)) return false;
       if (!skipStage && !_stageOk(a)) return false;
-      if (_rooms > 0 && (a.roomsAny ?? 0) < _rooms) return false;
+      // 방 수를 모르는 물건은 방을 고르면 빠진다(전과 같다). 4룸 이상은 «3룸+»에 든다.
+      final rooms = a.roomsAny ?? 0;
+      if (_roomSet.isNotEmpty && !_roomSet.contains(rooms >= 3 ? 3 : rooms)) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
       // 해당 호 공주가로만 거른다. 해당 호를 모르는 물건은 공주가 상한을 고르면 빠진다.
       if (_maxOfficial != null && (a.officialForCap ?? double.infinity) > _maxOfficial!) return false;
@@ -468,7 +532,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         final marks = ref.watch(auctionMarksProvider).value ?? const <int, AuctionMark>{};
         final liveIds = {for (final a in all) a.id};
         int cnt(String s) => marks.entries.where((e) => e.value.status == s && liveIds.contains(e.key)).length;
-        final byMark = AuctionMarks.statuses.contains(_mark);
+        final byMark = _markSet.isNotEmpty;
         final list = _filter(all, marks);
         final withRights = all.where((a) => a.hasRights).length;
         // 세부 단계 칩: 경계 안 물건이 속한 앱 구역의 (종류, 단계)별 물건 수. (키, 글, 수, 조합설립 이후?)
@@ -510,32 +574,40 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _row('즐겨찾기', [
                 for (final p in _presets.saved)
-                  _PresetChip(p.name, FinderPresets.key(p.f) == curKey, () => _apply(p.f), () => _deletePreset(p)),
+                  _PresetChip(p.name, FinderPresets.key(_canon(p.f)) == curKey, () => _apply(p.f), () => _deletePreset(p)),
                 _Opt('+ 지금 조건 저장', false, _savePreset, color: AppColors.gold),
               ]),
               if (_presets.recent.isNotEmpty)
                 _row('최근', [
                   for (final r in _presets.recent)
-                    _Opt(_summary(r), FinderPresets.key(r) == curKey, () => _apply(r), color: AppColors.sky, small: true),
+                    _Opt(_summary(r), FinderPresets.key(_canon(r)) == curKey, () => _apply(r),
+                        color: AppColors.sky, small: true),
                 ]),
               const Divider(height: 16, color: AppColors.border),
               _row('종류', [
-                for (final c in _cats) _chip(c == '다세대/빌라' ? '빌라' : c, _cat == c, () => _cat = c),
+                _chip('전체', _catSet.isEmpty, _catSet.clear),
+                for (final c in _cats)
+                  _chip(c == '다세대/빌라' ? '빌라' : c, _catSet.contains(c),
+                      () => _catSet.contains(c) ? _catSet.remove(c) : _catSet.add(c)),
               ]),
+              // 구는 25개라 칩으로 다 펼치면 너무 길다 — 고른 구만 칩(누르면 빠짐), 더할 구는 목록에서.
               _row('구', [
-                DropdownButton<String?>(
-                  value: _gu,
+                _chip('서울 전체', _gus.isEmpty, _gus.clear),
+                for (final g in [..._gus]..sort()) _chip(g, true, () => _gus.remove(g)),
+                DropdownButton<String>(
+                  value: null,
                   isDense: true,
-                  hint: const Text('서울 전체', style: TextStyle(fontSize: AppFont.label)),
+                  hint: const Text('+ 구 추가', style: TextStyle(fontSize: AppFont.label)),
                   style: const TextStyle(fontSize: AppFont.label, color: AppColors.textPrimary),
                   underline: const SizedBox.shrink(),
                   items: [
-                    const DropdownMenuItem(value: null, child: Text('서울 전체')),
-                    for (final g in gus) DropdownMenuItem(value: g, child: Text(g)),
+                    for (final g in gus)
+                      if (!_gus.contains(g)) DropdownMenuItem(value: g, child: Text(g)),
                   ],
                   onChanged: (v) {
+                    if (v == null) return;
                     setState(() {
-                      _gu = v;
+                      _gus.add(v);
                       _show = 50;
                     });
                     _touch();
@@ -562,9 +634,10 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                           color: k.$4 ? AppColors.rose : AppColors.violet, small: true),
                   ]),
               _row('방', [
-                _chip('전체', _rooms == 0, () => _rooms = 0),
-                _chip('2룸+', _rooms == 2, () => _rooms = 2),
-                _chip('3룸+', _rooms == 3, () => _rooms = 3),
+                _chip('전체', _roomSet.isEmpty, _roomSet.clear),
+                for (final r in const [1, 2, 3])
+                  _chip(_roomText(r), _roomSet.contains(r),
+                      () => _roomSet.contains(r) ? _roomSet.remove(r) : _roomSet.add(r)),
               ]),
               _row('최저가', [
                 _chip('전체', _maxMin == null, () => _maxMin = null, color: AppColors.gold),
@@ -595,10 +668,18 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
               ]),
               const Divider(height: 16, color: AppColors.border),
               _row('상태', [
-                _chip('패스 빼고', _mark == '패스 빼고', () => _mark = '패스 빼고', color: AppColors.sky),
+                _chip('패스 빼고', !byMark && _mark == '패스 빼고', () {
+                  _markSet.clear();
+                  _mark = '패스 빼고';
+                }, color: AppColors.sky),
                 for (final s in AuctionMarks.statuses)
-                  _chip('$s ${cnt(s)}', _mark == s, () => _mark = s, color: _markColor(s)),
-                _chip('전체', _mark == '전체', () => _mark = '전체', color: AppColors.sky),
+                  _chip('$s ${cnt(s)}', _markSet.contains(s),
+                      () => _markSet.contains(s) ? _markSet.remove(s) : _markSet.add(s),
+                      color: _markColor(s)),
+                _chip('전체', !byMark && _mark == '전체', () {
+                  _markSet.clear();
+                  _mark = '전체';
+                }, color: AppColors.sky),
               ]),
               if (byMark)
                 const Padding(
