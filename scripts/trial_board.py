@@ -45,6 +45,7 @@ SEOUL_AREAS = set(
     '대학로 을지로 명동 충무로 동대문 DDP 황학동 신당 왕십리 성동 성수 한양대 건대 광진 구의 자양 군자 중랑 상봉 면목 '
     '회기 청량리 성북 성신여대 안암 수유 미아 강북 도봉 창동 노원 공릉 상계 잠실 잠실새내 송파 방이 문정 가락 석촌 강동 '
     '천호 길동 둔촌 고덕 암사 마곡 발산 강서 화곡 등촌 금천 독산 관악'.split())
+OTHER_PROVINCES = tuple('경기 인천 부산 대구 대전 광주 울산 세종 강원 충북 충남 충청 전북 전남 전라 경북 경남 경상 제주'.split())
 # 제목·제공 내역에 이런 말이 있거나, 카카오 지도 업종이 «음식점 > 술집»이면 술집(«보타닉 청담»은 제공 내역 «칵테일 2잔»으로만 잡힌다)
 BAR_WORDS = re.compile(r'술집|주점|포차|호프|이자카야|혼술|와인|맥주|펍|하이볼|칵테일|위스키|사케|쏘주|노가리|막걸리|전통주'
                        r'|야시장|오뎅바|\b(?:bar|pub)\b', re.I)
@@ -84,7 +85,11 @@ def int_or_none(v):
 
 def in_seoul(region):
     r = (region or '').strip()
-    return r.startswith('서울') or any(w in SEOUL_AREAS for w in re.split(r'[\s/]+', r) if w)
+    if r.startswith('서울'):
+        return True
+    if r.startswith(OTHER_PROVINCES):  # «부산 가락»처럼 동네 이름이 겹쳐도 서울 밖
+        return False
+    return any(w in SEOUL_AREAS for w in re.split(r'[\s/]+', r) if w)
 
 
 def kakao_key():

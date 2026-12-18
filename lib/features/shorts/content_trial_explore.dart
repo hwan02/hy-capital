@@ -38,6 +38,41 @@ const _kinds = ['배송형', '방문형', '구매형', '전체'];
 /// 하루 한 번 저절로 신청하는 사이트(카카오 선물하기, 밤 10시 아이폰 자동) — 탐색 목록에 안 띄운다.
 const _dailySites = {'kakao', 'musinsa', '29cm'};
 
+/// 방문형은 서울만, 술집은 뺀다 — 12/16 «방문형에 술집 그리고 서울 제외 다 빼줘», 12/18 «체험단 방문형 서울만 나오도록».
+/// 탐색하는 맥(trial_board.py)에서도 거르지만, 그 맥이 옛 코드로 돌면 서울 밖이 그대로 들어와서(12/16 519건) 앱에서도 거른다.
+/// 서울오빠는 지역을 «강남», «왕십리/성수»처럼 동네 이름으로만 준다 — trial_board.py SEOUL_AREAS 와 같다.
+const _seoulAreas = {
+  '강남', '역삼', '선릉', '선정릉', '삼성', '청담', '신사', '압구정', '논현', '대치', '도곡', '개포', '서초', '교대',
+  '방배', '반포', '양재', '사당', '이수', '당산', '영등포', '여의도', '문래', '목동', '신도림', '구로', '가산', '대림',
+  '신림', '봉천', '서울대입구', '낙성대', '노량진', '동작', '흑석', '상도', '용산', '이태원', '한남', '해방촌', '삼각지',
+  '마포', '공덕', '망원', '합정', '상수', '홍대', '연남', '신촌', '이대', '서대문', '연희', '은평', '불광', '연신내',
+  '종로', '광화문', '익선', '서촌', '북촌', '혜화', '대학로', '을지로', '명동', '충무로', '동대문', 'DDP', '황학동',
+  '신당', '왕십리', '성동', '성수', '한양대', '건대', '광진', '구의', '자양', '군자', '중랑', '상봉', '면목', '회기',
+  '청량리', '성북', '성신여대', '안암', '수유', '미아', '강북', '도봉', '창동', '노원', '공릉', '상계', '잠실',
+  '잠실새내', '송파', '방이', '문정', '가락', '석촌', '강동', '천호', '길동', '둔촌', '고덕', '암사', '마곡', '발산',
+  '강서', '화곡', '등촌', '금천', '독산', '관악',
+};
+const _otherProvinces = [
+  '경기', '인천', '부산', '대구', '대전', '광주', '울산', '세종', '강원', '충북', '충남', '충청',
+  '전북', '전남', '전라', '경북', '경남', '경상', '제주',
+];
+final _barWords = RegExp(
+    r'술집|주점|포차|호프|이자카야|혼술|와인|맥주|펍|하이볼|칵테일|위스키|사케|쏘주|노가리|막걸리|전통주|야시장|오뎅바|\b(?:bar|pub)\b',
+    caseSensitive: false);
+
+/// 지역 글이 서울인지 — «서울 마포구», «왕십리/성수»는 서울, «경기 고양», «부산 가락»(동네 이름이 겹쳐도)은 아니다.
+bool isSeoulRegion(String? region) {
+  final r = (region ?? '').trim();
+  if (r.startsWith('서울')) return true;
+  if (_otherProvinces.any(r.startsWith)) return false;
+  return r.split(RegExp(r'[\s/]+')).any(_seoulAreas.contains);
+}
+
+/// 탐색 목록에 띄울 칸인지 — 방문형은 서울이고 술집이 아닐 때만.
+bool keepTrialFind(TrialFind f) =>
+    f.kind != '방문형' ||
+    (isSeoulRegion(f.region) && !_barWords.hasMatch('${f.title} ${f.offer ?? ''}'));
+
 const _states = ['신청 가능', '새로', '멈춤', '실패', '신청 중', '신청완료', '건너뜀', '숨김'];
 
 bool _inState(String st, String pick) => switch (pick) {
@@ -204,7 +239,8 @@ class _TrialExploreViewState extends ConsumerState<TrialExploreView> {
           loading: AsyncStatus.loading,
           error: AsyncStatus.error,
           data: (rows) {
-            final all = rows.where((f) => !_dailySites.contains(f.site)).toList();
+            final all =
+                rows.where((f) => !_dailySites.contains(f.site) && keepTrialFind(f)).toList();
             // 처음 열었는데 목록이 없거나 오래됐으면(1시간) 저절로 한 번 찾는다
             final last = all
                 .map((f) => f.scanAt)
