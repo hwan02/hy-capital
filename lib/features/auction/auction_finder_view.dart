@@ -410,7 +410,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
 
   static String _roomText(int r) => r >= 3 ? '3룸+' : '$r룸';
 
-  static const _cats = ['다세대/빌라', '아파트', '오피스텔'];
+  static const _cats = ['다세대/빌라', '아파트', '오피스텔', '다가구'];
   // 지금은 모아·신통만 — 재개발·재건축·가로는 숨김(2026-12-17 사용자 «모아 신통만 하면되 지금은 나머지는 다 숨김처리해»).
   // 되살리려면 _shownZones 에 다시 넣는다. «공주가 1억 이하» 탭 카드는 그대로 전부 보인다.
   static const _zoneKeys = _shownZones;
