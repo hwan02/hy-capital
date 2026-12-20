@@ -69,29 +69,54 @@ async function latest(id) {
   };
 }
 
-// RSS 가 막혔을 때(503 이 자주 난다, 2026-12-20 실측) — 업로드 재생목록 첫 영상을 유튜브 player API 로 물어 정확한 조회수·올린 시각.
-// 시청 페이지 HTML 은 서버(미국)에서 받으면 모양이 달라 제목이 엉뚱하게 읽혔다 — JSON 으로 받는다.
-async function latestFromPage(id) {
-  const pl = await get(`https://www.youtube.com/playlist?list=UU${id.slice(2)}&hl=ko&gl=KR`);
-  const i = pl.indexOf('"twoColumnBrowseResultsRenderer"');
-  if (i < 0) throw new Error('재생목록 페이지 모양이 다름');
-  const vid = (pl.slice(i).match(/"videoId":"([\w-]{11})"/) || [])[1];
-  if (!vid) throw new Error('재생목록에 영상 없음');
-  const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+async function innertube(endpoint, vid) {
+  const r = await fetch(`https://www.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: 'POST',
     headers: { ...HDR, 'Content-Type': 'application/json' },
     body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20261217.00.00', hl: 'ko', gl: 'KR' } }, videoId: vid }),
     signal: AbortSignal.timeout(8000),
   });
-  const d = await r.json();
-  const v = d.videoDetails;
-  if (!v || v.videoId !== vid || !v.title) throw new Error('player 응답에 영상 정보 없음');
-  return {
-    id: vid,
-    title: v.title,
-    views: parseInt(v.viewCount || '0', 10),
-    at: d.microformat?.playerMicroformatRenderer?.publishDate || null,
-  };
+  return r.text();
+}
+
+// RSS 가 막혔을 때(503 이 자주 난다, 2026-12-20 실측) — 업로드 재생목록 첫 영상을 유튜브 내부 API 로 묻는다.
+// 서버(미국)에서는 시청 페이지 HTML 모양이 다르고 player API 는 봇 차단으로 비어 와서, next → player → 재생목록 글(반올림 조회수) 순.
+async function latestFromPage(id) {
+  const pl = await get(`https://www.youtube.com/playlist?list=UU${id.slice(2)}&hl=ko&gl=KR`);
+  const i = pl.indexOf('"twoColumnBrowseResultsRenderer"');
+  if (i < 0) throw new Error('재생목록 페이지 모양이 다름');
+  const rest = pl.slice(i);
+  const vid = (rest.match(/"videoId":"([\w-]{11})"/) || [])[1];
+  if (!vid) throw new Error('재생목록에 영상 없음');
+  const tried = [];
+  try { // next: 시청 화면 오른쪽 정보 — 정확한 조회수·제목·날짜
+    const n = await innertube('next', vid);
+    const views = (n.match(/"originalViewCount":"(\d+)"/) || [])[1];
+    const pri = n.indexOf('"videoPrimaryInfoRenderer"');
+    const runs = pri < 0 ? null : n.slice(pri).match(/"title":\{"runs":(\[.*?\])/);
+    const title = runs ? JSON.parse(runs[1]).map((x) => x.text).join('') : null;
+    const dt = (n.match(/"dateText":\{"simpleText":"(\d{4})\. (\d{1,2})\. (\d{1,2})\./) || []);
+    if (views && title) {
+      return { id: vid, title, views: parseInt(views, 10), src: 'next',
+        at: dt[1] ? `${dt[1]}-${dt[2].padStart(2, '0')}-${dt[3].padStart(2, '0')}T00:00:00+09:00` : null };
+    }
+    tried.push('next 비어 있음');
+  } catch (e) { tried.push('next ' + e.message); }
+  try {
+    const d = JSON.parse(await innertube('player', vid));
+    const v = d.videoDetails;
+    if (v && v.videoId === vid && v.title) {
+      return { id: vid, title: v.title, views: parseInt(v.viewCount || '0', 10), src: 'player',
+        at: d.microformat?.playerMicroformatRenderer?.publishDate || null };
+    }
+    tried.push('player 비어 있음');
+  } catch (e) { tried.push('player ' + e.message); }
+  // 마지막: 재생목록 카드 글 «제목, 조회수 1.1천회 - Shorts …» (조회수는 반올림)
+  const acc = rest.slice(rest.indexOf(vid) - 3000).match(/"accessibilityText":"((?:[^"\\]|\\.)*?), 조회수 ([0-9][0-9.,]*)([천만]?)회/);
+  if (acc) {
+    return { id: vid, title: JSON.parse(`"${acc[1]}"`), views: parseCount(acc[2], acc[3]).value, src: 'playlist', at: null };
+  }
+  throw new Error(tried.join(' / '));
 }
 
 function sb(token) {
@@ -138,8 +163,8 @@ module.exports = async (req, res) => {
         if (p.id) {
           v = await latest(p.id).catch(() => null);
           if (!v) {
-            src = 'player';
-            v = await latestFromPage(p.id).catch((e) => { why = String(e.message || e).slice(0, 80); return null; });
+            v = await latestFromPage(p.id).catch((e) => { why = String(e.message || e).slice(0, 160); return null; });
+            if (v) { src = v.src; delete v.src; }
           }
         }
         const patch = {};
