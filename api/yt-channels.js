@@ -150,7 +150,7 @@ module.exports = async (req, res) => {
   if (!token) return res.status(401).json({ error: '로그인이 필요해요' });
   const call = sb(token);
   try {
-    const rows = await call('GET', '/rest/v1/shorts_channels?platform=eq.YouTube&select=id,name,link,subscribers,views,uploads',
+    const rows = await call('GET', '/rest/v1/shorts_channels?platform=eq.YouTube&select=id,name,link,subscribers,views,uploads,latest_video',
       undefined, 'return=representation');
     const uid = userId(token);
     const day = kstDay();
@@ -174,6 +174,8 @@ module.exports = async (req, res) => {
           patch.subscribers = p.subs.value;
         }
         if (p.videos != null && p.videos !== Number(r.uploads || 0)) patch.uploads = p.videos;
+        // next·재생목록 경로는 날짜만 준다 — 같은 영상이면 전에 RSS 에서 받은 정확한 시각을 둔다.
+        if (v && src !== 'rss' && r.latest_video?.id === v.id && r.latest_video?.at) v.at = r.latest_video.at;
         if (v) patch.latest_video = v;
         if (Object.keys(patch).length) await call('PATCH', `/rest/v1/shorts_channels?id=eq.${r.id}`, patch);
         if (patch.subscribers != null) { // 채널 추이(shorts_stats, 하루 한 줄). 같은 날은 덮어쓴다.
