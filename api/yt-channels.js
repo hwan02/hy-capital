@@ -69,20 +69,28 @@ async function latest(id) {
   };
 }
 
-// RSS 가 막혔을 때(503 이 자주 난다, 2026-12-20 실측) — 업로드 재생목록 첫 영상의 시청 페이지에서 정확한 조회수·올린 시각.
+// RSS 가 막혔을 때(503 이 자주 난다, 2026-12-20 실측) — 업로드 재생목록 첫 영상을 유튜브 player API 로 물어 정확한 조회수·올린 시각.
+// 시청 페이지 HTML 은 서버(미국)에서 받으면 모양이 달라 제목이 엉뚱하게 읽혔다 — JSON 으로 받는다.
 async function latestFromPage(id) {
   const pl = await get(`https://www.youtube.com/playlist?list=UU${id.slice(2)}&hl=ko&gl=KR`);
-  const i = pl.indexOf('"contents":{"twoColumnBrowseResultsRenderer"');
-  const vid = (pl.slice(i < 0 ? 0 : i).match(/"videoId":"([\w-]{11})"/) || [])[1];
-  if (!vid) return null;
-  const w = await get(`https://www.youtube.com/watch?v=${vid}&hl=ko&gl=KR`);
-  const det = w.slice(w.indexOf('"videoDetails":'));
-  const title = (det.match(/"title":"((?:[^"\\]|\\.)*)"/) || [])[1];
+  const i = pl.indexOf('"twoColumnBrowseResultsRenderer"');
+  if (i < 0) throw new Error('재생목록 페이지 모양이 다름');
+  const vid = (pl.slice(i).match(/"videoId":"([\w-]{11})"/) || [])[1];
+  if (!vid) throw new Error('재생목록에 영상 없음');
+  const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    method: 'POST',
+    headers: { ...HDR, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20261217.00.00', hl: 'ko', gl: 'KR' } }, videoId: vid }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const d = await r.json();
+  const v = d.videoDetails;
+  if (!v || v.videoId !== vid || !v.title) throw new Error('player 응답에 영상 정보 없음');
   return {
     id: vid,
-    title: title ? JSON.parse(`"${title}"`) : '',
-    views: parseInt((det.match(/"viewCount":"(\d+)"/) || [])[1] || '0', 10),
-    at: (w.match(/"publishDate":"([^"]+)"/) || [])[1] || null,
+    title: v.title,
+    views: parseInt(v.viewCount || '0', 10),
+    at: d.microformat?.playerMicroformatRenderer?.publishDate || null,
   };
 }
 
@@ -126,7 +134,14 @@ module.exports = async (req, res) => {
       if (!url) return { name: r.name, ok: false, error: '채널 주소 없음' };
       try {
         const p = await channelPage(url);
-        const v = p.id ? await latest(p.id).catch(() => latestFromPage(p.id)).catch(() => null) : null;
+        let v = null, src = 'rss', why = null;
+        if (p.id) {
+          v = await latest(p.id).catch(() => null);
+          if (!v) {
+            src = 'player';
+            v = await latestFromPage(p.id).catch((e) => { why = String(e.message || e).slice(0, 80); return null; });
+          }
+        }
         const patch = {};
         const old = Number(r.subscribers || 0);
         // 공개 페이지는 1,000명 넘으면 반올림해 보인다 — 지금 값(스튜디오에서 읽은 정확한 수)이 그 안이면 그대로 둔다.
@@ -143,7 +158,7 @@ module.exports = async (req, res) => {
         }
         return {
           name: r.name, ok: !!p.subs, subscribers: patch.subscribers ?? old, subs_page: p.subs?.value ?? null,
-          videos: p.videos, latest: v ? { title: v.title, views: v.views } : null,
+          videos: p.videos, latest: v ? { title: v.title, views: v.views, src } : { error: why || '채널 id 없음' },
         };
       } catch (e) {
         return { name: r.name, ok: false, error: String(e.message || e).slice(0, 120) };
