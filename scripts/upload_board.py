@@ -466,7 +466,8 @@ def done(t, cid, ok, result):
 
 def run_quick(t, c, tab=''):
     """콘텐츠 새로고침(빠름, 로그인 없음): 업로드_일정.json 들 + 누른 탭 원본만 다시 읽어 바로 올린다.
-    tab = 'shorts'(유튜브 구독자) · 'blog'(블로그 방문자) · 'coupang'(예약만) · ''(전부, 옛 앱의 'quick')."""
+    tab = 'shorts'(유튜브 구독자) · 'blog'(블로그 방문자) · 'coupang'(예약만) · ''(전부, 옛 앱의 'quick').
+    2026-12-20부터 앱 Shorts 새로고침은 맥을 거치지 않고 서버(api/yt-channels.js)가 유튜브를 바로 읽는다 — 'shorts' 는 옛 앱 호환."""
     patch(t, c['id'], {'status': '실행 중'})
     print(f'{now_kst():%m/%d %H:%M:%S} 콘텐츠 새로고침 {tab or "전체"}', flush=True)
     read, notes = ['예약'], []

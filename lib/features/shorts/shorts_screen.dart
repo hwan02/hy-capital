@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:gap/gap.dart';
 
 import '../../core/data/data_providers.dart';
@@ -82,9 +84,48 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   static const _deepLimit = Duration(minutes: 30);
 
   Future<void> _request(String kind) async {
+    if (kind == 'quick:shorts') return _ytRefresh();
     final sb = ref.read(supabaseProvider);
     final id = kind == 'campaigns' ? await requestCampaignSync(sb) : await requestContentSync(sb, kind);
     if (mounted) _watch(kind, id);
+  }
+
+  /// Shorts «유튜브 채널» 새로고침 — 서버(api/yt-channels.js)가 유튜브 공개 페이지를 바로 읽어 표를 고친다. 맥을 거치지 않는다.
+  /// 2026-12-20 사용자: «걍 유튜브 채널 들어가서 불러오면 되는거아냐?? 뭔 맥 프로그램까지 돌려야해??»
+  /// 유효 Shorts 조회수(90일)만 로그인한 스튜디오에 있어 맥(scripts/ypp_shorts.py)이 따로 채운다.
+  Future<void> _ytRefresh() async {
+    const kind = 'quick:shorts';
+    final sync = _Sync('api')..running = true;
+    setState(() => _syncs[kind] = sync);
+    try {
+      final token = ref.read(supabaseProvider).auth.currentSession?.accessToken;
+      final host = Uri.base.host;
+      final url = host == 'hy-capital.vercel.app' || host.endsWith('.vercel.app')
+          ? Uri.base.resolve('/api/yt-channels')
+          : Uri.parse('https://hy-capital.vercel.app/api/yt-channels');
+      final r = await http
+          .post(url, headers: {'Authorization': 'Bearer ${token ?? ''}'})
+          .timeout(const Duration(seconds: 30));
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      if (r.statusCode != 200) throw body['error'] ?? 'HTTP ${r.statusCode}';
+      final miss = [
+        for (final c in (body['channels'] as List? ?? const []))
+          if (c['ok'] != true) c['name'] as String,
+      ];
+      sync
+        ..state = miss.isEmpty ? '완료' : '실패'
+        ..result = miss.isEmpty ? '' : '못 읽은 채널 ${miss.join(', ')}';
+    } catch (e) {
+      sync
+        ..state = '실패'
+        ..result = '유튜브를 못 읽음 $e';
+    }
+    if (!mounted) return;
+    setState(() {
+      sync.running = false;
+      sync.doneAt = DateTime.now();
+    });
+    _reload(kind);
   }
 
   /// 요청이 끝나면 맥이 고친 표만 다시 읽는다 — 다른 탭·다른 메뉴는 그대로.
@@ -176,10 +217,10 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   Widget _refreshButton() {
     final kind = _refreshKinds[_section];
     final q = _syncs[kind];
-    final busy = q?.timer != null;
+    final busy = q?.timer != null || q?.running == true;
     final done = q?.doneAt;
     return Tooltip(
-      message: done == null ? '맥에서 최신 정보 가져오기' : '마지막 ${_hm(done)}',
+      message: done == null ? '최신 정보 가져오기' : '마지막 ${_hm(done)}',
       child: TextButton.icon(
         onPressed: busy ? null : () => _request(kind),
         icon: busy
@@ -197,7 +238,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   List<Widget> _tabTop(List<String> keys) {
     final q = _syncs[_refreshKinds[_section]];
     return [
-      if (q != null && q.timer == null && q.state == '실패')
+      if (q != null && q.timer == null && !q.running && q.state == '실패')
         Padding(
           padding: const EdgeInsets.only(bottom: 14),
           child: Text('새로고침 실패 · ${q.result.split('\n').first}',
@@ -269,6 +310,7 @@ class _Sync {
   final DateTime started;
   Timer? timer;
   bool polling = false; // 앞 확인이 아직 안 끝났으면 건너뛴다(1초 주기)
+  bool running = false; // 서버에 바로 묻는 새로고침(Shorts)이 도는 중
   String state = '대기';
   String result = '';
   DateTime? doneAt;

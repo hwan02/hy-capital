@@ -169,9 +169,14 @@ class _ChannelCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w800)),
-              if (updated != null)
-                Text('조회수 ${Dates.md(updated)} 기준',
-                    style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+              Wrap(spacing: 8, children: [
+                if (c.ch.uploads > 0)
+                  Text('영상 ${c.ch.uploads}개',
+                      style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+                if (updated != null)
+                  Text('조회수 ${Dates.md(updated)} 기준',
+                      style: const TextStyle(fontSize: AppFont.micro, color: AppColors.textFaint)),
+              ]),
             ]),
           ),
           _Ring(value: c.pct, label: _p(c.pct), color: color),
