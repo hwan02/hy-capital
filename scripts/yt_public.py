@@ -14,6 +14,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 # shorts_channels.name → 채널 주소 (순서는 ypp_shorts.CHANNELS)
 CHANNELS = {
@@ -49,16 +50,21 @@ def read(url):
     return round(float(num) * unit), (unit / 10 ** dec if unit > 1 else 0)
 
 
-def subs_now():
-    out = {}
-    for name, url in CHANNELS.items():
+def pmap(fn, items):
+    """채널마다 나란히 부른다(2026-12-20 «새로고침 왜캐 오래걸림» — 하나씩 부르면 채널 수만큼 기다렸다). 실패는 None."""
+    def safe(x):
         try:
-            r = read(url)
+            return fn(x)
         except Exception:  # noqa: BLE001
-            r = None
-        if r:
-            out[name] = r
-    return out
+            return None
+    items = list(items)
+    with ThreadPoolExecutor(max_workers=max(1, len(items))) as ex:
+        return dict(zip(items, ex.map(safe, items)))
+
+
+def subs_now():
+    got = pmap(lambda name: read(CHANNELS[name]), CHANNELS)
+    return {n: r for n, r in got.items() if r}
 
 
 def latest(name):
@@ -85,39 +91,36 @@ def latest(name):
 
 def update_latest(t, call):
     """shorts_channels.latest_video 를 고친다(0101). 못 읽은 채널 이름들."""
-    miss = []
-    for name in CHANNEL_IDS:
-        try:
-            v = latest(name)
-        except Exception:  # noqa: BLE001
-            v = None
+    def one(name):
+        v = latest(name)
         if not v:
-            miss.append(name)
-            continue
+            return False
         call('PATCH', '/rest/v1/shorts_channels?name=eq.' + urllib.parse.quote(name), t, {'latest_video': v})
-    return miss
+        return True
+    return [n for n, ok in pmap(one, CHANNEL_IDS).items() if not ok]
 
 
 def update(t, call):
     """앱 표를 고친다. 고친 채널 수와 못 읽은 채널 이름들."""
     import ypp_shorts as yp
+    rows = {r['name']: r for r in call('GET', '/rest/v1/shorts_channels?select=id,name,subscribers,views', t)}
     got = subs_now()
-    changed = 0
-    for name, (subs, step) in got.items():
-        rows = call('GET', '/rest/v1/shorts_channels?name=eq.' + urllib.parse.quote(name)
-                    + '&select=id,subscribers,views', t)
-        if not rows:
-            continue
-        r = rows[0]
+
+    def one(name):
+        subs, step = got[name]
+        r = rows.get(name)
+        if not r:
+            return False
         old = int(r['subscribers'] or 0)
-        if step and abs(old - subs) <= step / 2 + 1:
-            continue  # 정확한 값이 반올림 안 — 그대로
+        if old == subs or (step and abs(old - subs) <= step / 2 + 1):
+            return False  # 같거나 정확한 값이 반올림 안 — 그대로
         call('PATCH', f"/rest/v1/shorts_channels?id=eq.{r['id']}", t, {'subscribers': subs})
         try:
             yp.history(t, name, subs, int(r['views'] or 0), yp.today())
         except Exception:  # noqa: BLE001
             pass
-        changed += 1
+        return True
+    changed = sum(1 for ok in pmap(one, got).values() if ok)
     return changed, [n for n in CHANNELS if n not in got]
 
 

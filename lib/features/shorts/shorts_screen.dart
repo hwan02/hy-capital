@@ -128,8 +128,12 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
       return;
     }
     final limit = kind.startsWith('deep') ? _deepLimit : const Duration(minutes: 2);
-    sync.timer = Timer.periodic(const Duration(seconds: 2), (t) async {
+    // 빠른 새로고침은 몇 초면 끝나니 1초마다 본다(2026-12-20 «새로고침하면 왜캐 오래걸림»).
+    final every = kind.startsWith('deep') ? const Duration(seconds: 2) : const Duration(seconds: 1);
+    sync.timer = Timer.periodic(every, (t) async {
       if (!mounted) return t.cancel();
+      if (sync.polling) return;
+      sync.polling = true;
       try {
         final r = await ref
             .read(supabaseProvider)
@@ -149,7 +153,10 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
           sync.doneAt = DateTime.now();
           _reload(kind);
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        sync.polling = false;
+      }
       if (DateTime.now().difference(sync.started) > limit && t.isActive) {
         t.cancel();
         sync.timer = null;
@@ -261,6 +268,7 @@ class _Sync {
   final String? id;
   final DateTime started;
   Timer? timer;
+  bool polling = false; // 앞 확인이 아직 안 끝났으면 건너뛴다(1초 주기)
   String state = '대기';
   String result = '';
   DateTime? doneAt;

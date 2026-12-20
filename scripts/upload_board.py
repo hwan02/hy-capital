@@ -9,7 +9,8 @@
 - 버튼: upload_commands 의 '대기' 줄을 오래된 것부터 하나씩 <프로젝트>/scripts/app_action.py 로 넘긴다.
   그 파일이 있는 채널(정치실검=기사)은 컨펌 대기 편까지, YT_PROFILES 채널은 유튜브에 예약된 영상의 지금 공개·시간 옮기기만
   (yt_studio_action.py). 3시간 넘게 '대기'면 맥이 꺼져 있던 것이라 실행하지 않는다.
-- launchd com.hwan02.hy-capital.upload-board 가 1분마다 돈다. 현황은 5분마다, 버튼을 실행한 뒤엔 바로 올린다.
+- launchd com.hwan02.hy-capital.upload-board 가 1분마다 돈다(KeepAlive + ThrottleInterval 30 — 5분 돌고 끝나면 바로 다시 뜬다.
+  StartInterval 만이면 끝난 뒤 60초 동안 새로고침 요청을 아무도 안 봤다, 2026-12-20). 현황은 5분마다, 버튼을 실행한 뒤엔 바로 올린다.
 - 앱 콘텐츠 탭의 새로고침을 누르면 upload_commands('콘텐츠', 'sync', 'quick:<탭>')가 쌓인다 → 업로드_일정.json 들과
   그 탭 원본만(블로그 탭은 방문자, Shorts 탭은 유튜브 구독자 yt_public.py) 다시 읽어 바로 올린다. ref 'quick'은 전부
   (2026-12-11 «새로고침하면 최신 정보 가져올 수 없어?», 12-16 «전체가 다 새로고침되는거 같은데 해당 탭이 아니라??»). 한 번 돌 때 5분 동안
@@ -480,15 +481,19 @@ def run_quick(t, c, tab=''):
             notes.append('블로그 방문자를 못 읽음')
     if tab in ('', 'shorts'):
         read.append('유튜브 구독자')
-        try:  # 유튜브 구독자(공개 채널 페이지, 로그인 없음) — 2026-12-13 «계정마다 구독자수»
-            import yt_public
-            _, miss = yt_public.update(t, yp.call)
+        import yt_public  # 구독자(공개 채널 페이지, 2026-12-13)와 최근 영상 조회수(공개 RSS, 12-18)를 나란히 읽는다(12-20)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(2) as ex:
+            fs = ex.submit(yt_public.update, t, yp.call)
+            fl = ex.submit(yt_public.update_latest, t, yp.call)
+        try:
+            _, miss = fs.result()
             if miss:
                 notes.append('유튜브 구독자 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001
             notes.append('유튜브 구독자를 못 읽음')
-        try:  # 채널마다 가장 최근 영상 조회수(공개 RSS) — 2026-12-18
-            miss = yt_public.update_latest(t, yp.call)
+        try:
+            miss = fl.result()
             if miss:
                 notes.append('최근 영상 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001
