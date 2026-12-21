@@ -18,6 +18,8 @@ class ModuleDef {
 
 const kModules = <ModuleDef>[
   ModuleDef('/dashboard', 'Dashboard', Icons.dashboard_rounded, AppColors.primary),
+  // 해외 신문·경제 매체 주요 기사 한국어 요약 + 공포탐욕·DXY·브렌트유(2026-12-22).
+  ModuleDef('/news', '신문', Icons.newspaper_rounded, Color(0xFFF97316)),
   ModuleDef('/money', '자금 흐름', Icons.swap_horiz_rounded, AppColors.gold),
   // 월급·토지는 지금 안 쓴다 — 메뉴에서만 숨긴다(2026-10-31).
   ModuleDef('/salary', '월급', Icons.payments_rounded, AppColors.primary,

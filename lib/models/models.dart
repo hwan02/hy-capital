@@ -3072,3 +3072,96 @@ class FlipCase {
         sortOrder: _i(m['sort_order']),
       );
 }
+
+/// 신문 › 기사 한 줄(news_items, 0103). 제목·요약은 한국어로 옮긴 것.
+class PaperItem {
+  final String source;
+  final int rank;
+  final String title;
+  final String? summary;
+  final String? titleOrig;
+  final String url;
+  final DateTime? publishedAt;
+  final DateTime fetchedAt;
+
+  PaperItem({
+    required this.source,
+    required this.rank,
+    required this.title,
+    this.summary,
+    this.titleOrig,
+    required this.url,
+    this.publishedAt,
+    required this.fetchedAt,
+  });
+
+  factory PaperItem.fromMap(Map<String, dynamic> m) => PaperItem(
+        source: m['source'],
+        rank: (m['rank'] as num?)?.toInt() ?? 0,
+        title: m['title'] ?? '',
+        summary: m['summary'],
+        titleOrig: m['title_orig'],
+        url: m['url'] ?? '',
+        publishedAt: m['published_at'] == null
+            ? null
+            : DateTime.tryParse(m['published_at'])?.toLocal(),
+        fetchedAt: DateTime.parse(m['fetched_at']).toLocal(),
+      );
+}
+
+/// 신문 › 매체(news_sources, 0103). ok=false 면 마지막 수집에서 못 가져온 것.
+class NewsSource {
+  final String source;
+  final String section; // world | econ | indicator
+  final String grp;
+  final String name;
+  final int sort;
+  final bool ok;
+  final int items;
+  final String? note;
+  final DateTime checkedAt;
+  final DateTime? okAt;
+
+  NewsSource({
+    required this.source,
+    required this.section,
+    required this.grp,
+    required this.name,
+    required this.sort,
+    required this.ok,
+    required this.items,
+    this.note,
+    required this.checkedAt,
+    this.okAt,
+  });
+
+  factory NewsSource.fromMap(Map<String, dynamic> m) => NewsSource(
+        source: m['source'],
+        section: m['section'] ?? '',
+        grp: m['grp'] ?? '',
+        name: m['name'] ?? '',
+        sort: (m['sort'] as num?)?.toInt() ?? 0,
+        ok: m['ok'] == true,
+        items: (m['items'] as num?)?.toInt() ?? 0,
+        note: m['note'],
+        checkedAt: DateTime.parse(m['checked_at']).toLocal(),
+        okAt: m['ok_at'] == null ? null : DateTime.parse(m['ok_at']).toLocal(),
+      );
+}
+
+/// 신문 › 지표 하루 값(market_indicators, 0103) — fear_greed · dxy · brent.
+class MarketPoint {
+  final String key;
+  final DateTime day;
+  final double value;
+  final String? note;
+
+  MarketPoint({required this.key, required this.day, required this.value, this.note});
+
+  factory MarketPoint.fromMap(Map<String, dynamic> m) => MarketPoint(
+        key: m['key'],
+        day: DateTime.parse(m['day']),
+        value: (m['value'] as num).toDouble(),
+        note: m['note'],
+      );
+}

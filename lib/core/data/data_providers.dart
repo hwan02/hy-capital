@@ -392,6 +392,44 @@ final trialScanProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
   }
 });
 
+/// 신문 › 기사(0103). 매체마다 마지막으로 가져온 몇 건만 남아 있다.
+final newsItemsProvider = FutureProvider<List<PaperItem>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb.from('news_items').select().order('rank', ascending: true);
+    return rows.map<PaperItem>(PaperItem.fromMap).toList();
+  } catch (_) {
+    return const <PaperItem>[];
+  }
+});
+
+/// 신문 › 매체별 수집 결과(0103).
+final newsSourcesProvider = FutureProvider<List<NewsSource>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final rows = await sb.from('news_sources').select().order('sort', ascending: true);
+    return rows.map<NewsSource>(NewsSource.fromMap).toList();
+  } catch (_) {
+    return const <NewsSource>[];
+  }
+});
+
+/// 신문 › 지표 추이(0103) — 최근 200일.
+final marketIndicatorsProvider = FutureProvider<List<MarketPoint>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  try {
+    final since = DateTime.now().subtract(const Duration(days: 200));
+    final rows = await sb
+        .from('market_indicators')
+        .select()
+        .gte('day', since.toIso8601String().substring(0, 10))
+        .order('day', ascending: true);
+    return rows.map<MarketPoint>(MarketPoint.fromMap).toList();
+  } catch (_) {
+    return const <MarketPoint>[];
+  }
+});
+
 /// 콘텐츠 › 블로그 방문자·이웃. 표(0090) 미생성이면 빈 목록.
 final blogStatsProvider = FutureProvider<List<BlogStat>>((ref) async {
   final sb = ref.watch(supabaseProvider);
@@ -1094,6 +1132,9 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(trialFindsProvider);
   ref.invalidate(trialScanProvider);
   ref.invalidate(blogStatsProvider);
+  ref.invalidate(newsItemsProvider);
+  ref.invalidate(newsSourcesProvider);
+  ref.invalidate(marketIndicatorsProvider);
   ref.invalidate(blogRevenueProvider);
   ref.invalidate(shortsStatsProvider);
   ref.invalidate(dividendProvider);
