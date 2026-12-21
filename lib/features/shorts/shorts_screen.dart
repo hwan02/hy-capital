@@ -133,6 +133,7 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     final tables = switch (kind) {
       'campaigns' => const ['campaigns'],
       'quick:shorts' => const ['upload_board', 'shorts_channels', 'shorts_stats'],
+      _ when kind.startsWith('ypp:') => const ['shorts_channels', 'shorts_stats'],
       'quick:blog' => const ['upload_board', 'blog_stats'],
       'deep:revenue' => const ['upload_board', 'blog_revenue'],
       _ => const ['upload_board'], // 쿠팡 탭 · 쿠팡 조회수(coupang_stats 줄) · 핑펜 예약 목록
@@ -168,9 +169,10 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
       setState(() => _syncs[kind] = sync);
       return;
     }
-    final limit = kind.startsWith('deep') ? _deepLimit : const Duration(minutes: 2);
+    // 조회수 칸(ypp:<채널>)은 맥이 스튜디오를 열어 읽는다 — 크롬 채널은 2분 넘게 걸린다
+    final limit = kind.startsWith('deep') || kind.startsWith('ypp:') ? _deepLimit : const Duration(minutes: 2);
     // 빠른 새로고침은 몇 초면 끝나니 1초마다 본다(2026-12-20 «새로고침하면 왜캐 오래걸림»).
-    final every = kind.startsWith('deep') ? const Duration(seconds: 2) : const Duration(seconds: 1);
+    final every = kind.startsWith('deep') || kind.startsWith('ypp:') ? const Duration(seconds: 2) : const Duration(seconds: 1);
     sync.timer = Timer.periodic(every, (t) async {
       if (!mounted) return t.cancel();
       if (sync.polling) return;
@@ -299,7 +301,16 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
 
   /// 콘텐츠 › Shorts 탭 — 채널 카드(구독자·조회수) → 채널 추이. 걸린 예약은 버튼, 총 요약 칸은 뺐다(12/13).
   List<Widget> _myChannels() => [
-        YppProgressCard(action: _refreshButton()),
+        YppProgressCard(
+          action: _refreshButton(),
+          viewsState: (name) {
+            final s = _syncs['ypp:$name'];
+            if (s == null) return null;
+            if (s.timer != null) return YppViewsState.busy;
+            return s.state == '실패' ? YppViewsState.failed : null;
+          },
+          onViewsTap: (name) => _request('ypp:$name'),
+        ),
         // 걸린 예약 목록은 «유튜브 채널» 옆 버튼으로(12/13 «보여줄 필요없잖아 숨겨 놓거나»)
         const ShortsTrendCard(),
       ];

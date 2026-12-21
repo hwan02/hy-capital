@@ -591,6 +591,26 @@ def run_deep(cid, keys):
     done(token(), cid, all(v and v[0] for v in state.values()), text())
 
 
+def run_ypp(cid, name):
+    """앱에서 누른 채널의 유효 Shorts 조회수(90일)만 스튜디오에서 읽어 고친다. 2026-12-22 주인:
+    «Shorts 조회수(90일)는 클릭하면 그것만 가져오는 걸로 하자. 못 가져오면 조그맣게 실패 이렇게 뜨게 해줘»."""
+    from orca_lock import file_lock
+    env = {**os.environ, 'LANG': 'ko_KR.UTF-8', 'AUTO_EMAIL': os.environ.get('AUTO_EMAIL', 'demo@hycapital.app'),
+           'PATH': '/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'}
+    print(f'{now_kst():%m/%d %H:%M:%S} Shorts 조회수 읽기: {name}', flush=True)
+    try:
+        with file_lock('item_ypp', wait=900):  # 크롬 Profile 3(포커스온·버블망고)를 두 번 동시에 열지 않게
+            r = subprocess.run([PY, os.path.join(HERE, 'ypp_auto.py'), '--views', '--channel', name],
+                               capture_output=True, text=True, timeout=900, env=env)
+        out, ok = (r.stdout + '\n' + r.stderr).strip(), r.returncode == 0
+    except Exception as ex:  # noqa: BLE001
+        out, ok = str(ex), False
+    print(out[-1500:], flush=True)
+    lines = [x.strip() for x in out.splitlines() if x.strip()]
+    note = next((x for x in lines if '건너뜀' in x or '실패' in x or '오류' in x), lines[-1] if lines else '')
+    done(token(), cid, ok, (next((x for x in lines if x.startswith(name)), '') if ok else note)[:300])
+
+
 def handle(t):
     """앱에서 쌓인 '대기' 요청 처리. (토큰, 버튼 실행 여부, 현황을 이미 올렸는지)"""
     ran = pushed = False
@@ -623,6 +643,12 @@ def handle(t):
                                  stdout=open(os.path.expanduser('~/Library/Logs/hy-capital-upload-board.log'), 'a'),
                                  stderr=subprocess.STDOUT, start_new_session=True,
                                  env={**os.environ, 'LANG': 'ko_KR.UTF-8'})
+        elif ref.startswith('ypp:'):  # 앱 «Shorts 조회수(90일)» 칸 — 그 채널 조회수만 스튜디오에서(ypp_auto.py)
+            patch(t, last['id'], {'status': '실행 중', 'result': '스튜디오 읽는 중'})
+            subprocess.Popen([PY, os.path.abspath(__file__), '--ypp', last['id'], ref.split(':', 1)[1]],
+                             stdout=open(os.path.expanduser('~/Library/Logs/hy-capital-upload-board.log'), 'a'),
+                             stderr=subprocess.STDOUT, start_new_session=True,
+                             env={**os.environ, 'LANG': 'ko_KR.UTF-8'})
         else:  # 'quick' · 'quick:<탭>'
             run_quick(t, last, ref.partition(':')[2])
             pushed = True
@@ -639,6 +665,9 @@ def main():
     if '--dry' in args:
         print(json.dumps(board(), ensure_ascii=False, indent=1, default=str))
         return
+    if '--ypp' in args:
+        i = args.index('--ypp')
+        return run_ypp(args[i + 1], args[i + 2])
     if '--deep' in args:
         i = args.index('--deep')
         keys = args[i + 2].split(',') if len(args) > i + 2 else list(DEEP_ITEMS)

@@ -10,8 +10,8 @@
   python3 scripts/ypp_shorts.py set "생명의순간 1219 170000; 요정다이어리 51 100000"
   python3 scripts/ypp_shorts.py set "정치실검 648 39000" --date 2026-11-27
 
-값은 «채널 구독자 유효Shorts조회수(90일)»를 «;»로 잇는다. 유튜브 스튜디오
-«수익 창출» 화면에서 읽는 법은 .claude/skills/hy-ypp/SKILL.md.
+값은 «채널 구독자 유효Shorts조회수(90일)»를 «;»로 잇는다. 스튜디오에서 모든 채널을
+자동으로 읽어 이걸 부르는 건 scripts/ypp_auto.py(매일 아침 8시 launchd).
 --date 는 스튜디오에서 값을 읽은 날(기본 오늘, 한국 시각).
 
 로그인은 «키체인 hy-capital-app → AUTO_PASSWORD → env.local.json» 순.

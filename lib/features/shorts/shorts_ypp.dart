@@ -36,11 +36,19 @@ const _avatars = {
 ///
 /// 2026-12-13 사용자: «계정마다 구독자수» → «조회수도 중요한데 좀더 시각적으로».
 /// shorts_channels 의 subscribers·views, 증감은 shorts_stats(하루 한 줄).
-/// 구독자는 새로고침 때 공개 채널 페이지에서(scripts/yt_public.py), 조회수는 스튜디오(scripts/ypp_shorts.py, 스킬 hy-ypp).
+/// 구독자는 새로고침 때 공개 채널 페이지에서(scripts/yt_public.py), 조회수는 스튜디오(scripts/ypp_auto.py — 매일 아침 8시, 또는 조회수 칸을 누르면 그 채널만).
+/// «Shorts 조회수(90일)» 칸을 눌러 맥이 스튜디오에서 그 채널 조회수만 읽는 중·실패.
+enum YppViewsState { busy, failed }
+
 class YppProgressCard extends ConsumerWidget {
   /// «유튜브 채널» 제목 옆 버튼(새로고침) — ShortsScreen 이 준다.
   final Widget? action;
-  const YppProgressCard({super.key, this.action});
+
+  /// 채널 이름 → 조회수 읽기 상태(없으면 null). 2026-12-22 주인: «Shorts 조회수(90일)는 클릭하면 그것만 가져오는 걸로
+  /// 하자. 못 가져오면 조그맣게 실패 이렇게 뜨게 해줘».
+  final YppViewsState? Function(String name)? viewsState;
+  final void Function(String name)? onViewsTap;
+  const YppProgressCard({super.key, this.action, this.viewsState, this.onViewsTap});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -70,6 +78,8 @@ class YppProgressCard extends ConsumerWidget {
                 color: _chColors[rank(c) % _chColors.length],
                 // 카드를 누르면 그 채널에 걸린 예약(Shorts «예약»과 같은 시트) — 2026-12-09
                 onTap: () => showUploadSheet(context, c.name),
+                viewsState: viewsState?.call(c.name),
+                onViewsTap: onViewsTap == null ? null : () => onViewsTap!(c.name),
               ),
           ],
         ),
@@ -144,7 +154,10 @@ class _ChannelCard extends StatelessWidget {
   final _Ypp c;
   final Color color;
   final VoidCallback onTap;
-  const _ChannelCard(this.c, {required this.color, required this.onTap});
+  final YppViewsState? viewsState;
+  final VoidCallback? onViewsTap;
+  const _ChannelCard(this.c,
+      {required this.color, required this.onTap, this.viewsState, this.onViewsTap});
 
   static String _p(double v) {
     final p = v * 100;
@@ -208,6 +221,8 @@ class _ChannelCard extends StatelessWidget {
               ],
               progress: c.viewsValue / _adsViews,
               color: _viewsC,
+              state: viewsState,
+              onTap: viewsState == YppViewsState.busy ? null : onViewsTap,
             ),
           ),
         ]),
@@ -296,12 +311,18 @@ class _Metric extends StatelessWidget {
   final List<(int, int)> deltas;
   final double progress;
   final Color color;
+
+  /// 누르면 이 값만 새로 읽는다(조회수 칸). 상태는 라벨 옆에 작게.
+  final YppViewsState? state;
+  final VoidCallback? onTap;
   const _Metric({
     required this.label,
     required this.value,
     required this.deltas,
     required this.progress,
     required this.color,
+    this.state,
+    this.onTap,
   });
 
   /// 증감 한 줄 — 왼쪽에 «1일»·«7일» 딱지. 2026-12-18 사용자: «구분좀 해줘라 시각적으로 눈에 안들어온다 1일 7일»
@@ -336,19 +357,35 @@ class _Metric extends StatelessWidget {
     ]);
   }
 
+  Widget? _status() => switch (state) {
+        YppViewsState.busy => SizedBox(
+            width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.4, color: color)),
+        YppViewsState.failed => const Text('실패',
+            style: TextStyle(fontSize: AppFont.micro, fontWeight: FontWeight.w700, color: AppColors.rose)),
+        null => onTap == null
+            ? null
+            : const Icon(Icons.refresh_rounded, size: 12, color: AppColors.textFaint),
+      };
+
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final status = _status();
+    final box = Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary)),
+        Row(children: [
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary)),
+          ),
+          if (status != null) ...[const Gap(5), status],
+        ]),
         const Gap(4),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -369,6 +406,15 @@ class _Metric extends StatelessWidget {
         const Gap(8),
         ProgressBar(value: progress, color: color, height: 6),
       ]),
+    );
+    if (onTap == null && state != YppViewsState.busy) return box;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap ?? () {}, // 읽는 중엔 눌러도 카드(예약 시트)가 열리지 않게 삼킨다
+        child: box,
+      ),
     );
   }
 }
