@@ -392,7 +392,9 @@ def main():
     k = 0
     for items, _ in results:
         for it in items or []:
-            it['title_ko'], it['summary_ko'] = ko[k], ko[k + 1]
+            # 화면에 중간점(«·»)을 쓰지 않는다(주인 규칙) — 번역·원문에 섞인 것도 쉼표로.
+            it['title_ko'], it['summary_ko'] = (
+                re.sub(r'\s*[·・]\s*', ', ', ko[k]), re.sub(r'\s*[·・]\s*', ', ', ko[k + 1]))
             k += 2
 
     ind, ind_err = ([], {}) if args else indicators()
