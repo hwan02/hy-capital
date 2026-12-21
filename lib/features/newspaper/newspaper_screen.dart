@@ -42,6 +42,7 @@ const _brand = <String, (Color, Color, String, bool)>{
   'figaro': (Color(0xFF163860), Colors.white, 'F', true),
   'spiegel': (Color(0xFFE64415), Colors.white, 'S', false),
   'welt': (Color(0xFF00205B), Colors.white, 'W', true),
+  'guardian': (Color(0xFF052962), Colors.white, 'G', true),
   'faz': (Color(0xFF1A1A1A), Color(0xFFF3F5FA), 'FAZ', true),
   'yfinance': (Color(0xFF6001D2), Colors.white, 'Y!', false),
   'cnbc': (Color(0xFF005594), Colors.white, 'CNBC', false),
@@ -293,7 +294,99 @@ class _Failed extends StatelessWidget {
   Widget build(BuildContext context) => const Pill('못 가져옴', color: AppColors.rose);
 }
 
-/// CNN 공포탐욕지수 — 반원 게이지 + 큰 숫자 + 등급.
+/// 지표 카드 공통 틀 — 세 카드가 줄마다 같은 높이·같은 글자 크기가 되게
+/// (2026-12-22 주인 «크기 좀 맞춰라»). 제목 줄 → 큰 숫자 → 보조 줄 → 그림(150).
+const _kIndVisual = 150.0;
+
+class _IndicatorFrame extends StatelessWidget {
+  final String title;
+  final Widget tag;
+  final String value;
+  final Color color;
+  final String? badge; // 큰 숫자 옆 작은 글(공포탐욕 등급)
+  final List<Widget> sub;
+  final Widget visual;
+  final VoidCallback onTap;
+  const _IndicatorFrame({
+    required this.title,
+    required this.tag,
+    required this.value,
+    required this.color,
+    this.badge,
+    required this.sub,
+    required this.visual,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => GlassCard(
+        accent: color,
+        onTap: onTap,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            height: 26,
+            child: Row(children: [
+              Expanded(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: AppFont.section,
+                        fontWeight: FontWeight.w800)),
+              ),
+              tag,
+            ]),
+          ),
+          const Gap(8),
+          SizedBox(
+            height: 42,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(value,
+                  style: TextStyle(
+                      color: color,
+                      fontSize: AppFont.hero,
+                      fontWeight: FontWeight.w900,
+                      height: 1.1)),
+              if (badge != null) ...[
+                const Gap(8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(badge!,
+                      style: TextStyle(
+                          color: color, fontSize: AppFont.body, fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ]),
+          ),
+          const Gap(4),
+          SizedBox(
+            height: 22,
+            child: Row(children: [
+              for (var i = 0; i < sub.length; i++) ...[
+                if (i > 0) const Gap(12),
+                sub[i],
+              ],
+            ]),
+          ),
+          const Gap(10),
+          SizedBox(height: _kIndVisual, child: visual),
+        ]),
+      );
+}
+
+/// 보조 줄 한 칸 — «어제 45», «전일 ▲0.23%».
+Widget _subCell(String name, Widget v) => Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(name, style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption)),
+      const Gap(4),
+      v,
+    ]);
+
+Widget _noValue() => const Center(
+    child: Text('값이 아직 없어요',
+        style: TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption)));
+
+/// CNN 공포탐욕지수 — 큰 숫자 + 등급, 아래 반원 게이지.
 class _FearGreedCard extends StatelessWidget {
   final List<MarketPoint> points;
   final bool failed;
@@ -321,68 +414,29 @@ class _FearGreedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = points.isEmpty ? null : points.last.value;
     final (label, color) = v == null ? ('', AppColors.textFaint) : rating(v);
-    return GlassCard(
-      accent: color,
-      onTap: () => _open('https://edition.cnn.com/markets/fear-and-greed'),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Expanded(
-            child: Text('공포탐욕지수',
-                style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: AppFont.section,
-                    fontWeight: FontWeight.w800)),
-          ),
-          if (failed) const _Failed() else const Pill('CNN', color: AppColors.textSecondary),
-        ]),
-        const Gap(10),
-        if (v == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 30),
-            child: Center(
-                child: Text('값이 아직 없어요',
-                    style: TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption))),
-          )
-        else ...[
-          AspectRatio(
-            aspectRatio: 2,
-            child: CustomPaint(
-              painter: _GaugePainter(v),
-              child: Align(
-                alignment: const Alignment(0, 0.95),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(v.round().toString(),
-                      style: TextStyle(
-                          color: color,
-                          fontSize: AppFont.hero,
-                          fontWeight: FontWeight.w900,
-                          height: 1)),
-                  const Gap(2),
-                  Text(label,
-                      style: TextStyle(
-                          color: color, fontSize: AppFont.label, fontWeight: FontWeight.w800)),
-                ]),
-              ),
+    return _IndicatorFrame(
+      title: '공포탐욕지수',
+      tag: failed ? const _Failed() : const Pill('CNN', color: AppColors.textSecondary),
+      value: v == null ? '—' : v.round().toString(),
+      color: color,
+      badge: v == null ? null : label,
+      sub: [
+        for (final (name, d) in const [('어제', 1), ('1주 전', 7), ('1달 전', 30)])
+          if (_ago(d) case final p?)
+            _subCell(
+                name,
+                Text(p.round().toString(),
+                    style: TextStyle(
+                        color: rating(p).$2,
+                        fontSize: AppFont.label,
+                        fontWeight: FontWeight.w800))),
+      ],
+      visual: v == null
+          ? _noValue()
+          : Center(
+              child: AspectRatio(aspectRatio: 2, child: CustomPaint(painter: _GaugePainter(v))),
             ),
-          ),
-          const Gap(12),
-          Wrap(spacing: 14, runSpacing: 6, alignment: WrapAlignment.center, children: [
-            for (final (name, d) in const [('어제', 1), ('1주 전', 7), ('1달 전', 30)])
-              if (_ago(d) case final p?)
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(name,
-                      style: const TextStyle(
-                          color: AppColors.textFaint, fontSize: AppFont.caption)),
-                  const Gap(4),
-                  Text(p.round().toString(),
-                      style: TextStyle(
-                          color: rating(p).$2,
-                          fontSize: AppFont.label,
-                          fontWeight: FontWeight.w800)),
-                ]),
-          ]),
-        ],
-      ]),
+      onTap: () => _open('https://edition.cnn.com/markets/fear-and-greed'),
     );
   }
 }
@@ -435,7 +489,7 @@ class _GaugePainter extends CustomPainter {
   bool shouldRepaint(_GaugePainter old) => old.value != value;
 }
 
-/// 달러 인덱스·브렌트유 — 큰 숫자, 전일 대비, 추이 선그래프.
+/// 달러 인덱스·브렌트유 — 큰 숫자, 전일·기간 대비, 추이 선그래프.
 class _PriceCard extends StatelessWidget {
   final String title;
   final String tag;
@@ -465,56 +519,35 @@ class _PriceCard extends StatelessWidget {
     final first = range.isEmpty ? null : range.first;
     double? pct(MarketPoint? a) =>
         (a == null || last == null || a.value == 0) ? null : (last.value / a.value - 1) * 100;
-    final dDay = pct(prev);
-    final dRange = pct(first);
 
-    Widget delta(String name, double? p) {
-      if (p == null) return const SizedBox.shrink();
+    Widget? delta(String name, double? p) {
+      if (p == null) return null;
       final up = p >= 0;
       final c = up ? AppColors.primary : AppColors.rose;
-      return Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(name,
-            style: const TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption)),
-        const Gap(3),
-        Icon(up ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded, color: c, size: 18),
-        Text('${p.abs().toStringAsFixed(2)}%',
-            style: TextStyle(color: c, fontSize: AppFont.label, fontWeight: FontWeight.w800)),
-      ]);
+      return _subCell(
+          name,
+          Text('${up ? '▲' : '▼'}${p.abs().toStringAsFixed(2)}%',
+              style: TextStyle(color: c, fontSize: AppFont.label, fontWeight: FontWeight.w800)));
     }
 
-    return GlassCard(
-      accent: color,
+    return _IndicatorFrame(
+      title: title,
+      tag: failed ? const _Failed() : Pill(tag, color: color),
+      value: last == null ? '—' : '$unit${last.value.toStringAsFixed(2)}',
+      color: color,
+      sub: [
+        ?delta('전일', pct(prev)),
+        ?delta(days == 30 ? '1개월' : days == 90 ? '3개월' : '6개월', pct(first)),
+      ],
+      visual: range.isEmpty
+          ? _noValue()
+          : TrendChart(
+              series: [TrendSeries(title, color, {for (final p in range) p.day: p.value})],
+              format: (v) => v.toStringAsFixed(1),
+              fromZero: false,
+              height: _kIndVisual,
+            ),
       onTap: () => _open(url),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(
-            child: Text(title,
-                style: const TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: AppFont.section,
-                    fontWeight: FontWeight.w800)),
-          ),
-          if (failed) const _Failed() else Pill(tag, color: color),
-        ]),
-        const Gap(8),
-        Text(last == null ? '—' : '$unit${last.value.toStringAsFixed(2)}',
-            style: TextStyle(
-                color: color, fontSize: AppFont.hero, fontWeight: FontWeight.w900, height: 1.1)),
-        const Gap(4),
-        Wrap(spacing: 12, runSpacing: 2, children: [
-          delta('전일', dDay),
-          delta(days == 30 ? '1개월' : days == 90 ? '3개월' : '6개월', dRange),
-        ]),
-        const Gap(10),
-        TrendChart(
-          series: [
-            TrendSeries(title, color, {for (final p in range) p.day: p.value}),
-          ],
-          format: (v) => v.toStringAsFixed(1),
-          fromZero: false,
-          height: 150,
-        ),
-      ]),
     );
   }
 }

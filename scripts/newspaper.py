@@ -61,6 +61,8 @@ SOURCES = [
     # ── 영국 ──
     ('ft', 'world', '영국', '파이낸셜타임스', [('rss', 'https://www.ft.com/rss/home')]),
     ('times', 'world', '영국', '더 타임스', [('gn', gnews('site:thetimes.com when:1d', 'gb'))]),
+    # 가디언은 유료벽이 없어 공개 본문으로 자세한 요약이 된다(2026-12-22 주인 «무료 매체로 충실하게»).
+    ('guardian', 'world', '영국', '가디언', [('rss', 'https://www.theguardian.com/world/rss')]),
     ('reuters', 'world', '영국', '로이터', [('gn', gnews('site:reuters.com when:1d'))]),
     # ── 러시아 ── EIN 은 자동 접속을 403 으로 막는다(2026-12-22 이 맥·Actions 둘 다).
     # 막히면 구글 뉴스 «러시아» 헤드라인으로 대신하고 note 에 원래 길 실패를 남긴다.
@@ -74,7 +76,9 @@ SOURCES = [
     ('yahoojp', 'world', '일본', 'Yahoo Japan', [('rss', 'https://news.yahoo.co.jp/rss/topics/top-picks.xml')]),
     # ── 중국 ──
     ('globaltimes', 'world', '중국', '글로벌타임스', [('rss', 'https://www.globaltimes.cn/rss/outbrain.xml')]),
-    ('peoples', 'world', '중국', '인민일보', [('rss', 'http://en.people.cn/rss/90000.xml')]),
+    # 인민일보 RSS 는 2025-06 에 멈췄다 — 영문판 첫 화면의 최신 기사 목록을 읽는다.
+    ('peoples', 'world', '중국', '인민일보', [('fn', 'peoples'),
+                                         ('gn', gnews('site:en.people.cn when:2d'))]),
     # ── 중동 ──
     ('jordantimes', 'world', '중동', '요르단 타임스', [('rss', 'https://jordantimes.com/rss.xml'),
                                                  ('gn', gnews('site:jordantimes.com when:3d'))]),
@@ -204,6 +208,21 @@ def fn_oaktree():
         title = text if len(text) > 3 else path.rsplit('/', 1)[-1].replace('-', ' ').title()
         out.append({'title': 'Howard Marks memo: ' + title, 'summary': '',
                     'url': 'https://www.oaktreecapital.com' + path, 'published_at': None})
+    return out
+
+
+def fn_peoples():
+    b = get('https://en.people.cn/').decode('utf8', 'ignore')
+    out, seen = [], set()
+    for m in re.finditer(r'<a[^>]+href="((?:https?://en\.people\.cn)?/n3/(\d{4})/(\d{4})/[^"]+)"[^>]*>([^<]{15,})</a>', b):
+        url = m.group(1) if m.group(1).startswith('http') else 'https://en.people.cn' + m.group(1)
+        if url in seen:
+            continue
+        seen.add(url)
+        y, md = m.group(2), m.group(3)
+        out.append({'title': clean(m.group(4)), 'summary': '', 'url': url,
+                    'published_at': f'{y}-{md[:2]}-{md[2:]}T00:00:00+08:00'})
+    out.sort(key=lambda x: x['published_at'], reverse=True)
     return out
 
 
@@ -358,14 +377,54 @@ def page_text(url):
         if mm:
             parts.append(clean(mm.group(1)))
             break
-    body = re.sub(r'<(script|style|noscript)[^>]*>.*?</\1>', ' ', b, flags=re.S | re.I)
-    for para in re.findall(r'<p[^>]*>(.*?)</p>', body, re.S | re.I):
+    # ① 기사 구조화 데이터(JSON-LD articleBody) — 메뉴·관련기사 잡문이 없다.
+    for m in re.finditer(r'"articleBody"\s*:\s*"((?:[^"\\]|\\.){200,})"', b):
+        try:
+            parts.append(clean(json.loads('"' + m.group(1) + '"'), 2500))
+            return clean(' '.join(parts), 2500)
+        except Exception:  # noqa: BLE001
+            pass
+    body = re.sub(r'<(script|style|noscript|aside|nav|footer|figure)[^>]*>.*?</\1>', ' ', b,
+                  flags=re.S | re.I)
+    # ② <article> 안 문단, 없으면 ③ 페이지 전체 문단.
+    arts = re.findall(r'<article[^>]*>(.*?)</article>', body, re.S | re.I)
+    scope = max(arts, key=len) if arts and len(max(arts, key=len)) > 2000 else body
+    junk = re.compile(r'©|All rights reserved|subscribe|newsletter|cookies?|구독|Copyright', re.I)
+    for para in re.findall(r'<p[^>]*>(.*?)</p>', scope, re.S | re.I):
         t = clean(para)
-        if len(t) > 60:
+        if len(t) > 80 and not junk.search(t):
             parts.append(t)
         if sum(len(x) for x in parts) > 2500:
             break
     return clean(' '.join(parts), 2500)
+
+
+def nyt_key():
+    """NYT 개발자 키(무료) — 환경변수 NYT_API_KEY 또는 키체인 hy-capital-nyt. 없으면 ''."""
+    k = os.environ.get('NYT_API_KEY', '')
+    if not k:
+        try:
+            import subprocess
+            r = subprocess.run(['security', 'find-generic-password', '-s', 'hy-capital-nyt', '-w'],
+                               capture_output=True, text=True, timeout=10)
+            k = r.stdout.strip() if r.returncode == 0 else ''
+        except Exception:  # noqa: BLE001
+            k = ''
+    return k
+
+
+def nyt_lead(url, key):
+    """NYT Article Search API — 공식 요약(abstract)과 첫 문단(lead_paragraph). 분당 5회 제한."""
+    import time
+    time.sleep(12)
+    q = urllib.parse.urlencode({'fq': f'web_url:("{url.split("?")[0]}")', 'api-key': key})
+    d = json.loads(get('https://api.nytimes.com/svc/search/v2/articlesearch.json?' + q))
+    docs = (d.get('response') or {}).get('docs') or []
+    if not docs:
+        return ''
+    doc = docs[0]
+    return clean(' '.join(x for x in [doc.get('abstract'), doc.get('lead_paragraph'),
+                                       doc.get('snippet')] if x), 2500)
 
 
 def enrich(item):
@@ -394,7 +453,10 @@ CLAUDE_RULES = """너는 한국 경제신문의 국제부 데스크다. 외신 �
 규칙
 - title: 한국 신문 제목체. 25~40자 안팎, 핵심 주어와 사건을 앞에. 직역 금지. 끝은 명사형이나 «…했다» 대신 «…해», «…키로», «…전망» 같은 신문 제목 어미. 따옴표 인용은 작은따옴표.
 - summary: 2~3문장, 140~260자. «~했다», «~이다» 평서문. 누가, 무엇을, 왜 중요한지. 주어진 title·text 에 있는 사실만 쓴다. 없는 숫자, 날짜, 평가를 지어내지 않는다.
-- detail: 앱 팝업에 띄울 자세한 요약. text 에 내용이 충분하면 4~7문장 300~700자로 배경, 핵심 숫자, 인용, 의미를 text 순서대로 충실히 정리한다. text 가 짧으면 summary 와 같게 둔다. 역시 text 에 없는 사실은 쓰지 않는다.
+- detail: 앱 팝업에 띄울 자세한 기사 요약. 원문을 못 읽는 독자가 이것만 읽고 기사 내용을 다 알 수 있어야 한다.
+  text 가 600자 이상이면 반드시 5~8문장, 400~800자. 무슨 일이 있었나, 핵심 숫자와 날짜, 당사자 발언(인용), 배경, 앞으로의 전망을 text 에 나온 만큼 빠짐없이 담는다.
+  text 가 300~600자면 3~5문장. 300자 미만이면 summary 와 같게. text 에 섞인 메뉴, 광고, 구독 안내, 사진 설명 같은 잡문은 무시한다.
+  text 에 없는 사실은 쓰지 않는다.
 - text 가 비어 제목밖에 없으면 summary 와 detail 은 제목이 말하는 사실을 풀어 쓴 1문장만. 추측이 필요하면 빈 문자열.
 - 인명, 지명, 회사명은 국립국어원 외래어 표기법의 한국어로(예: 젠슨 황, 엔비디아). 널리 쓰는 약어(AI, ECB, S&P500)는 그대로.
 - 이미 한국어 기사면 title 은 군더더기(«| 시황분석 | 종목홈» 같은 꼬리)만 떼고, summary 를 같은 규칙으로 다듬는다.
@@ -579,6 +641,14 @@ def main():
             flat.append(it)
     with cf.ThreadPoolExecutor(8) as ex:
         list(ex.map(enrich, flat))
+    key = nyt_key()
+    if key:
+        for it in flat:
+            if 'nytimes.com/' in it['url']:
+                try:
+                    it['body'] = nyt_lead(it['url'], key) or it.get('body', '')
+                except Exception as e:  # noqa: BLE001
+                    print(f'  [NYT API] {str(e)[:80]}', file=sys.stderr)
     n_claude = rewrite_all(flat, use_claude='--no-claude' not in sys.argv)
     print(f'다듬기: Claude {n_claude}건, 기계 번역 {len(flat) - n_claude}건')
 
