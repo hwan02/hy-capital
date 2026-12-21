@@ -19,6 +19,7 @@ const CHANNELS = {
   '정치실검': 'https://www.youtube.com/@' + encodeURIComponent('정치실검'),
   '사실은요': 'https://www.youtube.com/@sasileunyo',
   '포커스온': 'https://www.youtube.com/@focuson_kr',
+  '버블망고': 'https://www.youtube.com/@bubblemango_kr',
 };
 const UNIT = { '': 1, '천': 1000, '만': 10000, '억': 100000000 };
 const HDR = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Accept-Language': 'ko-KR,ko;q=0.9' };

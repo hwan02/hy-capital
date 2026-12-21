@@ -23,6 +23,7 @@ CHANNELS = {
     '정치실검': 'https://www.youtube.com/@' + urllib.parse.quote('정치실검'),
     '사실은요': 'https://www.youtube.com/@sasileunyo',  # 2026-12-16 추가
     '포커스온': 'https://www.youtube.com/@focuson_kr',  # 유튜브 이름은 «포커스_온»
+    '버블망고': 'https://www.youtube.com/@bubblemango_kr',  # 2026-12-21 추가
 }
 # 공개 RSS(최근 영상과 조회수)용 채널 id — 채널 페이지 canonical 주소에서 읽은 값.
 CHANNEL_IDS = {
@@ -31,11 +32,13 @@ CHANNEL_IDS = {
     '정치실검': 'UCwyTzAvBjeDVhWfe6Q4nIkA',
     '사실은요': 'UCoHrJGVx0F-XVu8R47fuyaw',
     '포커스온': 'UCZY581Uk9vw2-ycfEc_aO6Q',
+    '버블망고': 'UCVZ4UqjReUbVij89ScZBmtw',
 }
 UNIT = {'': 1, '천': 1000, '만': 10000, '억': 100000000}
 # 프로필 사진 파일 이름 — 앱 lib/features/shorts/shorts_ypp.dart 의 _avatars 와 같게.
 AVATARS = {'생명의 순간': 'life', '요정다이어리': 'fairy', '정치실검': 'politics',
-           '사실은요': 'sasileunyo', '포커스온': 'focuson'}
+           '사실은요': 'sasileunyo', '포커스온': 'focuson',
+           '버블망고': 'bubblemango'}
 
 
 def read(url):

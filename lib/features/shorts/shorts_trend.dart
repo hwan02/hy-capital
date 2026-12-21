@@ -13,6 +13,7 @@ import 'shorts_ypp.dart';
 /// 채널 선 색 — kYppChannels 순서. 모르는 채널은 회색.
 const _channelColors = [
   AppColors.rose, AppColors.violet, AppColors.sky, Color(0xFF14B8A6), Color(0xFF6366F1),
+  Color(0xFFF97316),
 ];
 
 /// 콘텐츠 › Shorts 탭 — 채널별 구독자·유효 Shorts 조회수(90일) 추이.

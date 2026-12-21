@@ -14,11 +14,12 @@ import 'shorts_uploads.dart';
 /// 유튜브 수익화(YPP) 광고 수익 기준.
 const _adsSubs = 1000.0, _adsViews = 10000000.0;
 /// 채널 순서 — scripts/ypp_shorts.py CHANNELS 와 같게. «채널 추이»도 이 순서다.
-const kYppChannels = ['생명의 순간', '요정다이어리', '정치실검', '사실은요', '포커스온'];
+const kYppChannels = ['생명의 순간', '요정다이어리', '정치실검', '사실은요', '포커스온', '버블망고'];
 
 /// 채널 카드 색 — kYppChannels 순서.
 const _chColors = [
   AppColors.primary, AppColors.violet, AppColors.gold, Color(0xFF14B8A6), Color(0xFF6366F1),
+  Color(0xFFF97316),
 ];
 const _subsC = AppColors.rose, _viewsC = AppColors.sky;
 
@@ -27,6 +28,7 @@ const _subsC = AppColors.rose, _viewsC = AppColors.sky;
 const _avatars = {
   '생명의 순간': 'yt/life.jpg', '요정다이어리': 'yt/fairy.jpg', '정치실검': 'yt/politics.jpg',
   '사실은요': 'yt/sasileunyo.jpg', '포커스온': 'yt/focuson.jpg',
+  '버블망고': 'yt/bubblemango.jpg',
 };
 
 /// 콘텐츠 › Shorts 탭 맨 위 — 채널마다 카드 하나: 구독자·유효 Shorts 조회수(90일)를 같은 크기로 나란히,
