@@ -9,6 +9,7 @@
 - **마이그레이션은 사용자가 Supabase SQL Editor에서 직접 실행한다.** `supabase/migrations/`에 파일을 만들고 실행을 부탁한다. 실행됐다고 가정하지 않는다.
 - **공개 저장소다** (github.com/hwan02/hy-capital). 비밀번호·이메일·토큰을 코드나 커밋에 넣지 않는다. 시크릿은 `String.fromEnvironment` + `env.local.json`(gitignore) + Vercel 환경변수.
 - 사용자 회사(한샘) 관련 내용은 이 저장소에 넣지 않는다.
+- **쿠팡파트너스 API는 `coupang_guard` 경유만** (2026-12-21 주인 «쿠팡 안 막히게 확실하게 해»: 분당 50회를 넘으면 24시간 차단·경고, 3회면 이용 제한). `scripts/coupang_stats.py`처럼 partners.coupang.com `/api/v1/*`를 부를 땐 `~/orca/sync/tools/coupang_guard.py`(`cg.partners_fetch` 등)로 한 번에 요청 하나씩만 부른다. 브라우저 안에서 반복문으로 몰아 부르지 않는다. 막혀 있으면(`coupang_guard.py status`) 그날은 건너뛴다.
 - **표기는 공시가 말고 «공주가»** (주인 지시 2026-12-17: «공시가가 아니라 공주가로 써달라니까 절대 안고치네 고쳐 좀»). 공시가격도 공주가격으로. 화면 글자·주석·스크립트 출력·DB 표시 문자열 모두. 변수명·DB 열 이름(`official_price`, `gongsi` 등)은 그대로 둔다.
 
 ## 새 화면을 만들 때

@@ -210,35 +210,63 @@ def read_th(tab, acc, code):
 # 로그인이 풀려 있으면 그 탭만 띄워 두고 메모를 남긴다(사용자가 그 칸에서 로그인).
 COUPANG_PROFILE = '쿠팡파트너스'
 COUPANG_START = '2026-12-10'  # 채널 아이디를 만든 날
-COUPANG_JS = """(async()=>{const sub=await (await fetch('/api/v1/subId/internal',{credentials:'include'})).json().catch(()=>null);
-if(!sub||sub.rCode!=='0')return JSON.stringify({login:false});
-const out={login:true,subids:{}};
-for(const id of sub.data){const r=await (await fetch('/api/v1/report/daily',{method:'POST',credentials:'include',
- headers:{'Content-Type':'application/json'},body:JSON.stringify({filters:[{column:'startDate',operator:'EQUAL',value:[START]},
- {column:'endDate',operator:'EQUAL',value:[END]},{column:'subIds',operator:'IN',value:[id]}]})})).json();
- const d=r.data||{};out.subids[id]={clicks:d.clickCount||0,orders:d.orderCount||0,cancels:d.cancelOrderCount||0,gmv:d.gmv||0,
- commission:d.commission||0,updated:d.lastUpdatedDate||'',days:(d.units||[]).map(u=>({day:u.key,clicks:u.clickCount||0,
- orders:u.orderCount||0,gmv:u.gmv||0,commission:u.commission||0}))};}
-return JSON.stringify(out)})()"""
+# 2026-12-21 주인 "쿠팡 안 막히게 확실하게 해": 파트너스 API는 공용 가드(~/orca/sync/tools/coupang_guard.py)로
+# 한 번에 요청 하나씩만 부른다(맥 전체 잠금, 분당 20회 이하, 차단 파일 시각 전엔 안 부름, 속도 제한이면 멈춤).
+sys.path.insert(0, os.path.expanduser('~/orca/sync/tools'))
+import coupang_guard as cg  # noqa: E402
+
+
+def _report_body(sub_id, start, end):
+    return {'filters': [{'column': 'startDate', 'operator': 'EQUAL', 'value': [start]},
+                        {'column': 'endDate', 'operator': 'EQUAL', 'value': [end]},
+                        {'column': 'subIds', 'operator': 'IN', 'value': [sub_id]}]}
 
 
 def read_coupang():
     """{'kind': 'coupang', 'subids': {아이디: 합계+days}, ...} 또는 None(로그인 풀림 → 탭을 띄워 둠)."""
+    bu = cg.blocked_until()
+    if bu:
+        return None, f'쿠팡파트너스 API 차단 중({bu:%m-%d %H:%M}까지) — 이번엔 안 읽음'
     prof = profile_id(COUPANG_PROFILE)
     if not prof:
         return None, f'Orca 프로필 «{COUPANG_PROFILE}» 이 없음'
-    tab = Tab(prof, 'https://partners.coupang.com/#affiliate/ws/report/trend/daily')
-    js = COUPANG_JS.replace('START', json.dumps(COUPANG_START)).replace('END', json.dumps(f'{now_kst():%Y-%m-%d}'))
+    end = f'{now_kst():%Y-%m-%d}'
     try:
-        d = json.loads(tab.ev(js) or '{}')
-    except json.JSONDecodeError:
-        d = {}
-    if not d.get('login'):
-        tab.release()  # 탭은 닫지 않는다 — 사용자가 그 칸에서 로그인하게
-        return None, '쿠팡파트너스 로그인이 풀려 있음(Orca «쿠팡파트너스» 프로필 탭에서 로그인)'
+        tab = cg.guarded(lambda: Tab(prof, 'https://partners.coupang.com/#affiliate/ws/report/trend/daily'),
+                         label='open report tab', check=lambda _: (None, ''))
+    except (cg.Blocked, cg.RateLimited) as e:
+        return None, f'쿠팡파트너스 가드: {e}'
+    try:
+        try:
+            sub = cg.partners_fetch(tab.pid, '/api/v1/subId/internal', raw=True)
+            sj = json.loads(sub.get('text') or '{}')
+        except (cg.Blocked, cg.RateLimited) as e:
+            tab.close()
+            return None, f'쿠팡파트너스 가드: {e}'
+        except (ValueError, cg.GuardError):
+            sj = {}
+        if sj.get('rCode') != '0':
+            tab.release()  # 탭은 닫지 않는다 — 사용자가 그 칸에서 로그인하게
+            return None, '쿠팡파트너스 로그인이 풀려 있음(Orca «쿠팡파트너스» 프로필 탭에서 로그인)'
+        out = {}
+        for sid in sj.get('data') or []:
+            try:
+                r = cg.partners_fetch(tab.pid, '/api/v1/report/daily', 'POST', _report_body(sid, COUPANG_START, end))
+            except (cg.Blocked, cg.RateLimited) as e:
+                tab.close()
+                return None, f'쿠팡파트너스 가드: {e}'
+            d = r.get('data') or {}
+            out[sid] = {'clicks': d.get('clickCount') or 0, 'orders': d.get('orderCount') or 0,
+                        'cancels': d.get('cancelOrderCount') or 0, 'gmv': d.get('gmv') or 0,
+                        'commission': d.get('commission') or 0, 'updated': d.get('lastUpdatedDate') or '',
+                        'days': [{'day': u.get('key'), 'clicks': u.get('clickCount') or 0, 'orders': u.get('orderCount') or 0,
+                                  'gmv': u.get('gmv') or 0, 'commission': u.get('commission') or 0} for u in d.get('units') or []]}
+    except Exception:
+        tab.close()
+        raise
     tab.close()
-    return {'kind': 'coupang', 'start': COUPANG_START, 'end': f'{now_kst():%Y-%m-%d}',
-            'checked': f'{now_kst():%Y-%m-%d %H:%M}', 'subids': d['subids']}, ''
+    return {'kind': 'coupang', 'start': COUPANG_START, 'end': end,
+            'checked': f'{now_kst():%Y-%m-%d %H:%M}', 'subids': out}, ''
 
 
 def load_cache():
