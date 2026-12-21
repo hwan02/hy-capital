@@ -332,19 +332,30 @@ def translate(texts):
 # 과 첫 문단을 읽어 요약 재료로 쓴다. 유료벽·차단이면 제목만으로 간다.
 
 _GN_LOCK = __import__('threading').Lock()
+_GN_BLOCKED = []
 
 
 def resolve_gnews(url):
     # 구글은 몰아 부르면 429 를 건다(2026-12-22 62건 전부 막힘) — 한 줄씩 1.5초 간격.
+    # 한 번 429 를 받으면 이번 회차는 더 부르지 않는다 — 기다려 봐야 한 건에 15초씩 날린다.
     import time
     with _GN_LOCK:
+        if _GN_BLOCKED:
+            raise RuntimeError('구글 뉴스 429 — 이번 회차 건너뜀')
         time.sleep(1.5)
-        return _resolve_gnews(url)
+        try:
+            return _resolve_gnews(url)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                _GN_BLOCKED.append(1)
+            raise
 
 
 def _resolve_gnews(url):
     aid = url.split('/articles/')[1].split('?')[0]
-    page = get(f'https://news.google.com/articles/{aid}', timeout=15).decode('utf8', 'ignore')
+    page = urllib.request.urlopen(urllib.request.Request(
+        f'https://news.google.com/articles/{aid}', headers={'User-Agent': UA}), timeout=15).read()
+    page = page.decode('utf8', 'ignore')
     sg = re.search(r'data-n-a-sg="([^"]+)"', page).group(1)
     ts = re.search(r'data-n-a-ts="([^"]+)"', page).group(1)
     req = ['Fbv4je', '["garturlreq",[["X","X",["X","X"],null,null,1,1,"US:en",null,1,null,null,'

@@ -84,14 +84,16 @@ void _open(String url) => launchUrl(Uri.parse(url),
     mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank');
 
 class NewspaperScreen extends ConsumerStatefulWidget {
-  const NewspaperScreen({super.key});
+  /// 주소 #/news?tab=econ 이면 경제 탭으로 연다.
+  final bool econ;
+  const NewspaperScreen({super.key, this.econ = false});
 
   @override
   ConsumerState<NewspaperScreen> createState() => _NewspaperScreenState();
 }
 
 class _NewspaperScreenState extends ConsumerState<NewspaperScreen> {
-  int _tab = 0; // 0 해외 신문, 1 경제
+  late int _tab = widget.econ ? 1 : 0; // 0 해외 신문, 1 경제
   String? _country; // null = 전체
 
   @override

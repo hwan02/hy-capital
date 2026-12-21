@@ -85,7 +85,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   VisitScreen(visitId: st.pathParameters['id']!))),
           GoRoute(path: '/questions', pageBuilder: (_, __) => _noTransition(const LectureQuestionsScreen())),
           GoRoute(path: '/dividend', pageBuilder: (_, __) => _noTransition(const DividendScreen())),
-          GoRoute(path: '/news', pageBuilder: (_, __) => _noTransition(const NewspaperScreen())),
+          GoRoute(path: '/news', pageBuilder: (_, st) => _noTransition(NewspaperScreen(econ: st.uri.queryParameters['tab'] == 'econ'))),
           GoRoute(path: '/books', pageBuilder: (_, __) => _noTransition(const BooksScreen())),
           GoRoute(path: '/goals', pageBuilder: (_, __) => _noTransition(const GoalsScreen())),
           GoRoute(path: '/plan', pageBuilder: (_, __) => _noTransition(const PlanScreen())),
