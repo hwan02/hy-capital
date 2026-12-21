@@ -3079,6 +3079,9 @@ class PaperItem {
   final int rank;
   final String title;
   final String? summary;
+
+  /// 팝업용 자세한 요약(0104). 없으면 summary.
+  final String? detail;
   final String? titleOrig;
   final String url;
   final DateTime? publishedAt;
@@ -3089,6 +3092,7 @@ class PaperItem {
     required this.rank,
     required this.title,
     this.summary,
+    this.detail,
     this.titleOrig,
     required this.url,
     this.publishedAt,
@@ -3100,6 +3104,7 @@ class PaperItem {
         rank: (m['rank'] as num?)?.toInt() ?? 0,
         title: m['title'] ?? '',
         summary: m['summary'],
+        detail: m['detail'],
         titleOrig: m['title_orig'],
         url: m['url'] ?? '',
         publishedAt: m['published_at'] == null

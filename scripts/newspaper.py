@@ -307,6 +307,179 @@ def translate(texts):
     return out
 
 
+# ── 본문 읽기 ─────────────────────────────────────────────
+# 구글 뉴스 링크(news.google.com/rss/articles/…)는 원문 주소를 숨긴다. 구글 뉴스 화면이
+# 쓰는 batchexecute 로 원문 주소를 받아 링크를 바꾸고, 원문 페이지의 설명문(og:description)
+# 과 첫 문단을 읽어 요약 재료로 쓴다. 유료벽·차단이면 제목만으로 간다.
+
+_GN_LOCK = __import__('threading').Lock()
+
+
+def resolve_gnews(url):
+    # 구글은 몰아 부르면 429 를 건다(2026-12-22 62건 전부 막힘) — 한 줄씩 1.5초 간격.
+    import time
+    with _GN_LOCK:
+        time.sleep(1.5)
+        return _resolve_gnews(url)
+
+
+def _resolve_gnews(url):
+    aid = url.split('/articles/')[1].split('?')[0]
+    page = get(f'https://news.google.com/articles/{aid}', timeout=15).decode('utf8', 'ignore')
+    sg = re.search(r'data-n-a-sg="([^"]+)"', page).group(1)
+    ts = re.search(r'data-n-a-ts="([^"]+)"', page).group(1)
+    req = ['Fbv4je', '["garturlreq",[["X","X",["X","X"],null,null,1,1,"US:en",null,1,null,null,'
+           'null,null,null,0,1],"X","X",1,[1,1,1],1,1,null,0,0,null,0],"' + aid + f'",{ts},"{sg}"]']
+    body = ('f.req=' + urllib.parse.quote(json.dumps([[req]]))).encode()
+    r = urllib.request.urlopen(urllib.request.Request(
+        'https://news.google.com/_/DotsSplashUi/data/batchexecute', data=body,
+        headers={'User-Agent': UA,
+                 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}),
+        timeout=15).read().decode('utf8', 'ignore')
+    real = json.loads(json.loads(r.split('\n\n')[1])[0][2])[1]
+    if not real.startswith('http'):
+        raise ValueError('원문 주소 없음')
+    return real
+
+
+def page_text(url):
+    """원문 설명문 + 공개된 첫 문단들(최대 2500자). 못 읽으면 ''.
+
+    유료벽은 우회하지 않는다 — 쿠키·아카이브 사이트 없이 누구나 받는 페이지 글자만 쓴다."""
+    raw = get(url, timeout=12)
+    m = re.search(rb'charset=["\']?([\w-]+)', raw[:3000])
+    enc = (m.group(1).decode() if m else 'utf-8').lower()
+    b = raw.decode('euc-kr' if enc in ('euc-kr', 'ks_c_5601-1987', 'cp949') else 'utf-8', 'ignore')
+    parts = []
+    for pat in (r'<meta[^>]+property="og:description"[^>]+content="([^"]*)"',
+                r'<meta[^>]+content="([^"]*)"[^>]+property="og:description"',
+                r'<meta[^>]+name="description"[^>]+content="([^"]*)"'):
+        mm = re.search(pat, b, re.I)
+        if mm:
+            parts.append(clean(mm.group(1)))
+            break
+    body = re.sub(r'<(script|style|noscript)[^>]*>.*?</\1>', ' ', b, flags=re.S | re.I)
+    for para in re.findall(r'<p[^>]*>(.*?)</p>', body, re.S | re.I):
+        t = clean(para)
+        if len(t) > 60:
+            parts.append(t)
+        if sum(len(x) for x in parts) > 2500:
+            break
+    return clean(' '.join(parts), 2500)
+
+
+def enrich(item):
+    try:
+        if 'news.google.com/' in item['url']:
+            item['url'] = resolve_gnews(item['url'])
+    except Exception:  # noqa: BLE001
+        pass
+    item['body'] = ''
+    if 'news.google.com/' not in item['url'] \
+            and not item['url'].endswith('.pdf') and 'downpdf' not in item['url']:
+        try:
+            item['body'] = page_text(item['url'])
+        except Exception:  # noqa: BLE001
+            pass
+    return item
+
+
+# ── Claude 로 신문체 다듬기 ────────────────────────────────
+# 2026-12-22 주인: «이거 번역 맞아? 신문 어색하고 이상한데?» — 기계 번역을 버리고
+# 이 맥의 claude CLI(구독, 따로 돈 안 듦)로 제목과 2~3줄 요약을 쓴다.
+# Actions 에는 Claude 가 없다 → 맥 launchd(com.hwan02.hy-capital.newspaper)가 돌린다.
+
+CLAUDE_RULES = """너는 한국 경제신문의 국제부 데스크다. 외신 기사 목록(JSON)을 받아 한국 독자용으로 다시 쓴다.
+
+규칙
+- title: 한국 신문 제목체. 25~40자 안팎, 핵심 주어와 사건을 앞에. 직역 금지. 끝은 명사형이나 «…했다» 대신 «…해», «…키로», «…전망» 같은 신문 제목 어미. 따옴표 인용은 작은따옴표.
+- summary: 2~3문장, 140~260자. «~했다», «~이다» 평서문. 누가, 무엇을, 왜 중요한지. 주어진 title·text 에 있는 사실만 쓴다. 없는 숫자, 날짜, 평가를 지어내지 않는다.
+- detail: 앱 팝업에 띄울 자세한 요약. text 에 내용이 충분하면 4~7문장 300~700자로 배경, 핵심 숫자, 인용, 의미를 text 순서대로 충실히 정리한다. text 가 짧으면 summary 와 같게 둔다. 역시 text 에 없는 사실은 쓰지 않는다.
+- text 가 비어 제목밖에 없으면 summary 와 detail 은 제목이 말하는 사실을 풀어 쓴 1문장만. 추측이 필요하면 빈 문자열.
+- 인명, 지명, 회사명은 국립국어원 외래어 표기법의 한국어로(예: 젠슨 황, 엔비디아). 널리 쓰는 약어(AI, ECB, S&P500)는 그대로.
+- 이미 한국어 기사면 title 은 군더더기(«| 시황분석 | 종목홈» 같은 꼬리)만 떼고, summary 를 같은 규칙으로 다듬는다.
+- 가운뎃점(·, ・) 글자는 절대 쓰지 않는다. 나열은 쉼표나 «와/과».
+- 출력은 JSON 배열 하나만: [{"id": 번호, "title": "...", "summary": "...", "detail": "..."}]. 설명, 코드 블록 표시 금지. 입력의 모든 id 를 빠짐없이."""
+
+
+def claude_bin():
+    import shutil
+    for c in (shutil.which('claude'), os.path.expanduser('~/.local/bin/claude'),
+              '/opt/homebrew/bin/claude'):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def claude_rewrite(batch):
+    """batch: [{id, source, title, text}] → {id: (title, summary)}. 실패하면 예외."""
+    import subprocess
+    exe = claude_bin()
+    if not exe:
+        raise RuntimeError('claude CLI 없음')
+    prompt = CLAUDE_RULES + '\n\n입력:\n' + json.dumps(batch, ensure_ascii=False)
+    r = subprocess.run(
+        [exe, '-p', '--model', os.environ.get('NEWS_MODEL', 'sonnet'), '--tools', '',
+         '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '',
+         '--system-prompt', '너는 신문 편집자다. 요청한 JSON 만 출력한다.'],
+        input=prompt, capture_output=True, text=True, timeout=600, cwd='/tmp')
+    out = r.stdout.strip()
+    m = re.search(r'\[.*\]', out, re.S)
+    if r.returncode != 0 or not m:
+        raise RuntimeError(f'claude 실패({r.returncode}): {(r.stderr or out)[:200]}')
+    res = {}
+    for row in json.loads(m.group(0)):
+        try:
+            res[int(row['id'])] = (str(row.get('title') or '').strip(),
+                                   str(row.get('summary') or '').strip(),
+                                   str(row.get('detail') or '').strip())
+        except Exception:  # noqa: BLE001
+            continue
+    return res
+
+
+def rewrite_all(flat, use_claude=True):
+    """flat 의 각 item 에 title_ko·summary_ko·by 를 채운다."""
+    done = {}
+    if use_claude and claude_bin():
+        batches, cur = [], []
+        for i, it in enumerate(flat):
+            cur.append({'id': i, 'source': it['_src'], 'title': it['title'],
+                        'text': clean(' '.join(x for x in [it.get('summary'), it.get('body')] if x), 2500)})
+            if len(cur) >= 20:
+                batches.append(cur)
+                cur = []
+        if cur:
+            batches.append(cur)
+
+        def run(b):
+            for attempt in range(2):
+                try:
+                    return claude_rewrite(b)
+                except Exception as e:  # noqa: BLE001
+                    print(f'  [claude 묶음 {len(b)}건 실패{attempt + 1}] {str(e)[:120]}', file=sys.stderr)
+            return {}
+        with cf.ThreadPoolExecutor(3) as ex:
+            for res in ex.map(run, batches):
+                done.update({k: v for k, v in res.items() if v[0]})
+    # Claude 가 못 한 것만 기계 번역.
+    rest_idx = [i for i in range(len(flat)) if i not in done]
+    if rest_idx:
+        texts = []
+        for i in rest_idx:
+            texts += [flat[i]['title'], flat[i].get('summary') or '']
+        ko = translate(texts)
+        for n, i in enumerate(rest_idx):
+            done[i] = (ko[2 * n], ko[2 * n + 1], '')
+    for i, it in enumerate(flat):
+        t, sm, dt = done[i]
+        it['title_ko'] = re.sub(r'\s*[·・]\s*', ', ', t)
+        it['summary_ko'] = re.sub(r'\s*[·・]\s*', ', ', sm)
+        it['detail_ko'] = re.sub(r'\s*[·・]\s*', ', ', dt)
+        it['by'] = 'machine' if i in rest_idx else 'claude'
+    return len(flat) - len(rest_idx)
+
+
 # ── 지표 ──────────────────────────────────────────────────
 
 def indicators():
@@ -376,26 +549,38 @@ def rest(path, method='GET', body=None, tok=None, prefer=None):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('-')]
+    argv = sys.argv[1:]
+    if '--if-stale' in argv:
+        del argv[argv.index('--if-stale') + 1]
+    args = [a for a in argv if not a.startswith('-')]
     dry = '--dry' in sys.argv
     srcs = [s for s in SOURCES if not args or s[0] in args]
+
+    # Actions 는 맥(Claude 로 다듬는 쪽)이 최근에 돌았으면 건너뛴다 — 기계 번역으로 덮지 않게.
+    if '--if-stale' in sys.argv:
+        hours = float(sys.argv[sys.argv.index('--if-stale') + 1])
+        from import_moa_pdf import login
+        tok, _ = login()
+        row = rest('/rest/v1/news_sources?select=checked_at&source=eq.nyt', tok=tok) or []
+        if row:
+            age = (datetime.datetime.now(datetime.timezone.utc)
+                   - datetime.datetime.fromisoformat(row[0]['checked_at'])).total_seconds() / 3600
+            if age < hours:
+                print(f'맥이 {age:.1f}시간 전에 모았다 — 건너뜀')
+                return
 
     with cf.ThreadPoolExecutor(6) as ex:
         results = list(ex.map(fetch_source, srcs))
 
-    # 한 번에 번역 — 한국 매체는 건너뛴다(translate 가 한글이면 둔다).
-    texts = []
-    for items, _ in results:
+    flat = []
+    for src, (items, _) in zip(srcs, results):
         for it in items or []:
-            texts += [it['title'], it['summary']]
-    ko = translate(texts)
-    k = 0
-    for items, _ in results:
-        for it in items or []:
-            # 화면에 중간점(«·»)을 쓰지 않는다(주인 규칙) — 번역·원문에 섞인 것도 쉼표로.
-            it['title_ko'], it['summary_ko'] = (
-                re.sub(r'\s*[·・]\s*', ', ', ko[k]), re.sub(r'\s*[·・]\s*', ', ', ko[k + 1]))
-            k += 2
+            it['_src'] = src[3]
+            flat.append(it)
+    with cf.ThreadPoolExecutor(8) as ex:
+        list(ex.map(enrich, flat))
+    n_claude = rewrite_all(flat, use_claude='--no-claude' not in sys.argv)
+    print(f'다듬기: Claude {n_claude}건, 기계 번역 {len(flat) - n_claude}건')
 
     ind, ind_err = ([], {}) if args else indicators()
 
@@ -432,7 +617,8 @@ def main():
             rest(f'/rest/v1/news_items?user_id=eq.{uid}&source=eq.{sid}', 'DELETE', tok=tok)
             rest('/rest/v1/news_items', 'POST', [{
                 'user_id': uid, 'source': sid, 'rank': i, 'title': it['title_ko'][:500],
-                'summary': (it['summary_ko'] or None), 'title_orig': it['title'][:500],
+                'summary': (it['summary_ko'] or None),
+                'detail': (it.get('detail_ko') or None), 'title_orig': it['title'][:500],
                 'url': it['url'], 'published_at': it['published_at'], 'fetched_at': now,
             } for i, it in enumerate(items)], tok=tok, prefer='return=minimal')
         rest('/rest/v1/news_sources?on_conflict=user_id,source', 'POST', [status], tok=tok,

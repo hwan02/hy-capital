@@ -581,7 +581,7 @@ class _SourceCard extends StatelessWidget {
           ),
         for (var i = 0; i < items.length; i++) ...[
           if (i > 0) const Divider(height: 1, color: AppColors.border),
-          _ArticleTile(item: items[i], n: i + 1, color: accent),
+          _ArticleTile(item: items[i], n: i + 1, color: accent, source: source, brand: b),
         ],
       ]),
     );
@@ -592,14 +592,30 @@ class _ArticleTile extends StatelessWidget {
   final PaperItem item;
   final int n;
   final Color color;
-  const _ArticleTile({required this.item, required this.n, required this.color});
+  final NewsSource source;
+  final (Color, Color, String, bool) brand;
+  const _ArticleTile({
+    required this.item,
+    required this.n,
+    required this.color,
+    required this.source,
+    required this.brand,
+  });
 
   @override
   Widget build(BuildContext context) {
     final orig = item.titleOrig;
     final showOrig = orig != null && orig.isNotEmpty && orig != item.title;
     return InkWell(
-      onTap: () => _open(item.url),
+      // 원문은 유료 안내가 뜨는 곳이 많다 — 앱 안 팝업으로 먼저 읽는다(2026-12-22 주인).
+      onTap: () => showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+        builder: (_) => _ArticleSheet(item: item, source: source, brand: brand, color: color),
+      ),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
@@ -649,7 +665,7 @@ class _ArticleTile extends StatelessWidget {
                           color: AppColors.textFaint, fontSize: AppFont.micro)),
                 ],
                 const Gap(4),
-                const Icon(Icons.open_in_new_rounded, size: 11, color: AppColors.textFaint),
+                const Icon(Icons.chevron_right_rounded, size: 14, color: AppColors.textFaint),
               ]),
             ]),
           ),
@@ -838,4 +854,129 @@ class _FlagPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FlagPainter old) => old.country != country;
+}
+
+
+/// 기사 팝업 — 한국어 제목, 자세한 요약, 매체와 시각, 맨 아래 작은 «원문 보기».
+class _ArticleSheet extends StatelessWidget {
+  final PaperItem item;
+  final NewsSource source;
+  final (Color, Color, String, bool) brand;
+  final Color color;
+  const _ArticleSheet({
+    required this.item,
+    required this.source,
+    required this.brand,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final body = (item.detail ?? '').trim().isNotEmpty ? item.detail! : (item.summary ?? '');
+    final paras = body
+        .split(RegExp(r'(?<=[.!?])\s+(?=\S)'))
+        .where((p) => p.trim().isNotEmpty)
+        .toList();
+    // 두 문장씩 한 문단으로 — 긴 글이 한 덩어리로 보이지 않게.
+    final blocks = <String>[
+      for (var i = 0; i < paras.length; i += 2)
+        paras.skip(i).take(2).join(' '),
+    ];
+    final t = item.publishedAt;
+    final orig = item.titleOrig;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.72,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (context, scroll) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView(
+            controller: scroll,
+            padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                      color: AppColors.border, borderRadius: BorderRadius.circular(2)),
+                ),
+              ),
+              const Gap(16),
+              Row(children: [
+                _Logo(bg: brand.$1, fg: brand.$2, text: brand.$3, serif: brand.$4),
+                const Gap(10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(source.name,
+                        style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: AppFont.body,
+                            fontWeight: FontWeight.w800)),
+                    if (t != null)
+                      Text(
+                          '${t.month}월 ${t.day}일 '
+                          '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}'
+                          '  ${_ago(t)}',
+                          style: const TextStyle(
+                              color: AppColors.textFaint, fontSize: AppFont.caption)),
+                  ]),
+                ),
+                IconButton(
+                  tooltip: '닫기',
+                  icon: const Icon(Icons.close_rounded, color: AppColors.textFaint),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ]),
+              const Gap(16),
+              Text(item.title,
+                  style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: AppFont.display,
+                      fontWeight: FontWeight.w800,
+                      height: 1.35)),
+              const Gap(10),
+              Container(height: 3, width: 48, color: color),
+              const Gap(16),
+              if (blocks.isEmpty)
+                const Text('공개된 설명이 없는 기사예요.',
+                    style: TextStyle(color: AppColors.textFaint, fontSize: AppFont.body))
+              else
+                for (final b in blocks)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Text(b,
+                        style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: AppFont.section,
+                            height: 1.75)),
+                  ),
+              if (orig != null && orig.isNotEmpty && orig != item.title) ...[
+                const Gap(6),
+                Text(orig,
+                    style: const TextStyle(
+                        color: AppColors.textFaint,
+                        fontSize: AppFont.caption,
+                        fontStyle: FontStyle.italic)),
+              ],
+              const Gap(20),
+              const Divider(height: 1, color: AppColors.border),
+              const Gap(10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _open(item.url),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 13, color: AppColors.textFaint),
+                  label: const Text('원문 보기',
+                      style: TextStyle(color: AppColors.textFaint, fontSize: AppFont.caption)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

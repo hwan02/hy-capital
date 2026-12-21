@@ -1,5 +1,10 @@
 # 신문 메뉴 — 해외 신문·경제 매체 주요 기사를 한국어로 옮겨 Supabase 에 넣는다.
-# 스크립트: scripts/newspaper.py (RSS·공개 헤드라인만, 번역은 무료 구글 번역 주소).
+# 스크립트: scripts/newspaper.py (RSS·공개 헤드라인만).
+#
+# 【주로 맥이 돈다】 2026-12-22 주인 «번역 어색하다» — 제목·요약을 Claude 로 쓴다.
+#   Actions 에는 Claude 가 없어서 맥 launchd com.hwan02.hy-capital.newspaper 가
+#   매일 06:20·18:20 에 돌린다. 여기는 맥이 꺼져 8시간 넘게 안 돌았을 때만 무료
+#   구글 번역으로 채우는 «받침»이다(--if-stale 8 --no-claude).
 #
 # 【시크릿】 daily 와 같은 앱 계정 AUTO_EMAIL / AUTO_PASSWORD.
 # 【로그도 공개된다】 매체별 «성공 N건 / 못 가져옴»만 찍는다. 기사 제목은 안 찍는다.
@@ -8,9 +13,9 @@ name: 신문
 
 on:
   schedule:
-    # KST 06:27(미국 장 마감 뒤)·18:27(유럽 오후). 정각은 GitHub 가 많이 미뤄서 비낀다.
-    - cron: '27 21 * * *'
-    - cron: '27 9 * * *'
+    # KST 08:27·20:27 — 맥(06:20·18:20)보다 두 시간 뒤. 정각은 GitHub 가 많이 미뤄서 비낀다.
+    - cron: '27 23 * * *'
+    - cron: '27 11 * * *'
   workflow_dispatch:
 
 permissions:
@@ -33,4 +38,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: 신문 — 기사·지표
-        run: python3 scripts/newspaper.py
+        run: python3 scripts/newspaper.py --if-stale 8 --no-claude
