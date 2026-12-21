@@ -206,7 +206,6 @@ class _ChannelCard extends StatelessWidget {
                 if (d1 != null) (d1.subs, d1.days),
                 if (week != null) (week.subs, week.days),
               ],
-              progress: c.subsValue / _adsSubs,
               color: _subsC,
             ),
           ),
@@ -219,7 +218,6 @@ class _ChannelCard extends StatelessWidget {
                 if (d1 != null) (d1.views, d1.days),
                 if (week != null) (week.views, week.days),
               ],
-              progress: c.viewsValue / _adsViews,
               color: _viewsC,
               state: viewsState,
               onTap: viewsState == YppViewsState.busy ? null : onViewsTap,
@@ -309,7 +307,6 @@ class _Metric extends StatelessWidget {
 
   /// (증감, 며칠 사이) — 1일, 7일 순.
   final List<(int, int)> deltas;
-  final double progress;
   final Color color;
 
   /// 누르면 이 값만 새로 읽는다(조회수 칸). 상태는 라벨 옆에 작게.
@@ -319,7 +316,6 @@ class _Metric extends StatelessWidget {
     required this.label,
     required this.value,
     required this.deltas,
-    required this.progress,
     required this.color,
     this.state,
     this.onTap,
@@ -403,8 +399,6 @@ class _Metric extends StatelessWidget {
             if (i > 0) const Gap(4),
             _delta(dl, days, main: i == 0),
           ],
-        const Gap(8),
-        ProgressBar(value: progress, color: color, height: 6),
       ]),
     );
     if (onTap == null && state != YppViewsState.busy) return box;
