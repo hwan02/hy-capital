@@ -2639,11 +2639,7 @@ class MarketAuction {
   ///   (2026-12-17 대조동 호안빌 2026-50436: 모아 «관리지역고시» 안 가로주택 A2 «조합설립인가»가 걸러지지 않았다).
   ///   [radius] < 0(반경 안 씀)이면 지도 경계 안 모아·신통만, 그 앱 구역은 300m 안 같은 종류로 찾는다(_stageIdx 와 같은 규칙).
   bool unionDone(int radius, [Set<String> keys = const {}]) {
-    for (var i = 0; i < zoneStages.length; i++) {
-      final k = i < zoneKinds.length ? zoneKey(zoneKinds[i]) : null;
-      if (k == null) continue;
-      if (stageTextUnionDone(zoneStages[i])) return true;
-    }
+    if (mapUnionDone) return true;
     final kinds = {
       if ((keys.isEmpty || keys.contains('모아')) && (radius >= 0 || mapMoa)) '모아타운',
       if ((keys.isEmpty || keys.contains('신통')) && (radius >= 0 || mapSintong)) '신통기획',
@@ -2651,6 +2647,38 @@ class MarketAuction {
     if (kinds.isEmpty) return false;
     final i = nearestApp(radius >= 0 ? radius : 300, kinds);
     return i >= 0 && appUnionDone(i);
+  }
+
+  /// 지도에서 이 필지가 든 사업 중 하나라도 단계 글이 조합설립인가 이후인지. 종류는 안 가린다(모아 안 가로주택 등).
+  bool get mapUnionDone {
+    for (var i = 0; i < zoneStages.length; i++) {
+      final k = i < zoneKinds.length ? zoneKey(zoneKinds[i]) : null;
+      if (k != null && stageTextUnionDone(zoneStages[i])) return true;
+    }
+    return false;
+  }
+
+  /// 구역 칩 [key](모아·신통·재개발·재건축·가로)에 드는지 — 지도 경계 안이고, [stages](«신통기획|8»꼴)에서
+  /// 그 종류 단계를 골랐으면 그 단계, [noUnion]이면 조합설립인가 전.
+  /// 칩마다 따로 본다. 모아와 신통을 같이 고르면 «모아만» 결과와 «신통만» 결과를 합친 것과 같다
+  /// (2026-12-22 사용자 «구역 모아 누를때랑 신통 하나 씩 누를 때랑 같이 누를때제대로 처리가 안되는데 그리고 하나 뺴면 또 다르게 보이고»).
+  /// 전에는 두 경계 안 물건을 가까운 앱 구역 한 종류로만 쳐서, 신통 단계를 고르면 모아로 잡힌 물건이 빠졌다.
+  bool zonePick(String key, Set<String> stages, {bool noUnion = false}) {
+    final inside = switch (key) {
+      '모아' => mapMoa,
+      '신통' => mapSintong,
+      '재개발' => isRedev,
+      '재건축' => isRebuild,
+      '가로' => isGaro,
+      _ => false,
+    };
+    if (!inside || noUnion && mapUnionDone) return false;
+    if (key != '모아' && key != '신통') return true;
+    final kind = key == '신통' ? '신통기획' : '모아타운';
+    final s = zoneStage(kind);
+    if (noUnion && s != null && s.$2 >= (key == '신통' ? 8 : 9)) return false;
+    if (!stages.any((k) => k.startsWith('$kind|'))) return true;
+    return s != null && stages.contains('$kind|${s.$2}');
   }
 
   /// 앱 구역 중 [radius]m 안에 [kind](모아타운·신통기획, null = 둘 다)가 있는지.

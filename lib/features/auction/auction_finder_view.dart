@@ -199,6 +199,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   bool _noMulti = false; // 다물권 의심(같은 구역 같은 소유자 경매가 또 있음, same_owner.dart) 빼기
   Map<int, List<String>> _sameOwner = const {};
   num? _maxMin; // 최저가 상한
+  num? _maxApsl; // 감정가 상한
   num? _maxOfficial; // 공주가 상한
   bool _noAssume = false; // 인수 보증금 0 만
   bool _noRedFlag = false; // 지분·대지권·위반·선순위 빼기
@@ -249,6 +250,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         if (_noMulti) 'noMulti': true,
         'rooms': [..._roomSet],
         'maxMin': _maxMin,
+        if (_maxApsl != null) 'maxApsl': _maxApsl,
         'maxOfficial': _maxOfficial,
         'noAssume': _noAssume,
         'noRedFlag': _noRedFlag,
@@ -277,17 +279,23 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
             _ => <int>[],
           };
     final mark = f['mark'] as String? ?? '패스 빼고';
+    final zones = [for (final z in strs(f['zones'])) if (_zoneKeys.contains(z)) z]..sort();
     return {
       'cats': cats..sort(),
       'gus': (f['gus'] is List ? strs(f['gus']) : [if (f['gu'] != null) '${f['gu']}'])..sort(),
-      'zones': [for (final z in strs(f['zones'])) if (_zoneKeys.contains(z)) z]..sort(),
-      'stages': strs(f['stages'])..sort(),
+      'zones': zones,
+      // 고른 구역 종류의 단계만 — 구역을 빼면 그 단계도 빠진다.
+      'stages': [
+        for (final s in strs(f['stages']))
+          if (zones.any((z) => s.startsWith('${_stageKindOf[z]}|'))) s,
+      ]..sort(),
       'noUnion': f['noUnion'] == true,
       'keepExempt': f['keepExempt'] != false,
       // 켰을 때만 넣는다 — 전에 저장한 즐겨찾기(이 칸 없음)가 지금 조건과 같은 글이 되게.
       if (f['noMulti'] == true) 'noMulti': true,
       'rooms': rooms..sort(),
       'maxMin': f['maxMin'] as num?,
+      if (f['maxApsl'] != null) 'maxApsl': f['maxApsl'] as num,
       'maxOfficial': f['maxOfficial'] as num?,
       'noAssume': f['noAssume'] == true,
       'noRedFlag': f['noRedFlag'] == true,
@@ -320,6 +328,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         ..addAll(f['rooms'] as List<int>);
       _noMulti = f['noMulti'] == true;
       _maxMin = f['maxMin'] as num?;
+      _maxApsl = f['maxApsl'] as num?;
       _maxOfficial = f['maxOfficial'] as num?;
       _noAssume = f['noAssume'] as bool;
       _noRedFlag = f['noRedFlag'] as bool;
@@ -405,6 +414,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (f['noMulti'] == true) '다물권 빼기',
       for (final r in f['rooms'] as List<int>) _roomText(r),
       if (f['maxMin'] != null) '최저 ${won(f['maxMin'])} 이하',
+      if (f['maxApsl'] != null) '감정가 ${won(f['maxApsl'])} 이하',
       if (f['maxOfficial'] != null) '공주가 ${won(f['maxOfficial'])} 이하',
       if (f['gap1'] == true) '시세 1억+',
       if (f['noAssume'] == true) '인수 0',
@@ -423,50 +433,20 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   // 되살리려면 _shownZones 에 다시 넣는다. «공주가 1억 이하» 탭 카드는 그대로 전부 보인다.
   static const _zoneKeys = _shownZones;
 
-  /// 지금 보는 세부 단계 칸 종류 — 구역에서 모아·신통을 골랐으면 그것만, 아니면 둘 다.
-  Set<String> get _stageKinds => {
-        if (_zones.contains('모아')) '모아타운',
-        if (_zones.contains('신통')) '신통기획',
-      };
+  /// 구역 칩 → 세부 단계 칸 종류(앱 구역 종류).
+  static const _stageKindOf = {'모아': '모아타운', '신통': '신통기획'};
 
-  /// 세부 단계 (종류, 단계 번호). 지도 경계 안 물건만, 구역은 이름으로 맞춘 앱 구역이고 신통은 지도
-  /// 재개발 단계까지 본다(MarketAuction.zoneStage) — 카드 구역 표시(_zoneTags)와 같은 규칙.
-  /// 모아·신통 경계 둘 다 안이면 앱 구역이 가까운 쪽.
-  (String, int)? _stageOf(MarketAuction a) {
-    (String, int)? best;
-    var bestD = 1 << 30;
-    for (final kind in _stageKinds) {
-      final s = a.zoneStage(kind);
-      if (s == null) continue;
-      final d = s.$1 >= 0 ? a.appZoneDist[s.$1] : 1 << 29;
-      if (best == null || d < bestD) {
-        best = (kind, s.$2);
-        bestD = d;
-      }
-    }
-    return best;
-  }
+  /// 조합설립인가 이후를 뺄 물건인지(국가·지자체·금융기관 경매를 남기면 그건 빼지 않는다).
+  bool _dropUnion(MarketAuction a) => _noUnion && !(_keepExempt && _exempt.containsKey(a.id));
 
-  bool _stageOk(MarketAuction a) {
-    if (_noUnion && a.unionDone(-1, _zones) && !(_keepExempt && _exempt.containsKey(a.id))) return false;
-    if (_stages.isEmpty) return true;
-    final s = _stageOf(a);
-    return s != null && _stages.contains('${s.$1}|${s.$2}');
-  }
-
+  /// 구역·세부 단계·조합설립 뒤 빼기. 고른 구역 칩마다 따로 보고(MarketAuction.zonePick) 하나라도 맞으면 남긴다.
   bool _zoneOk(MarketAuction a) {
-    if (_zones.isEmpty) return true;
-    return _zones.any((z) => switch (z) {
-          '모아' => a.mapMoa,
-          '신통' => a.mapSintong,
-          '재개발' => a.isRedev,
-          '재건축' => a.isRebuild,
-          '가로' => a.isGaro,
-          _ => false,
-        });
+    final drop = _dropUnion(a);
+    if (_zones.isEmpty) return !(drop && a.unionDone(-1));
+    return _zones.any((z) => a.zonePick(z, _stages, noUnion: drop));
   }
 
-  List<MarketAuction> _filter(List<MarketAuction> all, Map<int, AuctionMark> marks, {bool skipStage = false}) {
+  List<MarketAuction> _filter(List<MarketAuction> all, Map<int, AuctionMark> marks, {bool skipZone = false}) {
     final today = DateTime.now();
     final d0 = DateTime(today.year, today.month, today.day);
     // 입찰예정·관심·패스로 볼 때는 내가 단 표시만 본다(다른 조건은 안 건다). 여러 개 고르면 그중 하나인 것.
@@ -480,13 +460,14 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (a.isShare) return false;
       if (_catSet.isNotEmpty && !_catSet.contains(a.category)) return false;
       if (_gus.isNotEmpty && !_gus.contains(a.gu)) return false;
-      if (!_zoneOk(a)) return false;
-      if (!skipStage && !_stageOk(a)) return false;
+      if (!skipZone && !_zoneOk(a)) return false;
       if (_noMulti && (_sameOwner[a.id]?.isNotEmpty ?? false)) return false;
       // 방 수를 모르는 물건은 방을 고르면 빠진다(전과 같다). 4룸 이상은 «3룸+»에 든다.
       final rooms = a.roomsAny ?? 0;
       if (_roomSet.isNotEmpty && !_roomSet.contains(rooms >= 3 ? 3 : rooms)) return false;
       if (_maxMin != null && (a.minPrice ?? double.infinity) > _maxMin!) return false;
+      // 감정가를 모르는(0) 물건은 감정가 상한을 고르면 빠진다.
+      if (_maxApsl != null && !((a.appraisal ?? 0) > 0 && a.appraisal! <= _maxApsl!)) return false;
       // 해당 호 공주가로만 거른다. 해당 호를 모르는 물건은 공주가 상한을 고르면 빠진다.
       if (_maxOfficial != null && (a.officialForCap ?? double.infinity) > _maxOfficial!) return false;
       if (_noAssume && a.assumeEst != 0) return false;
@@ -557,13 +538,18 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         // 세부 단계 칩: 경계 안 물건이 속한 앱 구역의 (종류, 단계)별 물건 수. (키, 글, 수, 조합설립 이후?)
         final stageCnt = <String, int>{};
         final stageInfo = <String, (String, bool, int)>{};
-        // 단계 칩 숫자는 다른 조건(종류·구·가격…)을 건 뒤의 수다.
-        for (final a in byMark ? const <MarketAuction>[] : _filter(all, marks, skipStage: true)) {
-          final s = _stageOf(a);
-          if (s == null) continue;
-          final k = '${s.$1}|${s.$2}';
-          stageCnt[k] = (stageCnt[k] ?? 0) + 1;
-          stageInfo[k] ??= (_stageName(s.$1, s.$2), _stageUnion(s.$1, s.$2), s.$2);
+        // 단계 칩 숫자는 다른 조건(종류·구·가격·조합설립 뒤 빼기…)을 건 뒤, 그 구역만 고르고 그 칩만 눌렀을 때의 수다.
+        // 모아·신통 경계 둘 다 안인 물건은 두 줄에 다 센다.
+        for (final a in byMark ? const <MarketAuction>[] : _filter(all, marks, skipZone: true)) {
+          for (final z in _zones) {
+            final kind = _stageKindOf[z];
+            if (kind == null || !a.zonePick(z, const {}, noUnion: _dropUnion(a))) continue;
+            final s = a.zoneStage(kind);
+            if (s == null) continue;
+            final k = '$kind|${s.$2}';
+            stageCnt[k] = (stageCnt[k] ?? 0) + 1;
+            stageInfo[k] ??= (_stageName(kind, s.$2), _stageUnion(kind, s.$2), s.$2);
+          }
         }
         // 고른 칩은 숫자가 0이 돼도 남긴다(안 보이면 풀 수가 없다).
         for (final k in _stages) {
@@ -630,8 +616,13 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
               ]),
               _row('구역', [
                 for (final z in _zoneKeys)
-                  _chip(z, _zones.contains(z), () => _zones.contains(z) ? _zones.remove(z) : _zones.add(z),
-                      color: AppColors.violet),
+                  _chip(z, _zones.contains(z), () {
+                    if (_zones.remove(z)) {
+                      _stages.removeWhere((k) => k.startsWith('${_stageKindOf[z]}|'));
+                    } else {
+                      _zones.add(z);
+                    }
+                  }, color: AppColors.violet),
               ]),
               _row('단계', [
                 _chip('조합설립인가 이후 빼기', _noUnion, () => _noUnion = !_noUnion, color: AppColors.rose),
@@ -658,6 +649,11 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 _chip('전체', _maxMin == null, () => _maxMin = null, color: AppColors.gold),
                 for (final v in [1e8, 2e8, 3e8, 5e8])
                   _chip('${Won.compact(v)} 이하', _maxMin == v, () => _maxMin = v, color: AppColors.gold),
+              ]),
+              _row('감정가', [
+                _chip('전체', _maxApsl == null, () => _maxApsl = null, color: AppColors.gold),
+                for (final v in [1e8, 2e8, 3e8, 5e8])
+                  _chip('${Won.compact(v)} 이하', _maxApsl == v, () => _maxApsl = v, color: AppColors.gold),
               ]),
               _row('공주가', [
                 _chip('전체', _maxOfficial == null, () => _maxOfficial = null, color: AppColors.gold),
