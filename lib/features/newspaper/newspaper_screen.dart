@@ -639,8 +639,7 @@ class _ArticleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final orig = item.titleOrig;
-    final showOrig = orig != null && orig.isNotEmpty && orig != item.title;
+    // 목록은 제목만(2026-12-22 주인: «hy 뉴스 제목만 나오게 해줘»). 요약과 원문 제목은 눌러서 여는 팝업에.
     return InkWell(
       // 원문은 유료 안내가 뜨는 곳이 많다 — 앱 안 팝업으로 먼저 읽는다(2026-12-22 주인).
       onTap: () => showModalBottomSheet(
@@ -671,37 +670,6 @@ class _ArticleTile extends StatelessWidget {
                       fontSize: AppFont.body,
                       fontWeight: FontWeight.w700,
                       height: 1.35)),
-              if ((item.summary ?? '').isNotEmpty) ...[
-                const Gap(4),
-                Text(item.summary!,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: AppFont.label, height: 1.4)),
-              ],
-              const Gap(4),
-              Row(children: [
-                if (showOrig)
-                  Expanded(
-                    child: Text(orig,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: AppColors.textFaint,
-                            fontSize: AppFont.micro,
-                            fontStyle: FontStyle.italic)),
-                  )
-                else
-                  const Spacer(),
-                if (item.publishedAt != null) ...[
-                  const Gap(8),
-                  Text(_ago(item.publishedAt!),
-                      style: const TextStyle(
-                          color: AppColors.textFaint, fontSize: AppFont.micro)),
-                ],
-                const Gap(4),
-                const Icon(Icons.chevron_right_rounded, size: 14, color: AppColors.textFaint),
-              ]),
             ]),
           ),
         ]),
