@@ -9,6 +9,7 @@ import 'calendar_link.dart';
 import 'fx_provider.dart';
 import 'mark_status.dart';
 import 'member_exempt.dart';
+import 'same_owner.dart';
 
 /// 각 테이블을 조회하는 FutureProvider 모음.
 /// invalidate 로 새로고침 가능.
@@ -128,6 +129,56 @@ final auctionExemptionsProvider = FutureProvider<Map<int, Exemption>>((ref) asyn
     }
     if (rows.length < 1000) return out;
   }
+});
+
+/// 다물권 의심(same_owner.dart) — 진행 중 물건 id → 같은 구역 같은 소유자의 다른 물건.
+/// 소유자는 뷰에 칸이 없어 표 auction_market 의 raw 에서 꺼내고, 지난 사건(gone_at)까지 본다.
+/// 이름이 두 번 이상 나오는 소유자의 필지만 parcel_zones 에서 구역을 받는다.
+final auctionSameOwnerProvider = FutureProvider<Map<int, List<String>>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  final rows = <Map<String, dynamic>>[];
+  for (var from = 0;; from += 1000) {
+    final b = await sb
+        .from('auction_market')
+        .select('id,case_no,building_name,gone_at,pnu,owner:raw->>owner')
+        .not('pnu', 'is', null)
+        .order('id', ascending: true)
+        .range(from, from + 999);
+    rows.addAll(b.where((r) => isNamedOwner(r['owner'] as String?)));
+    if (b.length < 1000) break;
+  }
+  final n = <String, int>{};
+  for (final r in rows) {
+    final o = (r['owner'] as String).trim();
+    n[o] = (n[o] ?? 0) + 1;
+  }
+  rows.retainWhere((r) => n[(r['owner'] as String).trim()]! > 1);
+  final pnus = {for (final r in rows) r['pnu'] as String}.toList();
+  final zones = <String, Set<String>>{};
+  for (var i = 0; i < pnus.length; i += 150) {
+    final b = await sb
+        .from('parcel_zones')
+        .select('pnu,zone_names,zone_kinds,hank_zone_names,hank_zone_kinds')
+        .inFilter('pnu', pnus.sublist(i, i + 150 > pnus.length ? pnus.length : i + 150));
+    List<String> ls(Object? v) => [for (final x in (v as List?) ?? const []) '$x'];
+    for (final z in b) {
+      zones[z['pnu'] as String] = {
+        ...projectZones(ls(z['zone_names']), ls(z['zone_kinds'])),
+        ...projectZones(ls(z['hank_zone_names']), ls(z['hank_zone_kinds'])),
+      };
+    }
+  }
+  return sameOwnerCases([
+    for (final r in rows)
+      (
+        id: (r['id'] as num).toInt(),
+        caseNo: r['case_no'] as String?,
+        building: r['building_name'] as String?,
+        gone: r['gone_at'] != null,
+        owner: r['owner'] as String,
+        zones: zones[r['pnu']] ?? const <String>{},
+      ),
+  ]);
 });
 
 /// 경매 물건에 단 내 상태(kMarkStatuses — 달력과 같은 한 벌)와 메모 — 표 auction_marks(0085), 행크 id 로 잇는다.

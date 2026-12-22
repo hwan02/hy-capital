@@ -2547,6 +2547,72 @@ class MarketAuction {
     return st >= (appZoneKinds[i] == '신통기획' ? 8 : 9);
   }
 
+  /// 구역 이름 → «동(숫자 뺀)|본번». «독산4동 1022번지 일대»와 «독산동 1022 (행크)»가 같아진다. 번지가 없으면 null.
+  static String? zoneNo(String name) {
+    final m = RegExp(r'([가-힣]+?)\d*동\s*(\d+)').firstMatch(name);
+    return m == null ? null : '${m.group(1)}|${m.group(2)}';
+  }
+
+  /// 비교용 구역 이름. 서울시 지도 «독산1구역재개발구역», 앱 «독산1구역», 행크 «독산1 (행크)»가 모두 «독산1»이 된다.
+  static String zoneNorm(String name) => name
+      .replaceAll(RegExp(r'\(행크\)|번지|일대|일원|\s'), '')
+      .replaceAll(RegExp(r'(재개발|재건축|정비)구역$'), '')
+      .replaceAll(RegExp(r'구역$'), '');
+
+  /// 지도 구역 [mapName]과 이름이 같은 앱 구역 번호(종류 [kind]). 이름은 거리와 상관없이 맞춘다 — 큰 구역은
+  /// 대표 번지가 300m 넘게 떨어져 있다. 이름에 번지가 없어 못 맞추면 300m 안 가장 가까운 것.
+  /// 번지가 있는데 맞는 앱 구역이 없으면 -1 — 앱에 없는 다른 구역이다
+  /// (2026-12-16 «개봉동 66-15» 후보지 안 공매가 266m 옆 «개봉동 49»(기획 완료) 단계로 잡혔다).
+  /// 2026-12-22 롯데블르빌 403호(독산1구역재개발구역)가 185m 옆 «독산2구역»으로 잡혔다 — 이름 끝 «재개발구역»을 떼고 맞춘다.
+  int appFor(String mapName, String kind) {
+    final no = zoneNo(mapName), norm = zoneNorm(mapName);
+    for (var i = 0; i < appZoneNames.length; i++) {
+      if (appZoneKinds[i] != kind) continue;
+      final n = appZoneNames[i];
+      if (zoneNorm(n) == norm || (no != null && zoneNo(n) == no)) return i;
+    }
+    return no == null ? nearestApp(300, {kind}) : -1;
+  }
+
+  /// 지도 단계 글 → 신통 단계 번호(Zone.sinStageLabels). 모르는 글은 0.
+  static int mapSinStage(String s) {
+    if (s.contains('준공')) return 12;
+    if (s.contains('이주') || s.contains('착공')) return 11;
+    if (s.contains('관리처분')) return 10;
+    if (s.contains('사업시행')) return 9;
+    if (s == '조합설립인가') return 8;
+    if (s.contains('추진위')) return 7;
+    if (s.contains('구역지정')) return 6;
+    if (s.contains('기획완료')) return 5;
+    if (s.contains('대상지선정')) return 3;
+    return 0;
+  }
+
+  /// 지도 경계 안 [kind](모아타운·신통기획) 구역의 (앱 구역 번호, 단계). 앱 구역이 없으면 번호는 -1. 해당 없으면 null.
+  /// 신통은 지도 단계가 앱보다 나아갔으면 지도 단계로 올린다 — 신통 구역은 정비구역 지정 뒤 서울시 지도에
+  /// «재개발 정비구역»으로 따로 잡히고 단계도 거기서 오른다. 앱 구역 단계는 손으로 고쳐야 해서 늦다
+  /// (2026-12-22 독산2구역: 앱 «기획 완료», 지도 재개발 «조합설립인가» — 신통 단계 칩에 조합설립인가가 아예 안 생겼다).
+  (int, int)? zoneStage(String kind) {
+    final sin = kind == '신통기획';
+    if (!(sin ? mapSintong : mapMoa)) return null;
+    var i = -1;
+    for (var z = 0; z < zoneNames.length && i < 0; z++) {
+      final k = z < zoneKinds.length ? zoneKey(zoneKinds[z]) : null;
+      if (k == (sin ? '신통' : '모아')) i = appFor(zoneNames[z], kind);
+    }
+    if (i < 0 && !zoneKinds.any((k) => zoneKey(k) == (sin ? '신통' : '모아'))) i = nearestApp(300, {kind});
+    var st = i >= 0 && i < appZoneStages.length ? appZoneStages[i] : 0;
+    if (sin) {
+      for (var z = 0; z < zoneStages.length; z++) {
+        final k = z < zoneKinds.length ? zoneKey(zoneKinds[z]) : null;
+        if (k != '신통' && k != '재개발') continue;
+        final m = mapSinStage(zoneStages[z]);
+        if (m > st) st = m;
+      }
+    }
+    return i < 0 && st == 0 ? null : (i, st);
+  }
+
   /// 지도 구역 종류 글 → 화면 구역 칩 이름(모아·신통·재개발·재건축·가로). 도시재생·역세권·코드는 null.
   static String? zoneKey(String kind) {
     if (kind.contains('모아')) return '모아';

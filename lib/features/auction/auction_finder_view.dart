@@ -18,6 +18,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/data/data_providers.dart';
 import '../../core/data/mark_status.dart';
 import '../../core/data/member_exempt.dart';
+import '../../core/data/same_owner.dart';
 import '../../core/edit/record_form.dart' show confirmDelete;
 import '../../core/format/formatters.dart';
 import '../../core/supabase/supabase_providers.dart';
@@ -195,6 +196,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
   bool _noUnion = false; // 조합설립인가 이후(승계 제한) 빼기
   bool _keepExempt = true; // 그래도 국가·지자체·금융기관 경매(승계 예외, member_exempt.dart)는 남기기
   Map<int, Exemption> _exempt = const {};
+  bool _noMulti = false; // 다물권 의심(같은 구역 같은 소유자 경매가 또 있음, same_owner.dart) 빼기
+  Map<int, List<String>> _sameOwner = const {};
   num? _maxMin; // 최저가 상한
   num? _maxOfficial; // 공주가 상한
   bool _noAssume = false; // 인수 보증금 0 만
@@ -243,6 +246,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         'stages': [..._stages],
         'noUnion': _noUnion,
         'keepExempt': _keepExempt,
+        if (_noMulti) 'noMulti': true,
         'rooms': [..._roomSet],
         'maxMin': _maxMin,
         'maxOfficial': _maxOfficial,
@@ -280,6 +284,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       'stages': strs(f['stages'])..sort(),
       'noUnion': f['noUnion'] == true,
       'keepExempt': f['keepExempt'] != false,
+      // 켰을 때만 넣는다 — 전에 저장한 즐겨찾기(이 칸 없음)가 지금 조건과 같은 글이 되게.
+      if (f['noMulti'] == true) 'noMulti': true,
       'rooms': rooms..sort(),
       'maxMin': f['maxMin'] as num?,
       'maxOfficial': f['maxOfficial'] as num?,
@@ -312,6 +318,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       _roomSet
         ..clear()
         ..addAll(f['rooms'] as List<int>);
+      _noMulti = f['noMulti'] == true;
       _maxMin = f['maxMin'] as num?;
       _maxOfficial = f['maxOfficial'] as num?;
       _noAssume = f['noAssume'] as bool;
@@ -395,6 +402,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       ...f['zones'] as List<String>,
       for (final s in f['stages'] as List<String>) _stageText(s),
       if (f['noUnion'] == true) '조합설립 뒤 빼기',
+      if (f['noMulti'] == true) '다물권 빼기',
       for (final r in f['rooms'] as List<int>) _roomText(r),
       if (f['maxMin'] != null) '최저 ${won(f['maxMin'])} 이하',
       if (f['maxOfficial'] != null) '공주가 ${won(f['maxOfficial'])} 이하',
@@ -421,21 +429,29 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         if (_zones.contains('신통')) '신통기획',
       };
 
-  /// 세부 단계를 잴 앱 구역 번호. 지도 경계 안 물건만, 단계는 300m 안 같은 종류 앱 구역
-  /// (경계 안 물건의 앱 구역 이름 찾기) — 카드 구역 표시(_zoneTags)와 같은 규칙.
-  int _stageIdx(MarketAuction a) {
-    final kinds = {
-      if (a.mapMoa && _stageKinds.contains('모아타운')) '모아타운',
-      if (a.mapSintong && _stageKinds.contains('신통기획')) '신통기획',
-    };
-    return kinds.isEmpty ? -1 : a.nearestApp(300, kinds);
+  /// 세부 단계 (종류, 단계 번호). 지도 경계 안 물건만, 구역은 이름으로 맞춘 앱 구역이고 신통은 지도
+  /// 재개발 단계까지 본다(MarketAuction.zoneStage) — 카드 구역 표시(_zoneTags)와 같은 규칙.
+  /// 모아·신통 경계 둘 다 안이면 앱 구역이 가까운 쪽.
+  (String, int)? _stageOf(MarketAuction a) {
+    (String, int)? best;
+    var bestD = 1 << 30;
+    for (final kind in _stageKinds) {
+      final s = a.zoneStage(kind);
+      if (s == null) continue;
+      final d = s.$1 >= 0 ? a.appZoneDist[s.$1] : 1 << 29;
+      if (best == null || d < bestD) {
+        best = (kind, s.$2);
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   bool _stageOk(MarketAuction a) {
     if (_noUnion && a.unionDone(-1, _zones) && !(_keepExempt && _exempt.containsKey(a.id))) return false;
     if (_stages.isEmpty) return true;
-    final i = _stageIdx(a);
-    return i >= 0 && _stages.contains('${a.appZoneKinds[i]}|${a.appZoneStages[i]}');
+    final s = _stageOf(a);
+    return s != null && _stages.contains('${s.$1}|${s.$2}');
   }
 
   bool _zoneOk(MarketAuction a) {
@@ -466,6 +482,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
       if (_gus.isNotEmpty && !_gus.contains(a.gu)) return false;
       if (!_zoneOk(a)) return false;
       if (!skipStage && !_stageOk(a)) return false;
+      if (_noMulti && (_sameOwner[a.id]?.isNotEmpty ?? false)) return false;
       // 방 수를 모르는 물건은 방을 고르면 빠진다(전과 같다). 4룸 이상은 «3룸+»에 든다.
       final rooms = a.roomsAny ?? 0;
       if (_roomSet.isNotEmpty && !_roomSet.contains(rooms >= 3 ? 3 : rooms)) return false;
@@ -528,6 +545,8 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
           );
         }
         _exempt = ref.watch(auctionExemptionsProvider).value ?? const {};
+        final sameOwnerAsync = ref.watch(auctionSameOwnerProvider);
+        _sameOwner = sameOwnerAsync.value ?? const {};
         final gus = {for (final a in all) if (a.gu != null) a.gu!}.toList()..sort();
         final marks = ref.watch(auctionMarksProvider).value ?? const <int, AuctionMark>{};
         final liveIds = {for (final a in all) a.id};
@@ -540,24 +559,19 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
         final stageInfo = <String, (String, bool, int)>{};
         // 단계 칩 숫자는 다른 조건(종류·구·가격…)을 건 뒤의 수다.
         for (final a in byMark ? const <MarketAuction>[] : _filter(all, marks, skipStage: true)) {
-          final i = _stageIdx(a);
-          if (i < 0) continue;
-          final k = '${a.appZoneKinds[i]}|${a.appZoneStages[i]}';
+          final s = _stageOf(a);
+          if (s == null) continue;
+          final k = '${s.$1}|${s.$2}';
           stageCnt[k] = (stageCnt[k] ?? 0) + 1;
-          stageInfo[k] ??= (a.appStageLabel(i), a.appUnionDone(i), a.appZoneStages[i]);
+          stageInfo[k] ??= (_stageName(s.$1, s.$2), _stageUnion(s.$1, s.$2), s.$2);
         }
         // 고른 칩은 숫자가 0이 돼도 남긴다(안 보이면 풀 수가 없다).
         for (final k in _stages) {
           if (stageInfo.containsKey(k)) continue;
           final kind = k.split('|').first;
           final st = int.tryParse(k.split('|').last) ?? 0;
-          final sin = kind == '신통기획';
           stageCnt[k] = 0;
-          stageInfo[k] = (
-            (sin ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? '미정',
-            st >= (sin ? 8 : 9),
-            st,
-          );
+          stageInfo[k] = (_stageName(kind, st), _stageUnion(kind, st), st);
         }
         final stageKeys = [
           for (final k in stageCnt.keys) (k, stageInfo[k]!.$1, stageCnt[k]!, stageInfo[k]!.$2),
@@ -624,6 +638,7 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 if (_noUnion)
                   _chip('국가 지자체 금융기관 경매는 남기기', _keepExempt, () => _keepExempt = !_keepExempt,
                       color: AppColors.primary),
+                _chip('다물권 빼기', _noMulti, () => _noMulti = !_noMulti, color: AppColors.rose),
               ]),
               for (final e in stageRows.entries)
                 if (e.value.isNotEmpty)
@@ -694,6 +709,12 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
             '${list.length}건 · 진행 중 ${all.length}건 중 · 임차인·등기 읽은 것 $withRights건',
             style: const TextStyle(fontSize: AppFont.caption, color: AppColors.textSecondary),
           ),
+          if (_noMulti && sameOwnerAsync.isLoading)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('소유자를 맞춰 보는 중이라 다물권은 아직 안 걸렀어요.',
+                  style: TextStyle(fontSize: AppFont.caption, color: AppColors.gold)),
+            ),
           if (_noAssume && withRights < all.length)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -742,28 +763,6 @@ const _pickMapStages = {
 };
 const _pickHousing = {'다세대/빌라', '아파트', '도시형생활주택', '주거용 기타', '다가구', '주택'};
 
-/// 구역 이름 → «동(숫자 뺀)|본번». «독산4동 1022번지 일대»와 «독산동 1022 (행크)»가 같아진다. 번지가 없으면 null.
-String? _zoneNo(String name) {
-  final m = RegExp(r'([가-힣]+?)\d*동\s*(\d+)').firstMatch(name);
-  return m == null ? null : '${m.group(1)}|${m.group(2)}';
-}
-
-String _zoneNorm(String name) => name.replaceAll(RegExp(r'\(행크\)|번지|일대|일원|\s'), '');
-
-/// 지도 구역 [mapName]과 이름이 같은 앱 구역 번호(종류 [kind]). 이름은 거리와 상관없이 맞춘다 — 큰 구역은
-/// 대표 번지가 300m 넘게 떨어져 있다. 이름에 번지가 없어 못 맞추면 300m 안 가장 가까운 것.
-/// 번지가 있는데 맞는 앱 구역이 없으면 -1 — 앱에 없는 다른 구역이다
-/// (2026-12-16 «개봉동 66-15» 후보지 안 공매가 266m 옆 «개봉동 49»(기획 완료) 단계로 잡혔다).
-int _appFor(MarketAuction a, String mapName, String kind) {
-  final no = _zoneNo(mapName), norm = _zoneNorm(mapName);
-  for (var i = 0; i < a.appZoneNames.length; i++) {
-    if (a.appZoneKinds[i] != kind) continue;
-    final n = a.appZoneNames[i];
-    if (_zoneNorm(n) == norm || (no != null && _zoneNo(n) == no)) return i;
-  }
-  return no == null ? a.nearestApp(300, {kind}) : -1;
-}
-
 /// 기준 단계 구역 안이면 «정비구역으로 지정됐나», 아니면 null.
 /// 정비구역으로 지정·고시된 곳은 공주가 1억 이하여도 취득세 중과 예외가 안 된다(지방세법 시행령 28조의2 1호 단서).
 bool? _pickZone(MarketAuction a) {
@@ -773,7 +772,7 @@ bool? _pickZone(MarketAuction a) {
     if (k == null || k == '가로') continue;
     if (k == '모아' || k == '신통') {
       // 앱 구역 단계가 지도 글보다 새롭다 — 맞는 앱 구역이 있으면 그 단계로만 본다.
-      final j = _appFor(a, a.zoneNames[i], k == '모아' ? '모아타운' : '신통기획');
+      final j = a.appFor(a.zoneNames[i], k == '모아' ? '모아타운' : '신통기획');
       if (j >= 0) {
         final st = a.appZoneStages[j];
         if ((k == '모아' ? _pickMoa : _pickSin).contains(st)) return k == '신통' && st >= 6;
@@ -870,6 +869,13 @@ Widget _assumePill(MarketAuction a) {
   return Pill('인수 최대 ${Won.compact(a.assumeEst!)}', color: AppColors.rose);
 }
 
+/// 앱 구역 종류(모아타운·신통기획)의 단계 이름.
+String _stageName(String kind, int st) =>
+    (kind == '신통기획' ? Zone.sinStageLabels[st] : Zone.stageLabels[st]) ?? '미정';
+
+/// 조합설립인가 이후 단계인지(모아 9+, 신통 8+).
+bool _stageUnion(String kind, int st) => st >= (kind == '신통기획' ? 8 : 9);
+
 /// 경매 찾기에 보이는 구역 종류. 재개발·재건축·가로는 지금 숨긴다.
 const _shownZones = ['모아', '신통'];
 const _allZones = ['모아', '신통', '재개발', '재건축', '가로'];
@@ -891,10 +897,11 @@ List<(String, bool)> _zoneTags(MarketAuction a, Set<String> keys, List<String> s
     if (!want(k) && !blocked) continue;
     done.add('$k|${a.zoneNames[i]}');
     if (k == '모아' || k == '신통') {
-      final j = _appFor(a, a.zoneNames[i], k == '모아' ? '모아타운' : '신통기획');
-      if (j >= 0) {
-        stage = a.appStageLabel(j);
-        blocked = a.appUnionDone(j);
+      // 신통은 지도 재개발 단계가 앱보다 나아갔으면 그 단계(MarketAuction.zoneStage) — 경매 찾기 단계 칩과 같은 값.
+      final s = a.zoneStage(k == '모아' ? '모아타운' : '신통기획');
+      if (s != null) {
+        stage = _stageName(k == '모아' ? '모아타운' : '신통기획', s.$2);
+        blocked = _stageUnion(k == '모아' ? '모아타운' : '신통기획', s.$2);
       }
       done.add('$k|app');
     }
@@ -919,6 +926,7 @@ class _Card extends ConsumerWidget {
     final mark = ref.watch(auctionMarksProvider).value?[a.id];
     // 조합설립인가 뒤 물건만 — 그 전이면 승계 제한이 없어 따질 일이 없다.
     final exempt = a.unionDone(-1, keys) ? (ref.watch(auctionExemptionsProvider).value ?? const {})[a.id] : null;
+    final same = ref.watch(auctionSameOwnerProvider).value?[a.id] ?? const <String>[];
     final title = [a.buildingName, a.dong].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
     final sub = [
       a.caseNo,
@@ -1005,6 +1013,7 @@ class _Card extends ConsumerWidget {
           if (exempt != null)
             Pill(exemptionLabel(exempt),
                 color: exempt.kind == MemberExempt.check ? AppColors.gold : AppColors.primary),
+          if (same.isNotEmpty) Pill(sameOwnerLabel(same), color: AppColors.rose),
         ]),
         if (mark?.memo != null) ...[
           const Gap(6),
