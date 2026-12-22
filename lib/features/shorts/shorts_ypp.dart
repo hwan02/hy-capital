@@ -224,10 +224,13 @@ class _ChannelCard extends StatelessWidget {
             ),
           ),
         ]),
-        if (c.ch.latestVideo case final v?) ...[
-          const Gap(10),
-          _Latest(v, color: color),
-        ],
+        const Gap(10),
+        if (c.ch.latestVideo case final v?)
+          _Latest(v, color: color)
+        else
+          Visibility.maintain(
+              visible: false,
+              child: _Latest(LatestVideo(id: '', title: ' ', views: 0, at: DateTime(2000)), color: color)),
       ]),
     );
   }
@@ -390,15 +393,19 @@ class _Metric extends StatelessWidget {
               style: TextStyle(fontSize: AppFont.display, fontWeight: FontWeight.w800, color: color)),
         ),
         const Gap(2),
-        if (deltas.isEmpty)
-          const Text('변화 없음',
-              style: TextStyle(
-                  fontSize: AppFont.caption, fontWeight: FontWeight.w700, color: AppColors.textFaint))
-        else
-          for (final (i, (dl, days)) in deltas.indexed) ...[
-            if (i > 0) const Gap(4),
-            _delta(dl, days, main: i == 0),
-          ],
+        // 증감 줄은 늘 두 칸 높이 — 기록이 짧은 채널도 카드 크기가 같게(2026-12-22 주인: «크기좀 맞춰라 동일하게»).
+        // 빈 칸은 같은 모양을 보이지 않게 그려 자리만 차지한다.
+        for (var i = 0; i < 2; i++) ...[
+          if (i > 0) const Gap(4),
+          if (i < deltas.length)
+            _delta(deltas[i].$1, deltas[i].$2, main: i == 0)
+          else if (i == 0 && deltas.isEmpty)
+            const Text('변화 없음',
+                style: TextStyle(
+                    fontSize: AppFont.label, fontWeight: FontWeight.w700, color: AppColors.textFaint))
+          else
+            Visibility.maintain(visible: false, child: _delta(0, 7, main: i == 0)),
+        ],
       ]),
     );
     if (onTap == null && state != YppViewsState.busy) return box;
