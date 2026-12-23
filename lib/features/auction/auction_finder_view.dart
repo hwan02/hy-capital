@@ -614,7 +614,13 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                   },
                 ),
               ]),
+              // 아무것도 안 고르면 구역 밖 물건도 나온다 — 그 상태를 칩으로 보여 준다(2026-12-23 사용자 «신통모아 아닌데 왜 넣어놨어?»,
+              // 구역 칩을 다 끈 채로 수유동 북한산타운힐즈 공매가 맨 위에 보였다).
               _row('구역', [
+                _chip('구역 밖 포함', _zones.isEmpty, () {
+                  _zones.clear();
+                  _stages.clear();
+                }, color: AppColors.violet),
                 for (final z in _zoneKeys)
                   _chip(z, _zones.contains(z), () {
                     if (_zones.remove(z)) {

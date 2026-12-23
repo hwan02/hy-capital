@@ -65,6 +65,20 @@ void main() {
     expect(pick({'신통'}, {'신통기획|8'}), {1, 3});
   });
 
+  test('경계 밖 물건은 옆에 앱 구역이 있어도 모아 신통 어느 칩에도 안 든다', () {
+    // 수유동 535-130 북한산타운힐즈 공매 — 914m 옆 신통 «수유동 310-15 일대»뿐
+    final outside = MarketAuction.fromMap({
+      'id': 4,
+      'app_zone_names': ['수유동 310-15 일대'],
+      'app_zone_kinds': ['신통기획'],
+      'app_zone_dist': [914],
+      'app_zone_stages': [3],
+    });
+    for (final z in ['모아', '신통']) {
+      expect(outside.zonePick(z, const {}), isFalse);
+    }
+  });
+
   test('조합설립 뒤 빼기 — 같이 골라도 모아 쪽 단계가 전이면 남는다', () {
     expect(pick({'모아', '신통'}, const {}, noUnion: true), {1, 2});
     expect(pick({'신통'}, const {}, noUnion: true), isEmpty); // 독산1 지도 «조합설립인가»
