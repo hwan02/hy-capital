@@ -8,6 +8,7 @@ import 'package:gap/gap.dart';
 
 import '../../core/data/data_providers.dart';
 import '../../core/data/swr_client.dart';
+import '../../core/supabase/fresh_token.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -98,14 +99,17 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
     final sync = _Sync('api')..running = true;
     setState(() => _syncs[kind] = sync);
     try {
-      final token = ref.read(supabaseProvider).auth.currentSession?.accessToken;
+      final auth = ref.read(supabaseProvider).auth;
       final host = Uri.base.host;
       final url = host == 'hy-capital.vercel.app' || host.endsWith('.vercel.app')
           ? Uri.base.resolve('/api/yt-channels')
           : Uri.parse('https://hy-capital.vercel.app/api/yt-channels');
-      final r = await http
-          .post(url, headers: {'Authorization': 'Bearer ${token ?? ''}'})
+      Future<http.Response> post(String token) => http
+          .post(url, headers: {'Authorization': 'Bearer $token'})
           .timeout(const Duration(seconds: 30));
+      var r = await post(await freshAccessToken(auth));
+      // 폰 시계가 어긋나면 앱은 만료를 모른다 — 서버가 401 을 주면 한 번만 새 토큰으로 다시.
+      if (r.statusCode == 401) r = await post(await freshAccessToken(auth, force: true));
       final body = jsonDecode(r.body) as Map<String, dynamic>;
       if (r.statusCode != 200) throw body['error'] ?? 'HTTP ${r.statusCode}';
       final miss = [

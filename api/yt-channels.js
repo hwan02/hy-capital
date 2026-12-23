@@ -127,7 +127,7 @@ function sb(token) {
       headers: { apikey: SB_ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: prefer },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!r.ok) throw new Error(`supabase ${r.status} ${await r.text()}`);
+    if (!r.ok) throw Object.assign(new Error(`supabase ${r.status} ${await r.text()}`), { status: r.status });
     const t = await r.text();
     return t ? JSON.parse(t) : null;
   };
@@ -194,6 +194,7 @@ module.exports = async (req, res) => {
     }));
     res.status(200).json({ ms: Date.now() - started, channels: out });
   } catch (e) {
-    res.status(500).json({ error: String(e.message || e).slice(0, 300), ms: Date.now() - started });
+    // 토큰 만료는 401 로 돌려준다 — 앱이 토큰을 갱신해 다시 부른다(lib/core/supabase/fresh_token.dart).
+    res.status(e.status === 401 ? 401 : 500).json({ error: String(e.message || e).slice(0, 300), ms: Date.now() - started });
   }
 };
