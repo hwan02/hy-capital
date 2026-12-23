@@ -63,3 +63,7 @@ hy-capital-web.zip
 
 # supabase CLI 스크래치 상태 — 공개 저장소에 남길 이유가 없다
 supabase/.temp/
+
+# 부동산 자료(옛 ~/orca/projects/부동산). 사진·엑셀·가입 정보라 공개 저장소에 올리지 않는다. README만 올린다.
+/realestate/*
+!/realestate/README.md

@@ -70,3 +70,10 @@
 
 새 자료를 넣을 때는 `/hy-knowledge`, 메뉴 방향을 잡을 때는 `/hy-plan`.
 경매 DB(행크옥션)는 맥 launchd가 매시 20분에 조금씩 받는다. 다른 맥으로 옮기기, 확인, 멈췄을 때는 `/hy-auction-sync`.
+
+## 부동산 (옛 `~/orca/projects/부동산`, 2026-12-23 합침)
+
+- 경매 물건 DB 조회·권리분석·바토너 대리입찰은 `auction-db`, 임장대시보드(imjang-dashboard.vercel.app) 채우기와 코칭권 메일은 `imjang-dashboard` 스킬로 한다.
+- 구역 사진·지도·엑셀·메모는 `realestate/`(이 맥에만, gitignore). 개인정보가 섞여 있어 git에 올리지 않는다. 메일 주소는 `realestate/연락처.md`.
+- 브라우저는 부동산 Orca 프로필을 그대로 쓴다: «부동산 (Supabase hy-capital)» `f150d0d1-5d71-4315-b1ce-d887b59e2a53`(Supabase, 임장대시보드, 지메일, 정부24), «부동산 (행복재테크 카페)» `11c4de40-33a7-4586-b347-bbc76bf6a6b9`, «부동산 (온비드 오르테라)» `28eeb858-a23a-4bae-936e-7c8db9f626f1`. 행크옥션은 Default 프로필(사용자 카카오 로그인).
+- 사람이 보는 글자(엑셀, 대시보드 입력, 메일, 보고)도 공시가 말고 공주가로 쓴다.
