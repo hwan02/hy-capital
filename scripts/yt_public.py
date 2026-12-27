@@ -9,12 +9,20 @@
   python3 scripts/yt_public.py          # 읽어서 찍기만
   python3 scripts/yt_public.py --avatars  # 채널 프로필 사진을 web/yt/ 에 받는다(채널을 더하거나 사진을 바꿨을 때)
 """
+import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+
+sys.path.append(os.path.expanduser('~/orca/sync/tools'))
+import yt_guard as ytg  # noqa: E402  유튜브 요청은 모두 이 관문으로 하나씩(2026-12-27)
+
+ytg.LOCK_WAIT = 20.0  # 앱 새로고침이라 다른 유튜브 일이 길면 기다리지 않고 지난 값을 쓴다
+CACHE = os.path.expanduser('~/.cache/hy-capital/yt_public.json')
+CACHE_SEC = 6 * 3600  # 구독자 화면은 채널마다 6시간에 한 번만 받는다
 
 # shorts_channels.name → 채널 주소 (순서는 ypp_shorts.CHANNELS)
 CHANNELS = {
@@ -44,7 +52,7 @@ AVATARS = {'생명의 순간': 'life', '요정다이어리': 'fairy', '정치실
 def read(url):
     """(구독자 수, 반올림 폭) 또는 None. «구독자 1.33천명» → (1330, 10)."""
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR'})
-    h = urllib.request.urlopen(req, timeout=20).read().decode('utf-8', 'replace')
+    h = ytg.urlopen(req, timeout=20).read().decode('utf-8', 'replace')
     m = re.search(r'구독자 ([0-9][0-9.,]*)([천만억]?)명', h)
     if not m:
         return None
@@ -54,20 +62,36 @@ def read(url):
 
 
 def pmap(fn, items):
-    """채널마다 나란히 부른다(2026-12-20 «새로고침 왜캐 오래걸림» — 하나씩 부르면 채널 수만큼 기다렸다). 실패는 None."""
-    def safe(x):
+    """채널마다 하나씩 부른다. 12-20에는 나란히 불렀지만 한꺼번에 12번이 나가 봇 확인 위험이 커서 되돌렸다(2026-12-27).
+    실패는 None. 관문이 막으면(쉬는 시간·한도) 나머지는 부르지 않는다."""
+    out, stop = {}, False
+    for x in items:
+        out[x] = None
+        if stop:
+            continue
         try:
-            return fn(x)
+            out[x] = fn(x)
+        except ytg.GuardError as e:
+            stop = True
+            print(str(e)[:200], file=sys.stderr)
         except Exception:  # noqa: BLE001
-            return None
-    items = list(items)
-    with ThreadPoolExecutor(max_workers=max(1, len(items))) as ex:
-        return dict(zip(items, ex.map(safe, items)))
+            pass
+    return out
 
 
 def subs_now():
-    got = pmap(lambda name: read(CHANNELS[name]), CHANNELS)
-    return {n: r for n, r in got.items() if r}
+    try:
+        with open(CACHE, encoding='utf-8') as fh:
+            cache = json.load(fh)
+    except (OSError, ValueError):
+        cache = {}
+    old = {n: v for n, v in cache.items() if time.time() - v[0] < CACHE_SEC}
+    got = pmap(lambda name: read(CHANNELS[name]), [n for n in CHANNELS if n not in old])
+    cache.update({n: [time.time(), *r] for n, r in got.items() if r})
+    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+    with open(CACHE, 'w', encoding='utf-8') as fh:
+        json.dump(cache, fh, ensure_ascii=False)
+    return {n: (v[1], v[2]) for n, v in cache.items() if n in CHANNELS}
 
 
 def latest(name):
@@ -76,7 +100,7 @@ def latest(name):
     cid = CHANNEL_IDS.get(name)
     if not cid:
         return None
-    x = urllib.request.urlopen(urllib.request.Request(
+    x = ytg.urlopen(urllib.request.Request(
         'https://www.youtube.com/feeds/videos.xml?channel_id=' + cid, headers={'User-Agent': 'Mozilla/5.0'}),
         timeout=20).read().decode('utf-8', 'replace')
     if '<entry>' not in x:
@@ -134,7 +158,7 @@ def avatars():
     os.makedirs(out, exist_ok=True)
     hdr = {'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR'}
     for name, url in CHANNELS.items():
-        h = urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=20).read().decode('utf-8', 'replace')
+        h = ytg.urlopen(urllib.request.Request(url, headers=hdr), timeout=20).read().decode('utf-8', 'replace')
         m = re.search(r'<meta property="og:image" content="([^"]+)"', h)
         if not m:
             print(f'{name}: 프로필 사진 못 찾음')
