@@ -19,6 +19,7 @@
   (--deep <id> <항목,...>)가 한다. 같은 프로필은 orca_lock 으로 한 번에 하나만 연다(2026-12-13).
 
     python3 scripts/upload_board.py            # 버튼 처리 + (5분마다) 현황 올리기
+    python3 scripts/upload_board.py --once     # 쌓인 요청만 처리하고 끝(upload_watch.py 가 부른다)
     python3 scripts/upload_board.py --sync     # 지금 현황만 올리기
     python3 scripts/upload_board.py --dry      # 올리지 않고 현황 JSON 만 보기
 
@@ -677,6 +678,11 @@ def main():
         return run_deep(args[i + 1], keys)
     start = datetime.datetime.now()
     t = token()
+    if '--once' in args:  # upload_watch.py 가 요청이 들어올 때만 부른다 — 쌓인 요청만 처리하고 끝난다
+        _, ran, pushed = handle(t)
+        if ran and not pushed:
+            push(token(), board())
+        return
     ran = pushed = False
     if '--sync' not in args:
         stale = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)).isoformat()
