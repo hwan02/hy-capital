@@ -23,6 +23,7 @@ revenue·campaigns 는 이 맥에서만 된다(Orca 블로그 프로필 로그�
   드라이브 폴더 이름은 NFD 로 저장된 것이 있어 NFC 로 맞춰 찾는다.
 """
 import argparse
+import ctypes
 import glob
 import html
 import io
@@ -284,6 +285,17 @@ def sheet_path():
     raise RuntimeError('드라이브 «내 드라이브/쇼츠/체험단_관리_리스트.xlsx» 를 못 찾았다')
 
 
+def allow_download():
+    """드라이브가 맥에서 비운(온라인에만 있는) 파일을 읽을 때 내려받게 한다.
+
+    launchd 로 도는 프로세스는 이게 꺼져 있어, 비워진 엑셀을 열면 «[Errno 11] Resource deadlock avoided» 가 났다(2026-12-27).
+    setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, IOPOL_MATERIALIZE_DATALESS_FILES_ON)
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.setiopolicy_np(3, 0, 2) != 0:
+        print(f'  내려받기 허용 못 함: {os.strerror(ctypes.get_errno())}')
+
+
 def _text(s):
     return html.unescape(''.join(re.findall(r'<t[^>]*>(.*?)</t>', s, re.S)))
 
@@ -342,6 +354,7 @@ def _num(v):
 
 
 def campaigns(dry):
+    allow_download()
     path = sheet_path()
     with open(path, 'rb') as fh:  # cp·find 는 File Provider 에서 멈출 때가 있다 — 바로 읽는다
         data = fh.read()

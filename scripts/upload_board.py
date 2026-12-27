@@ -404,6 +404,8 @@ def run_sync(t, c):
         out, ok = str(ex), False
     print(out[-1000:], flush=True)
     lines = [x.strip() for x in out.splitlines() if x.strip()]
+    if not ok:  # 앱은 첫 줄만 보인다 — «[campaigns]» 말고 까닭이 보이게
+        lines = [x for x in lines if x.startswith('실패: ')][:1] or lines[-1:]
     patch(t, c['id'], {'status': '완료' if ok else '실패', 'result': '\n'.join(lines[-3:])[:800],
                        'done_at': datetime.datetime.now(datetime.timezone.utc).isoformat()})
     return t
@@ -600,7 +602,7 @@ def run_ypp(cid, name):
            'PATH': '/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'}
     print(f'{now_kst():%m/%d %H:%M:%S} Shorts 조회수 읽기: {name}', flush=True)
     try:
-        with file_lock('item_ypp', wait=900):  # 크롬 Profile 3(포커스온·버블망고)를 두 번 동시에 열지 않게
+        with file_lock('item_ypp', wait=900):  # 크롬 Profile 3(포커스온)를 두 번 동시에 열지 않게
             r = subprocess.run([PY, os.path.join(HERE, 'ypp_auto.py'), '--views', '--channel', name],
                                capture_output=True, text=True, timeout=900, env=env)
         out, ok = (r.stdout + '\n' + r.stderr).strip(), r.returncode == 0
