@@ -602,7 +602,7 @@ def run_ypp(cid, name):
            'PATH': '/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'}
     print(f'{now_kst():%m/%d %H:%M:%S} Shorts 조회수 읽기: {name}', flush=True)
     try:
-        with file_lock('item_ypp', wait=900):  # 크롬 Profile 3(포커스온)를 두 번 동시에 열지 않게
+        with file_lock('item_ypp', wait=900):  # 같은 프로필을 두 번 동시에 열지 않게
             r = subprocess.run([PY, os.path.join(HERE, 'ypp_auto.py'), '--views', '--channel', name],
                                capture_output=True, text=True, timeout=900, env=env)
         out, ok = (r.stdout + '\n' + r.stderr).strip(), r.returncode == 0
