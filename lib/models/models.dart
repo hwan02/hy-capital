@@ -2873,7 +2873,7 @@ class ShortsStat {
       );
 }
 
-/// 채널 하나의 예약 현황 (upload_board 한 줄). 맥의 scripts/upload_board.py 가 5분마다 올린다.
+/// 채널 하나의 예약 현황 (upload_board 한 줄). 맥의 scripts/upload_board.py 가 새로고침·매일 08:00 에 올린다.
 class UploadBoard {
   final String channelKey;
   final String channelName;
@@ -2978,7 +2978,7 @@ class UploadItem {
   }
 }
 
-/// 앱에서 누른 예약 조작 (upload_commands). 맥이 1분마다 집어 실행하고 status·result 를 채운다.
+/// 앱에서 누른 예약 조작 (upload_commands). 맥이 Realtime 으로 받아 실행하고 status·result 를 채운다.
 class UploadCommand {
   final String id;
   final String channelKey;

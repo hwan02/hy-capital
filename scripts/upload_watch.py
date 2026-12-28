@@ -2,8 +2,8 @@
 """앱에서 누른 요청(upload_commands INSERT)을 Supabase Realtime 으로 받아, 들어올 때만 upload_board.py 를 한 번 돌린다.
 
 2026-12-28 주인: «1분마다 확인하고 5분마다 새로 정리하는 것을 없앤다. 새로고침 버튼을 눌렀을 때만».
-- 0105 SQL 을 실행한 뒤 `python3 scripts/upload_watch.py install` 을 한 번 돌리면, 구독이 되는지 먼저 보고 launchd
-  com.hwan02.hy-capital.upload-board 를 옛 1분 작업에서 이 파일(KeepAlive)로 바꾼다. 주기 확인은 없다.
+- launchd com.hwan02.hy-capital.upload-board 가 이 파일을 KeepAlive 로 띄운다(2026-12-28 바꿈). 주기 확인은 없다.
+  `python3 scripts/upload_watch.py install` 은 구독이 되는지 먼저 보고 그 launchd 를 이 파일로 바꾼다(새 맥에서).
 - 매일 08:00 한 번은 launchd com.hwan02.hy-capital.upload-board-daily 가 upload_board.py --sync 로 올린다.
 - 연결이 붙을 때마다(처음·다시 연결) 한 번 돌린다 — 끊긴 사이에 들어온 요청을 놓치지 않게.
 - 끊기면 다시 연결만 한다(2초부터 60초까지 늘려 가며). 표를 주기로 읽는 방식으로 돌아가지 않는다.

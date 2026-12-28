@@ -9,16 +9,16 @@
 - 버튼: upload_commands 의 '대기' 줄을 오래된 것부터 하나씩 <프로젝트>/scripts/app_action.py 로 넘긴다.
   그 파일이 있는 채널(정치실검=기사)은 컨펌 대기 편까지, YT_PROFILES 채널은 유튜브에 예약된 영상의 지금 공개·시간 옮기기만
   (yt_studio_action.py). 3시간 넘게 '대기'면 맥이 꺼져 있던 것이라 실행하지 않는다.
-- launchd com.hwan02.hy-capital.upload-board 가 1분마다 돈다(KeepAlive + ThrottleInterval 30 — 5분 돌고 끝나면 바로 다시 뜬다.
-  StartInterval 만이면 끝난 뒤 60초 동안 새로고침 요청을 아무도 안 봤다, 2026-12-20). 현황은 5분마다, 버튼을 실행한 뒤엔 바로 올린다.
+- 주기로 돌지 않는다(2026-12-28 주인 «1분마다 확인, 5분마다 정리를 없애고 새로고침을 눌렀을 때만»). launchd
+  com.hwan02.hy-capital.upload-board 는 upload_watch.py(Realtime 구독)이고, 요청이 들어올 때만 이 파일을 --once 로 부른다.
+  현황은 버튼·새로고침을 처리한 뒤, 매일 08:00(upload-board-daily), 다른 스크립트가 --sync 를 부를 때 올린다.
 - 앱 콘텐츠 탭의 새로고침을 누르면 upload_commands('콘텐츠', 'sync', 'quick:<탭>')가 쌓인다 → 업로드_일정.json 들과
   그 탭 원본만(블로그 탭은 방문자, Shorts 탭은 유튜브 구독자 yt_public.py·최근 영상 ypp_auto.py --latest) 다시 읽어 바로 올린다. ref 'quick'은 전부
-  (2026-12-11 «새로고침하면 최신 정보 가져올 수 없어?», 12-16 «전체가 다 새로고침되는거 같은데 해당 탭이 아니라??»). 한 번 돌 때 5분 동안
-  3초마다 요청을 봐서 몇 초 안에 뜬다. '실제 상태 확인'은 Orca 로그인 프로필로 쿠팡 조회수·핑펜 예약 목록·
+  (2026-12-11 «새로고침하면 최신 정보 가져올 수 없어?», 12-16 «전체가 다 새로고침되는거 같은데 해당 탭이 아니라??»).
+  '실제 상태 확인'은 Orca 로그인 프로필로 쿠팡 조회수·핑펜 예약 목록·
   블로그 수익을 읽어 올린다 — 항목별('deep:coupang' 등) 또는 전체('deep', 나란히)를 따로 띄운 프로세스
   (--deep <id> <항목,...>)가 한다. 같은 프로필은 orca_lock 으로 한 번에 하나만 연다(2026-12-13).
 
-    python3 scripts/upload_board.py            # 버튼 처리 + (5분마다) 현황 올리기
     python3 scripts/upload_board.py --once     # 쌓인 요청만 처리하고 끝(upload_watch.py 가 부른다)
     python3 scripts/upload_board.py --sync     # 지금 현황만 올리기
     python3 scripts/upload_board.py --dry      # 올리지 않고 현황 JSON 만 보기
@@ -39,7 +39,6 @@ import ypp_shorts as yp  # noqa: E402
 
 DAYS = 14
 EXPIRE = datetime.timedelta(hours=3)
-STAMP = os.path.expanduser('~/.cache/hy-capital/upload_board_synced.txt')
 PY = '/opt/homebrew/bin/python3'
 YT_ID = re.compile(r'^[A-Za-z0-9_-]{11}$')
 EP = re.compile(r'^n\d+$')
@@ -386,8 +385,6 @@ def push(t, rows):
     yp.u.urlopen(req, timeout=30).read()
     keep = ','.join('"%s"' % r['channel_key'] for r in rows)  # 뺀 채널의 옛 줄은 지운다
     yp.call('DELETE', '/rest/v1/upload_board?channel_key=not.in.(' + urllib.parse.quote(keep) + ')', t)
-    os.makedirs(os.path.dirname(STAMP), exist_ok=True)
-    open(STAMP, 'w').write(now_kst().isoformat())
 
 
 def patch(t, cid, body):
@@ -458,9 +455,6 @@ def run_command(t, c):
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# 한 번 돌 때 이만큼(초) 앱 요청을 3초마다 더 본다. launchd 는 실행이 «끝난 뒤» 1분쯤 쉬고 다시 띄워서(재 보니 주기 ~105초)
-# 짧게 보면 새로고침이 1분 넘게 밀렸다. 5분 보고 끝나면 쉬는 1분만 틈이 된다. 현황 5분 올리기도 이 안에서 한다.
-WATCH = 300
 
 
 def done(t, cid, ok, result):
@@ -681,41 +675,17 @@ def main():
         i = args.index('--deep')
         keys = args[i + 2].split(',') if len(args) > i + 2 else list(DEEP_ITEMS)
         return run_deep(args[i + 1], keys)
-    start = datetime.datetime.now()
     t = token()
-    if '--once' in args:  # upload_watch.py 가 요청이 들어올 때만 부른다 — 쌓인 요청만 처리하고 끝난다
-        _, ran, pushed = handle(t)
-        if ran and not pushed:
-            push(token(), board())
-        return
-    ran = pushed = False
-    if '--sync' not in args:
-        stale = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)).isoformat()
-        for c in yp.call('GET', '/rest/v1/upload_commands?status=eq.' + urllib.parse.quote('실행 중')
-                         + '&created_at=lt.' + urllib.parse.quote(stale) + '&select=id', t):
-            patch(t, c['id'], {'status': '실패', 'result': '실행 중에 멈췄어요(맥이 꺼졌거나 작업이 죽음)'})
-        t, ran, pushed = handle(t)
-    last = open(STAMP).read().strip() if os.path.exists(STAMP) else ''
-    due = not last or now_kst() - datetime.datetime.fromisoformat(last) >= 5 * us.MIN - datetime.timedelta(seconds=20)
-    if (ran or due or '--sync' in args) and not pushed:
-        push(t, board())
     if '--sync' in args:
-        return
-    # 남은 시간 동안 3초마다 새 요청만 본다(가벼운 GET 한 번). 앱 새로고침이 몇 초 안에 반영되게.
-    import time
-    while (datetime.datetime.now() - start).total_seconds() < WATCH:
-        time.sleep(3)
-        try:
-            ran = pushed = False
-            if yp.call('GET', '/rest/v1/upload_commands?status=eq.' + urllib.parse.quote('대기') + '&select=id&limit=1', t):
-                t, ran, pushed = handle(t)
-            last = open(STAMP).read().strip() if os.path.exists(STAMP) else ''
-            due = not last or now_kst() - datetime.datetime.fromisoformat(last) >= 5 * us.MIN
-            if (ran or due) and not pushed:
-                push(t, board())
-        except Exception as ex:  # noqa: BLE001  다음 1분 실행이 받친다
-            print('요청 확인 실패:', ex, flush=True)
-            return
+        return push(t, board())
+    # 쌓인 요청만 처리하고 끝난다(--once, 인자 없이도 같다)
+    stale = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)).isoformat()
+    for c in yp.call('GET', '/rest/v1/upload_commands?status=eq.' + urllib.parse.quote('실행 중')
+                     + '&created_at=lt.' + urllib.parse.quote(stale) + '&select=id', t):
+        patch(t, c['id'], {'status': '실패', 'result': '실행 중에 멈췄어요(맥이 꺼졌거나 작업이 죽음)'})
+    _, ran, pushed = handle(t)
+    if ran and not pushed:
+        push(token(), board())
 
 
 if __name__ == '__main__':

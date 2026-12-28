@@ -15,8 +15,8 @@ import '../../models/models.dart';
 /// Shorts «예약» — 채널마다 걸려 있는 예약을 보고, 지원하는 채널은 바로 올리거나 시간을 옮긴다.
 ///
 /// 2026-12-09 사용자: «맨날 물어보기 귀찮아 죽겠는데 정치실검 상세 클릭해서 예약 뭐뭐 걸려있는지 …
-/// 바로 갈지 … 예약 시간 옮기게». 예약은 맥에만 있어서 맥(scripts/upload_board.py)이 5분마다
-/// upload_board 에 올리고, 버튼은 upload_commands 에 쌓여 맥이 1분 안에 실행한다.
+/// 바로 갈지 … 예약 시간 옮기게». 예약은 맥에만 있어서 맥(scripts/upload_board.py)이
+/// upload_board 에 올리고, 버튼은 upload_commands 에 쌓이면 맥이 바로 실행한다.
 
 const _plat = {'youtube': '유튜브', 'instagram': '인스타', 'threads': '쓰레드', 'naver_blog': '블로그'};
 const _wd = ['월', '화', '수', '목', '금', '토', '일'];

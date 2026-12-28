@@ -106,7 +106,7 @@ class _Stats {
   _Stats(this.posts, this.checkedAt, this.notes, this.subs, this.subsFrom);
 }
 
-/// 맥 scripts/coupang_stats.py 가 upload_board 의 'coupang_stats' 한 줄로 올린다(하루 4번 + 5분마다 다시 올림).
+/// 맥 scripts/coupang_stats.py 가 upload_board 의 'coupang_stats' 한 줄로 올린다(하루 4번 + 현황을 올릴 때마다).
 final _coupangStatsProvider = FutureProvider<_Stats?>((ref) async {
   ref.watch(uploadBoardProvider); // 새로고침을 같이 탄다
   final sb = ref.watch(supabaseProvider);

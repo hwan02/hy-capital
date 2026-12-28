@@ -2,7 +2,7 @@
 """앱 «콘텐츠 › 체험단 › 체험단 탐색»의 버튼(탐색·신청)을 맥에서 실행한다.
 
 2026-12-10 사용자: «체험단 탐색 누르면 할 수 있는거 뿌려주고 선택선택해서 하게 hy-capital에 만들어줘».
-- upload_board.py(1분마다)가 upload_commands 의 '체험단' explore·apply 대기 줄을 보면 이 스크립트를 따로 띄운다
+- upload_board.py(요청이 들어올 때만)가 upload_commands 의 '체험단' explore·apply 대기 줄을 보면 이 스크립트를 따로 띄운다
   (신청은 몇십 분 걸릴 수 있어 예약 현황 올리기를 막지 않게). 잠금 파일로 하나만 돈다.
 - 탐색: ~/orca/projects/plus/tools/explore.py scan → .state/finds.json → trial_finds 를 맞춘다
   (새로 찾은 건 '새로', 신청 중·끝난 건 상태를 지킨다. 이번에 안 보인 '새로' 줄은 지운다).
