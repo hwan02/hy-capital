@@ -653,13 +653,6 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                     }
                   }, color: AppColors.violet),
               ]),
-              _row('단계', [
-                _chip('조합설립인가 이후 빼기', _noUnion, () => _noUnion = !_noUnion, color: AppColors.rose),
-                if (_noUnion)
-                  _chip('국가 지자체 금융기관 경매는 남기기', _keepExempt, () => _keepExempt = !_keepExempt,
-                      color: AppColors.primary),
-                _chip('다물권 빼기', _noMulti, () => _noMulti = !_noMulti, color: AppColors.rose),
-              ]),
               for (final e in stageRows.entries)
                 if (e.value.isNotEmpty)
                   _row(e.key == '모아타운' ? '모아 단계' : '신통 단계', [
@@ -700,10 +693,17 @@ class _AuctionFinderViewState extends ConsumerState<AuctionFinderView> {
                 // 같은 건물 실거래(행크, 몇 달 늦음) 기준. 감정 뒤 구역 기대로 뛴 물건 — 구의동 지음스토리 같은 것
                 _chip('감정가보다 1억+ 높음', _gap1, () => _gap1 = !_gap1, color: AppColors.gold),
               ]),
+              // 조합설립인가 이후 빼기, 다물권 빼기는 단계 고르기가 아니라 입주권(조합원 자격) 거르기라 권리 줄에 둔다.
+              // 전에는 «단계» 줄에 있어 모아 단계, 신통 단계 줄과 겹쳐 보였다(2026-12-28 사용자 «단계가 왜 있는거야??»).
               _row('권리', [
                 _chip('인수 보증금 0만', _noAssume, () => _noAssume = !_noAssume, color: AppColors.primary),
-                _chip('대지권·위반·선순위 빼기', _noRedFlag, () => _noRedFlag = !_noRedFlag,
+                _chip('대지권 위반 선순위 빼기', _noRedFlag, () => _noRedFlag = !_noRedFlag,
                     color: AppColors.primary),
+                _chip('조합설립인가 이후 빼기', _noUnion, () => _noUnion = !_noUnion, color: AppColors.rose),
+                if (_noUnion)
+                  _chip('국가 지자체 금융기관 경매는 남기기', _keepExempt, () => _keepExempt = !_keepExempt,
+                      color: AppColors.primary),
+                _chip('다물권 빼기', _noMulti, () => _noMulti = !_noMulti, color: AppColors.rose),
               ]),
               _row('정렬', [
                 _chip('입찰일', _sort == _Sort.bid, () => _sort = _Sort.bid, color: AppColors.sky),
