@@ -12,7 +12,7 @@
 - launchd com.hwan02.hy-capital.upload-board 가 1분마다 돈다(KeepAlive + ThrottleInterval 30 — 5분 돌고 끝나면 바로 다시 뜬다.
   StartInterval 만이면 끝난 뒤 60초 동안 새로고침 요청을 아무도 안 봤다, 2026-12-20). 현황은 5분마다, 버튼을 실행한 뒤엔 바로 올린다.
 - 앱 콘텐츠 탭의 새로고침을 누르면 upload_commands('콘텐츠', 'sync', 'quick:<탭>')가 쌓인다 → 업로드_일정.json 들과
-  그 탭 원본만(블로그 탭은 방문자, Shorts 탭은 유튜브 구독자 yt_public.py) 다시 읽어 바로 올린다. ref 'quick'은 전부
+  그 탭 원본만(블로그 탭은 방문자, Shorts 탭은 유튜브 구독자 yt_public.py·최근 영상 ypp_auto.py --latest) 다시 읽어 바로 올린다. ref 'quick'은 전부
   (2026-12-11 «새로고침하면 최신 정보 가져올 수 없어?», 12-16 «전체가 다 새로고침되는거 같은데 해당 탭이 아니라??»). 한 번 돌 때 5분 동안
   3초마다 요청을 봐서 몇 초 안에 뜬다. '실제 상태 확인'은 Orca 로그인 프로필로 쿠팡 조회수·핑펜 예약 목록·
   블로그 수익을 읽어 올린다 — 항목별('deep:coupang' 등) 또는 전체('deep', 나란히)를 따로 띄운 프로세스
@@ -494,8 +494,13 @@ def run_quick(t, c, tab=''):
                 notes.append('유튜브 구독자 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001
             notes.append('유튜브 구독자를 못 읽음')
+        # 최근 영상은 공개 RSS(503이 잦고 숫자가 늦다) 대신 채널별 로그인 Orca 프로필로 스튜디오에서(2026-12-28 «1로 하자»)
         try:
-            miss = yt_public.update_latest(t, yp.call)
+            from orca_lock import file_lock
+            with file_lock('item_ypp', wait=300):  # «Shorts 조회수» 칸과 같은 프로필을 동시에 열지 않게
+                r = subprocess.run([PY, os.path.join(HERE, 'ypp_auto.py'), '--latest'], capture_output=True, text=True,
+                                   timeout=300)
+            miss = [ln.split('— ', 1)[1] for ln in r.stdout.splitlines() if ln.startswith('최근 영상 못 읽음 —')]
             if miss:
                 notes.append('최근 영상 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001

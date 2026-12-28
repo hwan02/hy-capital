@@ -5,12 +5,15 @@
 채널마다 이미 로그인된 Orca 프로필로 유튜브 스튜디오를 열어
   구독자            = 대시보드 «현재 구독자 수»
   유효 Shorts 조회수 = 인사이트 고급 모드, 지난 90일, 콘텐츠 유형별 «Shorts» 줄의 유효 조회수
+  최근 영상         = 콘텐츠 › Shorts 목록에서 맨 위 «공개» 영상의 제목·게시일·조회수 → shorts_channels.latest_video
+                      (2026-12-28 주인 «1로 하자»: 공개 RSS가 503을 자주 내고 숫자도 늦어서 스튜디오에서 읽는다)
 를 읽고, 모든 채널을 한 번에 ypp_shorts.set 으로 넣는다.
 «수익 창출» 화면 숫자는 «39만회»처럼 반올림되고 며칠 늦어서 쓰지 않는다.
 
   python3 scripts/ypp_auto.py           # 읽어서 넣는다
   python3 scripts/ypp_auto.py --dry     # 읽기만
   python3 scripts/ypp_auto.py --views --channel 정치실검   # 그 채널 조회수만 고친다(앱 칸 누르기)
+  python3 scripts/ypp_auto.py --latest   # 최근 영상만 읽어 넣는다(앱 Shorts 새로고침, upload_board quick:shorts)
 
 매일 아침 8시 launchd `com.hwan02.hy-capital.ypp`(~/Library/LaunchAgents, 로그 ~/Library/Logs/hy-capital-ypp.log)가 돈다.
 탭은 프로필 잠금(orca_lock)을 잡고 열고, 연 탭만 닫는다. 로그인이 풀린 채널은 건너뛴다.
@@ -83,6 +86,27 @@ def profile_id(prefix):
     return None
 
 
+# 콘텐츠 › Shorts 목록(게시일 내림차순) 맨 위 «공개» 줄. 예약·비공개는 건너뛴다.
+JS_LATEST = r"""(() => {
+  const rows = [...document.querySelectorAll('ytcp-video-row')];
+  if (!rows.length) return '';
+  for (const r of rows) {
+    const cell = (k) => ((r.querySelector('.tablecell-' + k) || {}).innerText || '').trim();
+    if (!cell('visibility').startsWith('공개')) continue;
+    const a = [...r.querySelectorAll('a')].map(x => x.href).find(h => /\/video\/[\w-]{11}\//.test(h)) || '';
+    const d = cell('date').match(/(\d{4})\. (\d{1,2})\. (\d{1,2})\./);
+    return JSON.stringify({
+      id: (a.match(/\/video\/([\w-]{11})\//) || [])[1] || '',
+      title: ((r.querySelector('#video-title') || {}).textContent || '').trim(),
+      views: cell('views').replace(/[^\d]/g, ''),
+      at: d ? `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}T00:00:00+09:00` : null,
+    });
+  }
+  return 'none';
+})()"""
+LATEST = {}  # 채널 이름 → {id, title, views, at}
+
+
 def ev(page, js):
     r = orca('eval', '--page', page, '--expression', js).get('result', {}).get('result')
     return r if isinstance(r, str) else ('' if r is None else str(r))
@@ -133,9 +157,75 @@ def read_channel(prof, cid):
             shorts = '0' if any(n == '합계' for n, _ in rows) else None
         if shorts is None or not re.fullmatch(r'[\d,]+', shorts):
             return None, f'Shorts 줄을 못 찾았다: {rows}'
+        try:
+            v = read_latest(page, cid)
+            if v:
+                LATEST[cid] = v
+        except Exception as ex:  # noqa: BLE001  최근 영상을 못 읽어도 구독자·조회수는 넣는다
+            print(f'  최근 영상 못 읽음: {ex}')
         return (num(subs), num(shorts)), ''
     finally:
         orca('tab', 'close', '--page', page)
+
+
+def read_latest_only(prof, cid):
+    """탭을 콘텐츠 › Shorts 목록으로 바로 열어 최근 영상만 읽는다. (값, 사유)."""
+    page = orca('tab', 'create', '--url', STUDIO + cid + '/videos/short', '--profile', prof).get('result', {}).get('browserPageId')
+    if not page:
+        return None, '탭을 못 열었다'
+    try:
+        subprocess.run(['python3', MUTE, page], capture_output=True, timeout=30)
+        for _ in range(30):
+            if 'accounts.google.com' in ev(page, 'location.href'):
+                return None, 'Orca 프로필 로그인이 풀려 있다'
+            if '권한이 없습니다' in ev(page, "document.body.innerText.slice(0,300)"):
+                return None, '채널 권한이 없다'
+            raw = ev(page, JS_LATEST)
+            if raw == 'none':
+                return None, '공개된 Shorts 가 없다'
+            if raw:
+                v = json.loads(raw)
+                if v.get('id') and v.get('views'):
+                    v['views'] = int(v['views'])
+                    return v, ''
+            time.sleep(1)
+        return None, '콘텐츠 목록을 못 읽었다'
+    finally:
+        orca('tab', 'close', '--page', page)
+
+
+def read_latest(page, cid):
+    """콘텐츠 › Shorts 목록 맨 위 공개 영상 {id, title, views, at} 또는 None."""
+    orca('goto', '--page', page, '--url', STUDIO + cid + '/videos/short')
+    time.sleep(2)
+    raw = poll(page, JS_LATEST, tries=30)
+    if not raw or raw == 'none':
+        return None
+    v = json.loads(raw)
+    if not v.get('id') or not v.get('views'):
+        return None
+    v['views'] = int(v['views'])
+    return v
+
+
+def write_latest(token=None):
+    """읽은 최근 영상을 shorts_channels.latest_video 에 넣는다. 같은 영상이면 RSS 가 준 정확한 시각을 둔다."""
+    if not LATEST:
+        return
+    import urllib.parse
+    import ypp_shorts as yp
+    os.environ.setdefault('AUTO_EMAIL', 'demo@hycapital.app')
+    token = token or yp.login()
+    if not token:
+        return
+    ids = {cid: name for name, _l, cid in CHANNELS}
+    for cid, v in LATEST.items():
+        q = '/rest/v1/shorts_channels?name=eq.' + urllib.parse.quote(ids[cid])
+        old = (yp.call('GET', q + '&select=latest_video', token) or [{}])[0].get('latest_video') or {}
+        if old.get('id') == v['id'] and old.get('at'):
+            v = {**v, 'at': old['at']}
+        yp.call('PATCH', q, token, {'latest_video': v})
+        print(f"  {ids[cid]}: 최근 영상 «{v['title'][:30]}» {v['views']:,}회")
 
 
 def write_views(got):
@@ -160,6 +250,30 @@ def main():
     if not chans:
         sys.exit(f'모르는 채널: {", ".join(only)}')
     got, notes = [], []
+    if '--latest' in args:
+        for name, label, cid in chans:
+            prof = profile_id(label)
+            if not prof:
+                notes.append(f'{name}: Orca 프로필 없음')
+                continue
+            try:
+                with profile_lock(prof):
+                    v, why = read_latest_only(prof, cid)
+            except Busy:
+                v, why = None, '프로필을 다른 작업이 쓰는 중'
+            except Exception as ex:  # noqa: BLE001
+                v, why = None, f'오류 {ex}'
+            if v:
+                LATEST[cid] = v
+            else:
+                notes.append(f'{name}: {why}')
+        if not dry:
+            write_latest()
+        else:
+            print(json.dumps(LATEST, ensure_ascii=False))
+        for n in notes:
+            print('최근 영상 못 읽음 —', n)
+        sys.exit(1 if notes else 0)
     for name, label, cid in chans:
         prof = profile_id(label)
         if not prof:
@@ -183,7 +297,9 @@ def main():
         sys.exit('읽은 채널이 없다.')
     if dry:
         print('값:', '; '.join(f'{n.replace(" ", "")} {s} {v}' for n, s, v in got))
+        print('최근 영상:', json.dumps(LATEST, ensure_ascii=False))
         return
+    write_latest()
     if views_only:
         write_views(got)
         sys.exit(1 if notes else 0)
