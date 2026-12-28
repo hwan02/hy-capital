@@ -123,6 +123,10 @@ def select_all(path, token):
 
 
 # ── 행크옥션 (Orca 탭 안에서 fetch) ──────────────────────────
+class HankDown(SystemExit):
+    """행크 로그인이 풀렸거나 탭이 죽었다 — run() 이 로그인이 필요한 단계만 건너뛰고 나머지는 계속 돈다."""
+
+
 def orca_eval(page, js):
     # 한 번의 eval 이 길면 Orca 가 «Timed out waiting for the Orca runtime» 을 낸다 — 묶음을 작게, 실패는 다시.
     for t in range(4):
@@ -133,7 +137,7 @@ def orca_eval(page, js):
             break
         msg = d.get('error', {}).get('message') or ''
         if 'Timed out' not in msg and 'navigated' not in msg:  # 탭이 저절로 새로고침되면 잠깐 뒤 다시
-            sys.exit(f"Orca 탭 오류: {msg}")
+            raise HankDown(f"Orca 탭 오류: {msg}")
         if t == 3:
             raise TimeoutError(msg)
         time.sleep(5)
@@ -157,9 +161,9 @@ def hank_get(page, urls, gap=0.35, par=1):
           "return JSON.stringify({o})})()")
     d = json.loads(orca_eval(page, js))
     if d.get('err'):
-        sys.exit(f"행크옥션: {d['err']} — 탭에서 다시 로그인해야 한다.")
+        raise HankDown(f"행크옥션: {d['err']} — 탭에서 다시 로그인해야 한다.")
     if any(x.get('_err') == 'HTTP 401' for x in d['o'] if isinstance(x, dict)):
-        sys.exit('행크옥션: 401 — 탭에서 다시 로그인해야 한다.')
+        raise HankDown('행크옥션: 401 — 탭에서 다시 로그인해야 한다.')
     return d['o']
 
 
@@ -1052,6 +1056,9 @@ def main():
             subprocess.run([ORCA, 'tab', 'close', '--page', page], capture_output=True)
 
 
+HANK_LOGIN = ('list', 'detail', 'price', 'onbid')  # 행크 로그인이 있어야 하는 단계. «hank»(지도 구역)는 로그인 없이 된다
+
+
 def run(a):
     st = load_state()
     steps = hourly_steps(st) if a.hourly else a.steps.split(',')
@@ -1062,7 +1069,7 @@ def run(a):
         if owner and owner != sync_host():
             print(f'── {time.strftime("%m-%d %H:%M")} {owner} 맥이 맡고 있어 건너뜀', flush=True)
             return
-    page = a.page or (find_page() if {'list', 'price', 'detail', 'onbid'} & set(steps) else None)
+    page = a.page or (find_page() if set(HANK_LOGIN) & set(steps) else None)
     t0 = time.time()
     print(f'── {time.strftime("%m-%d %H:%M")} {",".join(steps)}', flush=True)
 
@@ -1070,8 +1077,22 @@ def run(a):
         st[step] = time.time()
         save_state(st)
 
-    if 'list' in steps:
-        step_list(page, token)
+    # 로그인이 풀리면 첫 단계 list 에서 통째로 끝나 로그인이 필요 없는 단계까지 멈췄다(12-23 14:20~12-25, 12-26 01:20~12-28).
+    down, skipped = None, []
+
+    def with_login(step, fn):  # 로그아웃·탭 오류면 이 단계와 뒤의 로그인 단계만 건너뛴다. 돌았으면 True
+        nonlocal down
+        if not down:
+            try:
+                fn()
+                return True
+            except HankDown as e:
+                down = e
+        skipped.append(step)
+        print(f'{step}: 건너뜀 — {down}', flush=True)
+        return False
+
+    if 'list' in steps and with_login('list', lambda: step_list(page, token)):
         done('list')
     if 'calendar' in steps:  # 달력 태그 → 찾기 표시, 보는 중(WATCH) 물건의 새 회차 → 경공매 달력
         step_marks_from_calendar(token)
@@ -1080,14 +1101,14 @@ def run(a):
         ids = None
         if a.ids:
             ids = marked_ids(token) if a.ids == 'marked' else [int(x) for x in a.ids.split(',')]
-        step_detail(page, token, lim['detail'], ids=ids)
+        with_login('detail', lambda: step_detail(page, token, lim['detail'], ids=ids))
     if 'price' in steps:
-        step_price(page, token, limit=lim.get('price'))
+        with_login('price', lambda: step_price(page, token, limit=lim.get('price')))
     if 'realty' in steps:  # 아직 안 본 주거용 → 공주가격알리미 호 코드·공주가 (scripts/realty_price.py)
         from realty_price import step_realty
         step_realty(token, limit=lim.get('realty'), all_=True)
     if 'onbid' in steps:
-        step_onbid(page, token, limit=lim.get('onbid'))
+        with_login('onbid', lambda: step_onbid(page, token, limit=lim.get('onbid')))
     if 'zones' in steps:
         step_zones(token)
         done('zones')
@@ -1097,7 +1118,9 @@ def run(a):
     if 'rooms' in steps:
         step_rooms(token, a.rooms_scope)
         done('rooms')
-    print(f'끝 ({(time.time() - t0) / 60:.1f}분)')
+    print(f'끝 ({(time.time() - t0) / 60:.1f}분)', flush=True)
+    if down:  # 나머지를 다 돌린 뒤 실패로 끝낸다 — main() 이 슬랙에 처음 한 번 알리고, 로그인되면 «다시 돌아요»
+        raise HankDown(f'{down} (건너뛴 단계: {", ".join(skipped)}, 나머지는 돌았다)')
 
 
 if __name__ == '__main__':
