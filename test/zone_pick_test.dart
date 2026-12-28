@@ -65,6 +65,15 @@ void main() {
     expect(pick({'신통'}, {'신통기획|8'}), {1, 3});
   });
 
+  test('면적 칩 구간 — 8평, 10평, 15평에서 끊고, 면적을 모르면 어느 칩에도 안 든다', () {
+    int? band(num? py) => MarketAuction.fromMap({'id': 9, 'bldg_py': py}).areaBand;
+    expect([band(5.7), band(7.99), band(8), band(9.9), band(10), band(14.9), band(15), band(47)],
+        [0, 0, 1, 1, 2, 2, 3, 3]);
+    expect(band(null), isNull);
+    expect(band(0), isNull);
+    expect(MarketAuction.areaBands.length, 4);
+  });
+
   test('경계 밖 물건은 옆에 앱 구역이 있어도 모아 신통 어느 칩에도 안 든다', () {
     // 수유동 535-130 북한산타운힐즈 공매 — 914m 옆 신통 «수유동 310-15 일대»뿐
     final outside = MarketAuction.fromMap({

@@ -2694,6 +2694,20 @@ class MarketAuction {
 
   /// 지분·대지권 없음·위반건축물·선순위 권리 중 하나라도 있으면 true.
   bool get hasRedFlag => isShare || noLandRight || isIllegalBldg || hasSeniorRights;
+
+  /// 경매 찾기 «면적» 칩 — 전용 평 구간. 방 수를 몰라도 면적으로 거를 수 있게(2026-12-28 사용자 «면적으로 필터치는것도 해줘»).
+  /// 모아 신통 경계 안 빌라 기준으로 1룸은 대개 8평 아래, 2룸은 8~10평, 3룸은 10평 위다.
+  static const areaBands = ['8평 미만', '8~10평', '10~15평', '15평 이상'];
+
+  /// [areaBands] 번호. 전용 면적을 모르면 null.
+  int? get areaBand {
+    final p = bldgPy;
+    if (p == null || p <= 0) return null;
+    if (p < 8) return 0;
+    if (p < 10) return 1;
+    if (p < 15) return 2;
+    return 3;
+  }
 }
 
 /// 체험단 한 건 — 드라이브 «쇼츠/체험단_관리_리스트.xlsx» 사본(campaigns, 0090).
