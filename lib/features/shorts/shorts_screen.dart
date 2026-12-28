@@ -1,14 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:gap/gap.dart';
 
 import '../../core/data/data_providers.dart';
 import '../../core/data/swr_client.dart';
-import '../../core/supabase/fresh_token.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -85,51 +82,11 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
   static const _deepLimit = Duration(minutes: 30);
 
   Future<void> _request(String kind) async {
-    if (kind == 'quick:shorts') return _ytRefresh();
+    // Shorts «유튜브 채널»도 맥(scripts/yt_public.py)이 받는다 — 관문(yt_guard)으로 하나씩, WARP 길 먼저.
+    // 2026-12-28: Vercel(api/yt-channels.js)에서 받던 최근 영상이 이틀째 안 바뀌고 조회수 0을 덮어써서 되돌림.
     final sb = ref.read(supabaseProvider);
     final id = kind == 'campaigns' ? await requestCampaignSync(sb) : await requestContentSync(sb, kind);
     if (mounted) _watch(kind, id);
-  }
-
-  /// Shorts «유튜브 채널» 새로고침 — 서버(api/yt-channels.js)가 유튜브 공개 페이지를 바로 읽어 표를 고친다. 맥을 거치지 않는다.
-  /// 2026-12-20 사용자: «걍 유튜브 채널 들어가서 불러오면 되는거아냐?? 뭔 맥 프로그램까지 돌려야해??»
-  /// 유효 Shorts 조회수(90일)만 로그인한 스튜디오에 있어 맥(scripts/ypp_shorts.py)이 따로 채운다.
-  Future<void> _ytRefresh() async {
-    const kind = 'quick:shorts';
-    final sync = _Sync('api')..running = true;
-    setState(() => _syncs[kind] = sync);
-    try {
-      final auth = ref.read(supabaseProvider).auth;
-      final host = Uri.base.host;
-      final url = host == 'hy-capital.vercel.app' || host.endsWith('.vercel.app')
-          ? Uri.base.resolve('/api/yt-channels')
-          : Uri.parse('https://hy-capital.vercel.app/api/yt-channels');
-      Future<http.Response> post(String token) => http
-          .post(url, headers: {'Authorization': 'Bearer $token'})
-          .timeout(const Duration(seconds: 30));
-      var r = await post(await freshAccessToken(auth));
-      // 폰 시계가 어긋나면 앱은 만료를 모른다 — 서버가 401 을 주면 한 번만 새 토큰으로 다시.
-      if (r.statusCode == 401) r = await post(await freshAccessToken(auth, force: true));
-      final body = jsonDecode(r.body) as Map<String, dynamic>;
-      if (r.statusCode != 200) throw body['error'] ?? 'HTTP ${r.statusCode}';
-      final miss = [
-        for (final c in (body['channels'] as List? ?? const []))
-          if (c['ok'] != true) c['name'] as String,
-      ];
-      sync
-        ..state = miss.isEmpty ? '완료' : '실패'
-        ..result = miss.isEmpty ? '' : '못 읽은 채널 ${miss.join(', ')}';
-    } catch (e) {
-      sync
-        ..state = '실패'
-        ..result = '유튜브를 못 읽음 $e';
-    }
-    if (!mounted) return;
-    setState(() {
-      sync.running = false;
-      sync.doneAt = DateTime.now();
-    });
-    _reload(kind);
   }
 
   /// 요청이 끝나면 맥이 고친 표만 다시 읽는다 — 다른 탭·다른 메뉴는 그대로.

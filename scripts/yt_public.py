@@ -19,10 +19,13 @@ import urllib.request
 
 sys.path.append(os.path.expanduser('~/orca/sync/tools'))
 import yt_guard as ytg  # noqa: E402  유튜브 요청은 모두 이 관문으로 하나씩(2026-12-27)
+# 로그인 없는 공개 요청이라 집 IP 대신 WARP 길을 먼저 쓴다(prefer_warp, 2026-12-28 사용자 «기본새로고침은 warp 통해서»)
 
 ytg.LOCK_WAIT = 20.0  # 앱 새로고침이라 다른 유튜브 일이 길면 기다리지 않고 지난 값을 쓴다
 CACHE = os.path.expanduser('~/.cache/hy-capital/yt_public.json')
 CACHE_SEC = 6 * 3600  # 구독자 화면은 채널마다 6시간에 한 번만 받는다
+LATEST_CACHE = os.path.expanduser('~/.cache/hy-capital/yt_latest.json')
+LATEST_SEC = 3600  # 최근 영상 RSS 도 채널마다 1시간에 한 번만(2026-12-27 봇 확인 뒤 주인 «봇검사에 안걸리게»)
 
 # shorts_channels.name → 채널 주소 (순서는 ypp_shorts.CHANNELS)
 CHANNELS = {
@@ -52,7 +55,7 @@ AVATARS = {'생명의 순간': 'life', '요정다이어리': 'fairy', '정치실
 def read(url):
     """(구독자 수, 반올림 폭) 또는 None. «구독자 1.33천명» → (1330, 10)."""
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR'})
-    h = ytg.urlopen(req, timeout=20).read().decode('utf-8', 'replace')
+    h = ytg.urlopen(req, timeout=20, prefer_warp=True).read().decode('utf-8', 'replace')
     m = re.search(r'구독자 ([0-9][0-9.,]*)([천만억]?)명', h)
     if not m:
         return None
@@ -102,7 +105,7 @@ def latest(name):
         return None
     x = ytg.urlopen(urllib.request.Request(
         'https://www.youtube.com/feeds/videos.xml?channel_id=' + cid, headers={'User-Agent': 'Mozilla/5.0'}),
-        timeout=20).read().decode('utf-8', 'replace')
+        timeout=20, prefer_warp=True).read().decode('utf-8', 'replace')
     if '<entry>' not in x:
         return None
     e = x.split('<entry>')[1]
@@ -116,15 +119,47 @@ def latest(name):
             'views': int(views.group(1)) if views else 0, 'at': at.group(1) if at else None}
 
 
+def _keep_views(new, old):
+    """RSS 가 조회수를 0 으로 줄 때가 있다(2026-12-27 정치실검 nJLzb2e20Oc: 스튜디오 7,799회인데 RSS 0).
+    같은 영상인데 0 이 오면 지난 값을 둔다. 조회수는 줄지 않으니 더 작은 값도 버린다."""
+    if old and old.get('id') == new['id'] and (old.get('views') or 0) > new['views']:
+        return {**new, 'views': old['views']}
+    return new
+
+
+def _latest_fresh():
+    try:
+        with open(LATEST_CACHE, encoding='utf-8') as fh:
+            c = json.load(fh)
+    except (OSError, ValueError):
+        c = {}
+    return {n: at for n, at in c.items() if time.time() - at < LATEST_SEC}
+
+
+def _latest_mark(names):
+    c = _latest_fresh()
+    c.update({n: time.time() for n in names})
+    os.makedirs(os.path.dirname(LATEST_CACHE), exist_ok=True)
+    with open(LATEST_CACHE, 'w', encoding='utf-8') as fh:
+        json.dump(c, fh)
+
+
 def update_latest(t, call):
-    """shorts_channels.latest_video 를 고친다(0101). 못 읽은 채널 이름들."""
+    """shorts_channels.latest_video 를 고친다(0101). 못 읽은 채널 이름들. 1시간 안에 읽은 채널은 건너뛴다."""
+    fresh = _latest_fresh()
+    prev = {r['name']: r.get('latest_video')
+            for r in call('GET', '/rest/v1/shorts_channels?select=name,latest_video', t) or []}
+
     def one(name):
         v = latest(name)
         if not v:
             return False
+        v = _keep_views(v, prev.get(name))
         call('PATCH', '/rest/v1/shorts_channels?name=eq.' + urllib.parse.quote(name), t, {'latest_video': v})
         return True
-    return [n for n, ok in pmap(one, CHANNEL_IDS).items() if not ok]
+    got = pmap(one, [n for n in CHANNEL_IDS if n not in fresh])
+    _latest_mark([n for n, ok in got.items() if ok])
+    return [n for n, ok in got.items() if not ok]
 
 
 def update(t, call):
@@ -158,7 +193,7 @@ def avatars():
     os.makedirs(out, exist_ok=True)
     hdr = {'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR'}
     for name, url in CHANNELS.items():
-        h = ytg.urlopen(urllib.request.Request(url, headers=hdr), timeout=20).read().decode('utf-8', 'replace')
+        h = ytg.urlopen(urllib.request.Request(url, headers=hdr), timeout=20, prefer_warp=True).read().decode('utf-8', 'replace')
         m = re.search(r'<meta property="og:image" content="([^"]+)"', h)
         if not m:
             print(f'{name}: 프로필 사진 못 찾음')

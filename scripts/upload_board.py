@@ -487,18 +487,15 @@ def run_quick(t, c, tab=''):
     if tab in ('', 'shorts'):
         read.append('유튜브 구독자')
         import yt_public  # 구독자(공개 채널 페이지, 2026-12-13)와 최근 영상 조회수(공개 RSS, 12-18)를 나란히 읽는다(12-20)
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(2) as ex:
-            fs = ex.submit(yt_public.update, t, yp.call)
-            fl = ex.submit(yt_public.update_latest, t, yp.call)
+        # 유튜브 요청은 나란히 보내지 않는다(2026-12-27 봇 확인) — 구독자 다음에 최근 영상
         try:
-            _, miss = fs.result()
+            _, miss = yt_public.update(t, yp.call)
             if miss:
                 notes.append('유튜브 구독자 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001
             notes.append('유튜브 구독자를 못 읽음')
         try:
-            miss = fl.result()
+            miss = yt_public.update_latest(t, yp.call)
             if miss:
                 notes.append('최근 영상 못 읽음: ' + ', '.join(miss))
         except Exception:  # noqa: BLE001
