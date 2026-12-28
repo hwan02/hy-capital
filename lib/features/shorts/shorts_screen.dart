@@ -204,9 +204,16 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
       if (q != null && q.timer == null && !q.running && q.state == '실패')
         Padding(
           padding: const EdgeInsets.only(bottom: 14),
-          child: Text('새로고침 실패 · ${q.result.split('\n').first}',
+          child: Text('새로고침 실패: ${q.result.split('\n').first}',
               style: const TextStyle(fontSize: AppFont.caption, color: AppColors.rose)),
         ),
+      // 요청은 끝났어도 일부 채널은 못 읽었을 수 있다 — 2026-12-28 정치실검 로그인이 풀려 옛 값인데 아무 표시가 없었다.
+      if (_section == 0 && q != null && q.timer == null && q.state == '완료')
+        for (final line in missedLines(q.result))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Text(line, style: const TextStyle(fontSize: AppFont.caption, color: AppColors.rose)),
+          ),
       if (_section != 0) ...[
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
@@ -276,6 +283,10 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
         const ShortsTrendCard(),
       ];
 }
+
+/// 맥이 «완료»로 끝낸 요청 결과에서 못 읽은 것만(scripts/upload_board.py run_quick 의 notes).
+List<String> missedLines(String result) =>
+    [for (final l in result.split('\n')) if (l.contains('못 읽음')) l.trim()];
 
 class _Sync {
   final String? id;

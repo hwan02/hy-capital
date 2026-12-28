@@ -503,6 +503,9 @@ def run_quick(t, c, tab=''):
             miss = [ln.split('— ', 1)[1] for ln in r.stdout.splitlines() if ln.startswith('최근 영상 못 읽음 —')]
             if miss:
                 notes.append('최근 영상 못 읽음: ' + ', '.join(miss))
+            elif r.returncode != 0:  # 채널별 까닭도 못 남기고 죽었을 때
+                print((r.stdout + r.stderr)[-800:], flush=True)
+                notes.append('최근 영상 조회수를 못 읽음')
         except Exception:  # noqa: BLE001
             notes.append('최근 영상 조회수를 못 읽음')
     push(t, board())

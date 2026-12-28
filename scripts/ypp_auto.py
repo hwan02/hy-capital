@@ -177,7 +177,7 @@ def read_latest_only(prof, cid):
         subprocess.run(['python3', MUTE, page], capture_output=True, timeout=30)
         for _ in range(30):
             if 'accounts.google.com' in ev(page, 'location.href'):
-                return None, 'Orca 프로필 로그인이 풀려 있다'
+                return None, '유튜브 로그인이 풀림'
             if '권한이 없습니다' in ev(page, "document.body.innerText.slice(0,300)"):
                 return None, '채널 권한이 없다'
             raw = ev(page, JS_LATEST)
