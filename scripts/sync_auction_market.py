@@ -51,13 +51,13 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import seoul_portal  # noqa: E402
 from import_moa_pdf import ANON, SB, app_password, login  # noqa: E402
 
 ORCA = '/Applications/Orca.app/Contents/Resources/bin/orca'
 HANK = 'https://api.hauction.co.kr/api'
 UPIS = ('https://urban.seoul.go.kr/proxy/proxy.jsp?'
         'http://98.33.2.225:6080/arcgis/rest/services/UPIS/20200526_WFS/MapServer')
-PORTAL = 'https://urban.seoul.go.kr/bsns/getPageListbsnsIntegrated2.json'
 HOUSING = ('다세대/빌라', '아파트', '오피스텔', '다가구', '주택', '근린주택', '도시형생활주택')
 KIND = {'BZ101': '신속통합기획', 'BZ102': '재개발(도시정비형)', 'BZ103': '재개발(주택정비형)',
         'BZ104': '재건축(단독)', 'BZ105': '재건축(공동)', 'BZ107': '주거환경개선(관리형)',
@@ -385,10 +385,7 @@ def portal_stages():
     out = {}
     for code in KIND:
         try:
-            req = urllib.request.Request(PORTAL, method='POST', headers={
-                'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'},
-                data=json.dumps({'bsnsCdList': [code], 'pageSize': 2000}).encode())
-            for c in json.loads(urllib.request.urlopen(req, timeout=60).read())['content']:
+            for c in seoul_portal.projects(code):
                 out[c.get('presentSn')] = c.get('propelCdNm') or ''
         except Exception as e:  # noqa: BLE001
             print(f'  포털 {code} 실패: {str(e)[:60]}')
@@ -432,6 +429,22 @@ def zone_of(pnu, stages):
     return {'pnu': pnu, 'error': err}
 
 
+def name_stage_codes(stages, token):
+    """포털 목록을 못 받은 날(2026-12-25 403) 저장된 필지는 단계 이름 대신 코드(PP1603)가 남고, 이미 본 필지라
+    다시 안 본다 → 목록을 받으면 그 칸만 이름으로 바꾼다. 목록에 없는 구역은 코드 그대로 둔다."""
+    n = 0
+    for r in select_all('parcel_zones?select=pnu,zone_stages,zones&error=is.null', token):
+        old = r.get('zone_stages') or []
+        zs = (r.get('zones') or {}).get('12') or []
+        if len(old) != len(zs):
+            continue
+        new = [stages.get(z.get('PRESENT_SN')) or s if s and s == z.get('PROPEL_CD') else s for s, z in zip(old, zs)]
+        if new != old:
+            rest(f"parcel_zones?pnu=eq.{r['pnu']}", 'PATCH', {'zone_stages': new}, token, 'return=minimal')
+            n += 1
+    print(f'  단계 코드를 이름으로 바꾼 필지 {n}곳', flush=True)
+
+
 def step_zones(token):
     have = {r['pnu'] for r in select_all('parcel_zones?select=pnu&error=is.null', token)}
     want = {r['pnu'] for r in select_all('auction_market?select=pnu&pnu=not.is.null', token)}
@@ -441,6 +454,9 @@ def step_zones(token):
         step_coords(token)
         return
     stages = portal_stages()
+    print(f'  포털 추진단계 목록 {len(stages)}곳', flush=True)
+    if stages:
+        name_stage_codes(stages, token)
     buf = []
     # 동시에 여러 개를 물으면 포털이 이 맥 접속을 통째로 끊는다(2026-12-06 겪음) — 한 곳씩, 쉬어 가며.
     def one(p):

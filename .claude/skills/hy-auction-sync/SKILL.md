@@ -53,6 +53,7 @@ description: HY CAPITAL 경매 DB(행크옥션 경매, 공매 목록, 공주가,
 | `앱 탭에 로그인 토큰이 없다` | 앱 로그인이 풀렸다 | 같은 프로필에서 hy-capital.vercel.app 다시 로그인 |
 | `Orca 프로필 «HY CAPITAL…» 가 없다` | 프로필 이름이 다르다 | 프로필 이름을 «HY CAPITAL …»로 시작하게 바꾼다 |
 | `… 맥이 맡고 있어 건너뜀` 만 찍힌다 | 다른 맥이 맡았다 | 정상. 이 맥에서 돌리려면 `--install` |
+| `포털 BZ… 실패: HTTP Error 403` | 서울도시공간포털이 POST에 CSRF 토큰을 요구한다(응답 본문 `ERR.CSRF`, 차단 아님). 2026-12-29 고침 | 포털 POST는 `scripts/seoul_portal.py`로만 부른다. 또 나면 응답 본문의 `msgCd`부터 본다 |
 | 슬랙 «다시 돌아요» | 멈췄다가 다시 돈다 | 할 일 없음. 멈춤 알림은 처음 한 번만 간다 |
 | `No such file or directory: 'scutil'` | launchd PATH 에 /usr/sbin 이 없어 맡은 맥 이름을 못 읽었다(12-17 14:54~22:50 어느 맥이든 매시 작업이 매번 멈춤) | e057cd7 에서 고침 → 그 맥에서 `git pull` 후 `--install` |
 

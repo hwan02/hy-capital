@@ -33,10 +33,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from import_moa_pdf import (_parts, loose_match, open_retry,  # noqa: E402
                             parse_addr, portal_index)
+import seoul_portal  # noqa: E402
 import sync_cleanup  # noqa: E402  정비몽땅 — 조합설립인가 이후를 여기서만 안다
 
 DETAIL = "https://apis.data.go.kr/B010003/OnbidRlstDtlSrvc2/getRlstDtlInf2"
-PORTAL = "https://urban.seoul.go.kr/bsns/getPageListbsnsIntegrated2.json"
 
 # 우리가 보는 건 «빌라»다. 아파트·상가·토지는 이 전략의 물건이 아니다.
 WANT_USE = ('다세대', '연립', '빌라', '도시형생활주택')
@@ -80,11 +80,7 @@ def fetch_detail(cltr_mng_no, pbct_cdtn_no=None):
 
 def zones():
     """포털 모아타운 대상지 목록."""
-    req = urllib.request.Request(
-        PORTAL, method='POST',
-        data=json.dumps({"bsnsCdList": ["BZ201"], "pageSize": 1000}).encode(),
-        headers={'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'})
-    return json.loads(open_retry(req, timeout=60))['content']
+    return seoul_portal.projects('BZ201', 1000)
 
 
 def zone_of(addr, por, idx):

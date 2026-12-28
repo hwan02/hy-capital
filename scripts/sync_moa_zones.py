@@ -41,12 +41,13 @@ import urllib.request
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from import_moa_pdf import (ALIAS, _parts, login, loose_match,  # noqa: E402
-                            open_retry, portal_index, report)  # noqa: E402  로그인·재시도를 함께 쓴다
+                            portal_index, report)  # noqa: E402  로그인을 함께 쓴다
+import seoul_portal  # noqa: E402
+
 SB = "https://rbksmjnfaqglnzypgxqa.supabase.co"
 ANON = ("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6"
         "InJia3Ntam5mYXFnbG56eXBneHFhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU3MzIzNTMs"
         "ImV4cCI6MjEwMTMwODM1M30.v7a-ZkdHr0neEwRuZBveCROrs6J80bVeBFd2jN4LGUI")
-API = "https://urban.seoul.go.kr/bsns/getPageListbsnsIntegrated2.json"
 
 # 교안 「단계별 시세 그래프」 x축을 그대로 쓴다.
 #   모아 1 동의서징구시작 2 동의서달성 3 후보지선정 4 관리계획수립
@@ -84,11 +85,7 @@ KINDS = [
 
 
 def fetch(code):
-    req = urllib.request.Request(
-        API, method="POST",
-        data=json.dumps({"bsnsCdList": [code], "pageSize": 1000}).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
-    return json.loads(open_retry(req))["content"]
+    return seoul_portal.projects(code, 1000)
 
 
 def sb(path, method="GET", body=None, token=None):

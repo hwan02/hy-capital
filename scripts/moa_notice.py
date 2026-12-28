@@ -15,12 +15,12 @@
     python3 scripts/moa_notice.py --all    # 지난 것까지 전부
 """
 import datetime
-import json
+import os
 import re
 import sys
-import urllib.request
 
-API = "https://urban.seoul.go.kr/wrtanc/getWrtancList.json"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import seoul_portal  # noqa: E402
 
 # 제목에 이게 들어가면 모아타운 관련으로 본다.
 PAT = re.compile(r'모아|소규모주택정비')
@@ -31,13 +31,7 @@ SOON_DAYS = 3
 
 
 def fetch():
-    req = urllib.request.Request(
-        API, method="POST",
-        data=json.dumps({"pageSize": 5000}).encode(),
-        headers={"Content-Type": "application/json",
-                 "User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read()).get("content") or []
+    return seoul_portal.post("/wrtanc/getWrtancList.json", {"pageSize": 5000}).get("content") or []
 
 
 def _d(v):

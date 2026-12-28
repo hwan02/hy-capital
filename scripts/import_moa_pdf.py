@@ -96,7 +96,7 @@ def lot(name):
     return _parts(name)[1]
 
 
-def open_retry(req, timeout=90, tries=4):
+def open_retry(req, timeout=90, tries=4, opener=None):
     """서울시 사이트는 «해외 러너»에서 자주 느리다 — 끊기면 다시 건다.
 
     GitHub Actions(미국)에서 urban.seoul.go.kr 조회가 간헐적으로 타임아웃
@@ -107,7 +107,7 @@ def open_retry(req, timeout=90, tries=4):
     last = None
     for i in range(tries):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with (opener.open if opener else urllib.request.urlopen)(req, timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError:
             raise                      # 4xx·5xx 는 다시 걸어도 같다
