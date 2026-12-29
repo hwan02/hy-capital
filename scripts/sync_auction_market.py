@@ -48,6 +48,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -364,6 +365,17 @@ def fill_pnu(rows, token):
     return n
 
 
+def _list_key(r):
+    """목록에서 바뀌면 상세를 다시 읽을 칸들. 입찰일은 시간대 표기가 달라도(+09:00 / +00:00) 같은 때면 같게."""
+    b = r.get('bid_at')
+    try:
+        b = datetime.fromisoformat(b).timestamp() if b else None
+    except (TypeError, ValueError):
+        pass
+    num = lambda v: float(v) if v not in (None, '') else None
+    return (r.get('status'), r.get('fail_count'), num(r.get('min_price')), b)
+
+
 def step_list(page, token):
     t0 = NOW()
     # 공매는 2026-12-16부터 경매 목록에 안 온다 → 공매 목록을 따로 받는다. 매각만(임대·대부는 뺀다).
@@ -373,8 +385,17 @@ def step_list(page, token):
         rows = list({r['id']: r for r in map(conv, filter(keep, items))}.values())
         if (k := fill_pnu(rows, token)):
             print(f'list: {typ} 지번 없는 주거 {k}건은 주소 글로 필지번호를 만들었다', flush=True)
+        # 같은 물건(id)은 덮어쓴다(중복 없음). 상태·유찰 횟수·최저가·입찰일이 바뀐 물건은 상세(임차인·등기)를
+        # 다음 실행에서 맨 먼저 다시 읽게 rights_at 을 비운다(2026-12-28 사용자 «중복은 제외, 상태가 변경됐다면 업데이트»).
+        old = {r['id']: r for r in select_all(
+            f'auction_market?select=id,status,fail_count,min_price,bid_at&auction_type=eq.{typ}&gone_at=is.null', token)}
+        changed = [r['id'] for r in rows if r['id'] in old and _list_key(old[r['id']]) != _list_key(r)]
         upsert('auction_market', rows, token, 'id')
-        print(f'list: auction_market 에 {typ} {len(rows)}건', flush=True)
+        print(f'list: auction_market 에 {typ} {len(rows)}건 (새 물건 {sum(r["id"] not in old for r in rows)}건, '
+              f'바뀐 물건 {len(changed)}건)', flush=True)
+        for i in range(0, len(changed), 200):
+            rest(f'auction_market?id=in.({",".join(map(str, changed[i:i + 200]))})', 'PATCH',
+                 {'rights_at': None}, token, 'return=minimal')
         # 이번 목록에 없는 물건 = 낙찰·취하·변경 → gone_at. 목록을 덜 받았으면(95% 미만) 찍지 않는다.
         if len(items) >= total * 0.95:
             rest(f'auction_market?auction_type=eq.{typ}&gone_at=is.null&fetched_at=lt.{urllib.parse.quote(t0)}',
@@ -409,7 +430,7 @@ def step_price(page, token, max_age_days=7, limit=None):
     cats = ','.join(f'"{c}"' for c in HOUSING)
     since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - max_age_days * 86400))
     todo = select_all(f'auction_market?select=id,address_key,bldg_sqm&category=in.({cats})'
-                      f'&or=(detail_at.is.null,detail_at.lt.{since})&bid_at=gte.{time.strftime("%Y-%m-%d")}'
+                      f'&or=(detail_at.is.null,detail_at.lt.{since})&gone_at=is.null&bid_at=gte.{time.strftime("%Y-%m-%d")}'
                       '&order=bid_at', token)
     print(f'price: 공주가 읽을 물건 {len(todo)}건' + (f' — 이번엔 {min(limit, len(todo))}건' if limit else ''), flush=True)
     todo = todo[:limit]
