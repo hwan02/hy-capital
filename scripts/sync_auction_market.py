@@ -127,6 +127,14 @@ class HankDown(SystemExit):
     """행크 로그인이 풀렸거나 탭이 죽었다 — run() 이 로그인이 필요한 단계만 건너뛰고 나머지는 계속 돈다."""
 
 
+class HankLogout(HankDown):
+    """행크 로그인만 풀렸다 — run() 이 kakao_login() 으로 다시 로그인하고 그 단계부터 잇는다."""
+
+
+class KakaoNeedsOwner(HankDown):
+    """카카오가 비밀번호·추가 인증을 요구한다 — 주인만 할 수 있다."""
+
+
 def orca_eval(page, js):
     # 한 번의 eval 이 길면 Orca 가 «Timed out waiting for the Orca runtime» 을 낸다 — 묶음을 작게, 실패는 다시.
     for t in range(4):
@@ -161,10 +169,71 @@ def hank_get(page, urls, gap=0.35, par=1):
           "return JSON.stringify({o})})()")
     d = json.loads(orca_eval(page, js))
     if d.get('err'):
-        raise HankDown(f"행크옥션: {d['err']} — 탭에서 다시 로그인해야 한다.")
+        raise HankLogout(f"행크옥션: {d['err']} — 탭에서 다시 로그인해야 한다.")
     if any(x.get('_err') == 'HTTP 401' for x in d['o'] if isinstance(x, dict)):
-        raise HankDown('행크옥션: 401 — 탭에서 다시 로그인해야 한다.')
+        raise HankLogout('행크옥션: 401 — 탭에서 다시 로그인해야 한다.')
     return d['o']
+
+
+HANK_HOME = 'https://www.hauction.co.kr/'
+# 로그인 창이 닫혀 있으면 위쪽 «로그인», 열려 있으면 «카카오로 3초만에 시작하기» 를 누른다.
+LOGIN_CLICK = """(()=>{if(location.host!='www.hauction.co.kr')return 'away';
+const k=document.querySelector('img[alt=kakao]');if(k){k.parentElement.click();return 'kakao'}
+const l=document.querySelector('#login');if(l){l.click();return 'login'}
+return document.cookie.includes('access=')?'in':'wait'})()"""
+LOGIN_LOOK = """(()=>{const v=e=>e.offsetWidth>0&&e.offsetHeight>0;
+return JSON.stringify({host:location.host,access:document.cookie.includes('access='),
+ask:[...document.querySelectorAll('input')].some(e=>v(e)&&/^(password|text|tel|email|number)$/.test(e.type))})})()"""
+
+
+def kakao_login(page):
+    """행크 로그인이 풀린 탭(page)의 프로필에서 «카카오 로그인» 버튼만 눌러 다시 로그인한다
+    (2026-12-29 주인 «멈추지 말고 카카오 로그인 버튼을 눌러 다시 로그인한 뒤 이어서»).
+
+    그 프로필에 남아 있는 카카오 로그인으로 넘어간다. 비밀번호·인증번호는 절대 입력하지 않는다:
+    카카오 화면이 입력을 요구하거나 넘어가지 않으면 KakaoNeedsOwner 로 멈춘다.
+    page(robots.txt 탭, 남의 탭일 수도 있다)는 건드리지 않고 새 탭에서 한다. 쿠키는 프로필이 같이 쓴다."""
+    from content_sync import close_tab, open_tab, orca
+    prof = next((t.get('profileId') for t in orca('tab', 'list')['tabs'] if t['browserPageId'] == page), None)
+    if not prof:
+        raise HankDown('행크옥션: 로그인할 탭의 프로필을 못 찾았다')
+    print('행크옥션: 로그인이 풀렸다 → 카카오 로그인 버튼을 누른다', flush=True)
+    tab = open_tab(HANK_HOME, prof)
+    try:
+        # 401 이면 못 쓰는 access 가 남아 로그인된 화면으로 보인다 — 그것만 지우고 새로 연다.
+        orca_eval(tab, "(()=>{for(const d of ['',';domain=.hauction.co.kr',';domain=www.hauction.co.kr'])"
+                       "document.cookie='access=;path=/;max-age=0'+d;return 'ok'})()")
+        orca('goto', '--page', tab, '--url', HANK_HOME)
+        clicked = False
+        end = time.time() + 40
+        while time.time() < end and not clicked:
+            time.sleep(3)
+            got = orca_eval(tab, LOGIN_CLICK)
+            if got == 'in':  # 행크가 refresh 로 스스로 다시 로그인했다
+                break
+            clicked = got == 'kakao'
+        else:
+            if not clicked:
+                raise HankDown('행크옥션: 카카오 로그인 버튼을 못 찾았다 — 화면이 바뀌었는지 본다')
+        end, look = time.time() + 45, {}
+        while time.time() < end:
+            time.sleep(3)
+            look = json.loads(orca_eval(tab, LOGIN_LOOK))
+            if look['host'] == 'www.hauction.co.kr' and look['access']:
+                break
+            if look['host'].endswith('kakao.com') and look['ask']:
+                raise KakaoNeedsOwner('행크옥션: 카카오가 비밀번호나 추가 인증을 요구한다 — '
+                                      'Orca 그 프로필 탭에서 직접 로그인해 주세요.')
+        else:
+            if (look.get('host') or '').endswith('kakao.com'):
+                raise KakaoNeedsOwner('행크옥션: 카카오 화면에서 넘어가지 않는다(계정 확인이나 추가 인증) — '
+                                      'Orca 그 프로필 탭에서 직접 로그인해 주세요.')
+            raise HankDown('행크옥션: 카카오 로그인 버튼을 눌렀지만 로그인되지 않았다')
+    finally:
+        close_tab(tab)
+    # 쿠키만 믿지 않고 실제로 한 건 받아 본다. 아직 401 이면 HankLogout 이 난다.
+    hank_get(page, [f'{HANK}/v1/auction/realestate?' + urllib.parse.urlencode({'page_size': 1, 'page': 1})])
+    print('행크옥션: 다시 로그인했다 — 이어서 돈다', flush=True)
 
 
 def find_page():
@@ -1056,14 +1125,18 @@ def main():
         if a.notify and not (isinstance(e, SystemExit) and not e.code):
             # 매시간 도니 로그인이 풀린 동안 같은 알림이 매시간 간다 — 멈춘 첫 번만 알리고, 다시 돌면 한 번 더.
             st = load_state()
-            if not st.get('failing'):
+            # 카카오가 본인 확인을 요구하면 주인만 풀 수 있으니, 다른 까닭으로 이미 멈춰 있었어도 한 번 알린다.
+            if not st.get('failing') or (isinstance(e, KakaoNeedsOwner) and not st.get('kakao_told')):
                 notify(f'⚠️ 경매 DB 동기화가 멈췄어요 — {e}'[:500])
             st['failing'] = str(e)[:200]
+            if isinstance(e, KakaoNeedsOwner):
+                st['kakao_told'] = True
             save_state(st)
         raise
     else:
         st = load_state()
         if st.pop('failing', None):
+            st.pop('kakao_told', None)
             save_state(st)
             if a.notify:
                 notify('✅ 경매 DB 동기화가 다시 돌아요')
@@ -1094,14 +1167,32 @@ def run(a):
         save_state(st)
 
     # 로그인이 풀리면 첫 단계 list 에서 통째로 끝나 로그인이 필요 없는 단계까지 멈췄다(12-23 14:20~12-25, 12-26 01:20~12-28).
-    down, skipped = None, []
+    # 2026-12-29부터 로그아웃이면 카카오 버튼으로 다시 로그인해 그 단계부터 잇는다. 한 번 실행에 두 번까지만 —
+    # 행크는 한 계정 한 세션이라, 주인이 다른 기기에서 쓰는 중이면 서로 끝없이 로그아웃시킨다.
+    down, skipped, logins = None, [], 0
 
     def with_login(step, fn):  # 로그아웃·탭 오류면 이 단계와 뒤의 로그인 단계만 건너뛴다. 돌았으면 True
-        nonlocal down
-        if not down:
+        nonlocal down, logins
+        while not down:
             try:
                 fn()
+                if st.pop('kakao_wait', None):
+                    save_state(st)
                 return True
+            except HankLogout as e:
+                # 카카오가 본인 확인을 요구한 뒤에는 매시간 또 누르지 않는다. 주인이 로그인하면 저절로 풀린다.
+                if logins >= 2 or (a.hourly and st.get('kakao_wait')):
+                    down = e
+                    break
+                logins += 1
+                try:
+                    kakao_login(page)
+                except KakaoNeedsOwner as k:
+                    st['kakao_wait'] = True
+                    save_state(st)
+                    down = k
+                except (HankDown, RuntimeError, TimeoutError) as k:
+                    down = k
             except HankDown as e:
                 down = e
         skipped.append(step)
@@ -1136,7 +1227,7 @@ def run(a):
         done('rooms')
     print(f'끝 ({(time.time() - t0) / 60:.1f}분)', flush=True)
     if down:  # 나머지를 다 돌린 뒤 실패로 끝낸다 — main() 이 슬랙에 처음 한 번 알리고, 로그인되면 «다시 돌아요»
-        raise HankDown(f'{down} (건너뛴 단계: {", ".join(skipped)}, 나머지는 돌았다)')
+        raise type(down if isinstance(down, HankDown) else HankDown())(f'{down} (건너뛴 단계: {", ".join(skipped)}, 나머지는 돌았다)')
 
 
 if __name__ == '__main__':
