@@ -213,6 +213,9 @@ void main() {
         it('a$i', DateTime(m0.year, m0.month, 3), tag: '관심', caseNo: '2026타경1$i'),
       it('b', DateTime(m1.year, m1.month, 5), tag: '관심', caseNo: '2026타경2'),
     ], 400, scroll: scroll);
+    // 들어오면 오늘 뒤 첫 기일(다음 달 5일)로 내려가 있다 — 이 시험은 맨 위에서 시작한다.
+    scroll.jumpTo(0);
+    await t.pumpAndSettle();
 
     // 다음 달까지 내려도 이 달 머리줄은 화면 위에 붙어 있다.
     await t.scrollUntilVisible(find.textContaining('2026타경2', findRichText: true), 400);
@@ -232,5 +235,50 @@ void main() {
     expect(find.text(head(m0)), findsOneWidget);
     expect(find.text(head(m1), skipOffstage: false), findsOneWidget); // 밑으로 내리면 다시 이어진다
     expect(t.takeException(), isNull);
+  });
+
+  // 폰은 날짜별 목록이라 달 초부터 하나하나 내려야 오늘이 나왔다(2026-12-29 사용자).
+  testWidgets('좁은 화면 — 들어오면 오늘 줄이 달 머리줄 바로 밑에 보인다', (t) async {
+    final now = DateTime.now();
+    final m0 = DateTime(now.year, now.month);
+    final m1 = DateTime(now.year, now.month + 1);
+    final last0 = DateTime(m0.year, m0.month + 1, 0).day;
+    final last1 = DateTime(m1.year, m1.month + 1, 0).day;
+    final scroll = ScrollController();
+    await pump(t, [
+      for (var d = 1; d <= last0; d++)
+        for (var k = 0; k < 4; k++)
+          it('a$d-$k', DateTime(m0.year, m0.month, d), tag: '관심', caseNo: '2026타경$d$k'),
+      for (var d = 1; d <= last1; d++)
+        it('b$d', DateTime(m1.year, m1.month, d), tag: '관심', caseNo: '2027타경$d'),
+    ], 400, scroll: scroll);
+
+    const names = ['월', '화', '수', '목', '금', '토', '일'];
+    String row(DateTime d) => '${d.month}.${d.day} (${names[d.weekday - 1]})';
+    final today = DateTime(now.year, now.month, now.day);
+    final todayRow = find.text(row(today)).hitTestable();
+    expect(todayRow, findsOneWidget); // 머리줄에 가리지 않고 보인다
+    if (today.day == 1) {
+      expect(scroll.offset, 0); // 첫 줄이 오늘이면 안 내린다
+    } else {
+      expect(scroll.offset, greaterThan(0));
+      final headBottom = t.getBottomLeft(find.text(head(m0)).hitTestable()).dy;
+      final y = t.getTopLeft(todayRow).dy;
+      expect(y, greaterThanOrEqualTo(headBottom));
+      expect(y, lessThan(headBottom + 80)); // 바로 밑
+      expect(find.text(row(DateTime(m0.year, m0.month, 1))).hitTestable(), findsNothing);
+    }
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('넓은 화면 격자는 그대로 — 내리지 않는다', (t) async {
+    final now = DateTime.now();
+    final scroll = ScrollController();
+    final last0 = DateTime(now.year, now.month + 1, 0).day;
+    await pump(t, [
+      for (var d = 1; d <= last0; d++)
+        it('a$d', DateTime(now.year, now.month, d), tag: '관심', caseNo: '2026타경$d'),
+    ], 1200, scroll: scroll);
+    expect(scroll.offset, 0);
   });
 }

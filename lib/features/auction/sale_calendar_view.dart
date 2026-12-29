@@ -4,6 +4,7 @@
 // 칸(물건)을 누르면 행크옥션으로 가고, 오른쪽 작은 태그를 누르면
 // 관심·임장·입찰예정·패스를 단다. 위 칩으로 태그별로 추린다.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
@@ -208,6 +209,50 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
     setState(() => _month = DateTime(m.year, m.month));
     final pos = Scrollable.maybeOf(context)?.position;
     if (pos != null && pos.pixels > _calTop) pos.jumpTo(_calTop);
+  }
+
+  // ── 폰 목록: 들어오면 오늘 줄로 ──
+  // 폰은 날짜별 목록이라 달 초부터 하나하나 내려야 오늘이 나왔다
+  // (2026-12-29 사용자 «오늘날짜로 자동 스크롤 위치 지정이 안되고 하나하나 내려서 봐야»).
+  // 오늘(없으면 다음 기일) 줄 앞에 높이 0 표시를 두고 그 자리로 내린다.
+  // 목록은 보이는 줄만 만들어서 처음 잰 자리는 어림이다. 내린 뒤 다시 재서 맞을 때까지 몇 번 고친다.
+  final _todayKey = GlobalKey();
+  bool _wantToday = true;
+  bool _todayQueued = false;
+  int _todayTries = 0;
+
+  void _queueToday() {
+    if (!_wantToday || _todayQueued) return;
+    _todayQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _todayQueued = false;
+      _scrollToToday();
+    });
+  }
+
+  void _scrollToToday() {
+    if (!mounted || !_wantToday) return;
+    final box = _todayKey.currentContext?.findRenderObject();
+    final pos = Scrollable.maybeOf(context)?.position;
+    final vp = box == null ? null : RenderAbstractViewport.maybeOf(box);
+    if (box == null || pos == null || vp == null || !box.attached) {
+      _wantToday = false;
+      return;
+    }
+    // 달 머리줄이 위에 붙어 줄을 가리는 만큼은 SliverMainAxisGroup 이 이미 빼 준다.
+    final to = vp
+        .getOffsetToReveal(box, 0)
+        .offset
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    final off = (to - pos.pixels).abs() >= 1;
+    if (off) pos.jumpTo(to);
+    if (!off || ++_todayTries >= 6) {
+      _wantToday = false;
+      _todayTries = 0;
+      return;
+    }
+    // 내리면서 그 사이 줄이 실제 높이로 그려졌다 — 다음 프레임에 다시 잰다.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
   }
 
   Future<void> _patch(SaleItem it, Map<String, dynamic> patch) async {
@@ -663,7 +708,10 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
             .length;
         final toggle = Row(children: [
           _modeBtn('달력', Icons.calendar_month_rounded, _mode == 0,
-              () => setState(() => _mode = 0)),
+              () => setState(() {
+                    if (_mode != 0) _wantToday = true;
+                    _mode = 0;
+                  })),
           const Gap(6),
           _modeBtn(todo > 0 ? '오답노트 $todo' : '오답노트',
               Icons.edit_note_rounded, _mode == 1,
@@ -703,6 +751,27 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
           builder: (context, c) {
             _calTop = c.precedingScrollExtent;
             final wide = c.crossAxisExtent >= 720;
+            // 폰 목록에서 내려갈 줄 — 오늘, 오늘 물건이 없으면 다음 기일.
+            // 첫 달 맨 첫 줄이면 이미 보이니 안 내린다.
+            DateTime? target;
+            if (!wide && _wantToday) {
+              final t0 = DateTime(today.year, today.month, today.day);
+              for (final m in months) {
+                for (final it in all) {
+                  if (!_inMonth(it, m) || !_matchTag(_tagOf(it), _tagF)) continue;
+                  final k = _dayKey(it, m);
+                  if (!k.isBefore(t0) && (target == null || k.isBefore(target))) {
+                    target = k;
+                  }
+                }
+                if (target != null) break;
+              }
+            }
+            if (target == null) {
+              _wantToday = false;
+            } else {
+              _queueToday();
+            }
             return SliverMainAxisGroup(
               slivers: [
                 if (_kShowReview)
@@ -760,7 +829,7 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
                           else if (wide)
                             _monthGrid(shown, c.crossAxisExtent, m)
                           else
-                            _dayList(shown, m),
+                            _dayList(shown, m, target: target, first: first),
                           if (m != months.last)
                             const SliverToBoxAdapter(child: Gap(28)),
                         ],
@@ -859,7 +928,11 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
   Widget _chip(String? v, String label, Color c) {
     final on = _tagF == v;
     return InkWell(
-      onTap: () => setState(() => _tagF = v),
+      // 칩은 맨 위에 있다 — 올라와서 바꿨으면 바뀐 목록에서도 오늘 줄로 다시 내린다.
+      onTap: () => setState(() {
+        _tagF = v;
+        _wantToday = true;
+      }),
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -1083,63 +1156,82 @@ class _SaleCalendarViewState extends ConsumerState<SaleCalendarView> {
 
   // ── 좁은 화면(폰): 날짜별 목록 ──
   // 날짜 머리와 물건을 한 줄씩 펴서, 화면에 보이는 줄만 만든다.
-  Widget _dayList(List<SaleItem> items, DateTime m) {
-    final days = <DateTime, List<SaleItem>>{};
-    // 공매는 3일 입찰이지만 목록엔 한 번 — 이 달 안의 첫날에(기간은 칸에 적는다).
-    for (final it in items) {
-      final k = saleDaysOf(it).firstWhere(
+  /// 폰 목록에서 물건이 들어가는 날 — 공매는 3일 입찰이지만 목록엔 한 번, 이 달 안의 첫날에
+  /// (기간은 칸에 적는다).
+  DateTime _dayKey(SaleItem it, DateTime m) => saleDaysOf(it).firstWhere(
         (d) => d.year == m.year && d.month == m.month,
         orElse: () => it.saleDate,
       );
-      days.putIfAbsent(k, () => []).add(it);
+
+  /// [target] — 들어오면 내려갈 날. 이 달에 있으면 그 날 줄 앞에 높이 0 표시(_todayKey)를 둔다.
+  /// 첫 달 맨 첫 줄이면 이미 보이니 두지 않는다.
+  Widget _dayList(List<SaleItem> items, DateTime m,
+      {DateTime? target, bool first = false}) {
+    final days = <DateTime, List<SaleItem>>{};
+    for (final it in items) {
+      days.putIfAbsent(_dayKey(it, m), () => []).add(it);
     }
     final keys = days.keys.toList()..sort();
     const names = ['월', '화', '수', '목', '금', '토', '일'];
     final rows = <Object>[
       for (final d in keys) ...[d, ...days[d]!],
     ];
+    final cut = target == null ? -1 : rows.indexOf(target);
+    if (cut > 0 || (cut == 0 && !first)) {
+      return SliverMainAxisGroup(slivers: [
+        SliverList.builder(itemCount: cut, itemBuilder: (_, i) => _dayRow(rows, days, names, i)),
+        SliverToBoxAdapter(child: SizedBox(key: _todayKey, height: 0)),
+        SliverList.builder(
+          itemCount: rows.length - cut,
+          itemBuilder: (_, i) => _dayRow(rows, days, names, cut + i),
+        ),
+      ]);
+    }
     return SliverList.builder(
       itemCount: rows.length,
-      itemBuilder: (context, i) {
-        final r = rows[i];
-        if (r is SaleItem) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: _itemChip(r, span: true),
-          );
-        }
-        final d = r as DateTime;
-        return Padding(
-          padding: EdgeInsets.only(top: i == 0 ? 0 : 10, bottom: 8),
-          child: Row(
-            children: [
-              Text(
-                '${d.month}.${d.day} (${names[d.weekday - 1]})',
-                style: const TextStyle(
-                  fontSize: AppFont.section,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const Gap(8),
-              Text(
-                Dates.dday(d),
-                style: const TextStyle(
-                  fontSize: AppFont.label,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const Gap(8),
-              Text(
-                '${days[d]!.length}건',
-                style: const TextStyle(
-                  fontSize: AppFont.label,
-                  color: AppColors.textFaint,
-                ),
-              ),
-            ],
+      itemBuilder: (_, i) => _dayRow(rows, days, names, i),
+    );
+  }
+
+  Widget _dayRow(List<Object> rows, Map<DateTime, List<SaleItem>> days,
+      List<String> names, int i) {
+    final r = rows[i];
+    if (r is SaleItem) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: _itemChip(r, span: true),
+      );
+    }
+    final d = r as DateTime;
+    return Padding(
+      padding: EdgeInsets.only(top: i == 0 ? 0 : 10, bottom: 8),
+      child: Row(
+        children: [
+          Text(
+            '${d.month}.${d.day} (${names[d.weekday - 1]})',
+            style: const TextStyle(
+              fontSize: AppFont.section,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-        );
-      },
+          const Gap(8),
+          Text(
+            Dates.dday(d),
+            style: const TextStyle(
+              fontSize: AppFont.label,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const Gap(8),
+          Text(
+            '${days[d]!.length}건',
+            style: const TextStyle(
+              fontSize: AppFont.label,
+              color: AppColors.textFaint,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
