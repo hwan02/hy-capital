@@ -43,7 +43,9 @@ import imaplib
 import json
 import os
 import re
+import ssl
 import sys
+import time
 import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -51,6 +53,8 @@ from import_moa_pdf import login, sb  # noqa: E402
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 IMAP_HOST = 'imap.kakao.com'
+CONNECT_TIMEOUT = 30        # 초. 없으면 GitHub 러너에서 2분 넘게 매달린다
+CONNECT_WAITS = (10, 20)    # 다시 걸기 전 쉬는 초. 모두 3번 건다
 TAG = '메일'          # 이 스크립트가 넣은 줄 표시 — 취소 때 이것만 지운다
 # 자동 입력을 시작한 체크인일 — 그 전 예약은 손으로 넣어 왔다. 옛 기록은 거래일
 # 기준이 들쭉날쭉해서 «같은 예약»을 못 알아보고 두 번 넣을 수 있다.
@@ -208,12 +212,35 @@ def parse(subject, text, sent):
     return out
 
 
+def connect():
+    """메일 서버에 붙는다. 세 번 다 접속이 안 되면 None.
+
+    GitHub 러너에서 접속만 가끔 시간 초과가 난다. 접속 오류만 넘기고,
+    인증서 오류와 로그인 실패는 그대로 실패시킨다."""
+    for wait in (*CONNECT_WAITS, None):
+        try:
+            im = imaplib.IMAP4_SSL(IMAP_HOST, 993, timeout=CONNECT_TIMEOUT)
+            im.sock.settimeout(120)      # 붙은 뒤 읽기는 넉넉히
+            return im
+        except ssl.SSLCertVerificationError:
+            raise
+        except (OSError, imaplib.IMAP4.abort) as ex:
+            print(f'메일 서버 접속 실패: {type(ex).__name__}', flush=True)
+            if wait is not None:
+                time.sleep(wait)
+    return None
+
+
 def fetch(days):
     user, pw = env('KAKAO_MAIL_USER'), env('KAKAO_MAIL_APP_PASSWORD')
     if not (user and pw):
         sys.exit('KAKAO_MAIL_USER / KAKAO_MAIL_APP_PASSWORD 없음 — 건너뜀')
     since = (datetime.date.today() - datetime.timedelta(days=days)).strftime('%d-%b-%Y')
-    im = imaplib.IMAP4_SSL(IMAP_HOST, 993)
+    im = connect()
+    if im is None:
+        # 메일은 메일함에 남아 있어 다음 시간에 다시 읽는다. 실패 메일을 보내지 않는다.
+        print('::warning::메일 서버에 접속하지 못해 이번 시간은 건너뜀')
+        sys.exit(0)
     im.login(user, pw)
     im.select('INBOX', readonly=True)    # 읽음 표시를 바꾸지 않는다
     _, data = im.search(None, 'SINCE', since, 'FROM', '"airbnb"')
