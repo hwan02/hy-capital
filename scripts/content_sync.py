@@ -282,6 +282,14 @@ def sheet_path():
             return nfc_join(acct, '내 드라이브', *SHEET)
         except (RuntimeError, OSError):
             continue
+    # 2026-12-28 «쇼츠» 폴더가 «결혼» 밑으로 옮겨져 새로고침이 멈췄다 — 정해진 자리에 없으면 두 단계 아래까지 이름으로 찾는다.
+    want = unicodedata.normalize('NFC', SHEET[-1])
+    for acct in glob.glob(os.path.expanduser('~/Library/CloudStorage/GoogleDrive-*')):
+        root = os.path.join(acct, '내 드라이브')
+        for pat in ('*', '*/*', '*/*/*'):
+            for f in glob.glob(os.path.join(root, pat)):
+                if unicodedata.normalize('NFC', os.path.basename(f)) == want:
+                    return f
     raise RuntimeError('드라이브 «내 드라이브/쇼츠/체험단_관리_리스트.xlsx» 를 못 찾았다')
 
 
