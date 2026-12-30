@@ -23,6 +23,7 @@ import 'buy_band.dart';
 import 'flip_cases_view.dart';
 import 'success_cases_view.dart';
 import 'calculator_tab.dart';
+import 'consultants_view.dart';
 import 'tax_timeline.dart';
 import 'redevelopment_flow.dart';
 import 'moa_town_screen.dart';
@@ -72,6 +73,8 @@ const kAuctionTabs = <AuctionTab>[
   AuctionTab(10, '뉴스', Icons.newspaper_rounded, AppColors.violet),
   AuctionTab(0, '매물·단지', Icons.gavel_rounded, _teal),
   AuctionTab(6, '계산기', Icons.calculate_rounded, AppColors.gold),
+  // 대출 문의에 답장 준 상담사 — 다음 물건 때 다시 묻는다(2026-12-30 사용자).
+  AuctionTab(20, '상담사', Icons.support_agent_rounded, AppColors.sky),
   AuctionTab(19, '성공사례', Icons.emoji_events_rounded, AppColors.gold),
   AuctionTab(15, '단타 사례', Icons.trending_up_rounded, AppColors.primary),
   AuctionTab(1, '진행', Icons.timeline_rounded, kProgressAccent),
@@ -594,6 +597,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         15 => AppColors.primary,
         16 => _teal,
         18 => AppColors.gold,
+        20 => AppColors.sky,
         _ => AppColors.violet
       },
       action: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -662,6 +666,7 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
         if (_tab == 8) const RedevelopmentFlow(),
         if (_tab == 7) const TaxTimeline(),
         if (_tab == 6) const CalculatorTab(),
+        if (_tab == 20) const ConsultantsView(),
         if (_tab == 15) const FlipCasesView(),
         if (_tab == 19) const SuccessCasesView(),
         if (_tab == 5) const LectureQuestionsView(),
