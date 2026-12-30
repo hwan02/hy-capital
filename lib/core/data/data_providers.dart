@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/models.dart';
 import '../../models/custom.dart';
+import '../../features/cooking/cook_plan.dart' show cookProvider;
 import '../supabase/supabase_providers.dart';
 import 'calendar_link.dart';
 import 'fx_provider.dart';
@@ -1195,6 +1196,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(planItemsProvider);
   ref.invalidate(flipCasesProvider);
   ref.invalidate(travelPlacesProvider);
+  ref.invalidate(cookProvider);
   ref.invalidate(tasksProvider);
   ref.invalidate(doneTasksProvider);
   ref.invalidate(memosProvider);

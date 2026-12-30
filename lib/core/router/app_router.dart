@@ -23,6 +23,7 @@ import '../../features/dividend/dividend_screen.dart';
 import '../../features/goals/goals_screen.dart';
 import '../../features/plan/plan_screen.dart';
 import '../../features/travel/travel_screen.dart';
+import '../../features/cooking/cook_screen.dart';
 import '../../features/books/books_screen.dart';
 import '../../features/newspaper/newspaper_screen.dart';
 import '../../features/custom/custom_module_screen.dart';
@@ -90,6 +91,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/goals', pageBuilder: (_, __) => _noTransition(const GoalsScreen())),
           GoRoute(path: '/plan', pageBuilder: (_, __) => _noTransition(const PlanScreen())),
           GoRoute(path: '/travel', pageBuilder: (_, __) => _noTransition(const TravelScreen())),
+          GoRoute(path: '/cook', pageBuilder: (_, _) => _noTransition(const CookScreen())),
           GoRoute(
             path: '/m/:id',
             pageBuilder: (_, state) => _noTransition(

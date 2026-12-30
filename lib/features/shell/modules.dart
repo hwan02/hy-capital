@@ -41,5 +41,7 @@ const kModules = <ModuleDef>[
   ModuleDef('/plan', '계획', Icons.route_rounded, AppColors.gold),
   // 비전 «가고 싶은 곳 전부 여행하기»를 적는 곳 — 지도 + 목록(2026-11-05).
   ModuleDef('/travel', '여행', Icons.flight_takeoff_rounded, AppColors.violet),
+  // 먹고 싶은 메뉴를 누르면 장볼 것이 나온다(2026-12-30).
+  ModuleDef('/cook', '요리', Icons.restaurant_rounded, Color(0xFF84CC16)),
   ModuleDef('/goals', 'Goals', Icons.flag_rounded, AppColors.violet),
 ];
