@@ -147,6 +147,7 @@ const kIngredients = <String, Ingredient>{
   'sesame': Ingredient.pantry('참기름'),
   'lemon': Ingredient.pantry('레몬즙'),
   'mustard': Ingredient.pantry('홀그레인 머스터드'),
+  'yellowmustard': Ingredient.pantry('옐로 머스터드'),
   'mayo': Ingredient.pantry('마요네즈'),
   'ketchup': Ingredient.pantry('케첩'),
   'bbq': Ingredient.pantry('바비큐소스'),
@@ -421,6 +422,14 @@ const kDishes = <Dish>[
       by: kMangae,
       url: '$_man/6890153',
       photo: '$_pic/2018/05/23/52f7e7a0573f97d5f819ab69bac0b8aa1_m.jpg'),
+  Dish('raysalad', Meal.lunch, '치즈 감자샐러드', 35,
+      {
+        'potato': 2, 'egg': 2, 'yogurt': 150, 'mozzarella': 40, 'butter': 0, //
+        'yellowmustard': 0,
+      },
+      by: kRaybang,
+      url: '$_reel/De-UDxKzDz1/',
+      photo: 'cook/raysalad.jpg'),
   Dish('pumpkinsand', Meal.lunch, '단호박 리코타 샌드위치', 20,
       {
         'bread': 2, 'pumpkin': 0.25, 'ricotta': 50, 'bigtomato': 0.25, //
