@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hy_capital/features/cooking/cook_plan.dart';
@@ -127,17 +129,34 @@ void main() {
     });
   });
 
-  group('나누기와 양', () {
-    test('고른 메뉴에 날을 고르게 나눈다', () {
-      const p = CookPlan(picks: ['burrito', 'turkish', 'pancake', 'beefrice']);
-      expect(p.times, {'burrito': 3, 'turkish': 2, 'pancake': 2, 'beefrice': 7});
+  group('횟수와 양', () {
+    /// [ids] 를 한 번씩 고른 것.
+    CookPlan once(List<String> ids) => CookPlan(picks: {for (final id in ids) id: 1});
+
+    test('메뉴마다 고른 횟수만큼만 산다', () {
+      const p = CookPlan(picks: {'avotomato': 1, 'beefrice': 3});
+      expect(p.meals, 4);
+      // 토스트는 한 번 — 볶음밥을 세 번 해도 그대로다.
+      expect(p.needs['bread'], 2);
+      expect(p.needs['avocado'], 1);
+      expect(p.needs['beef'], 120 * 3 * 2);
+      expect(p.needs['rice'], 6);
+    });
+    test('며칠 치로 맞추면 끼니마다 날을 고르게 나눈다', () {
+      final p = once(['burrito', 'turkish', 'pancake', 'beefrice']);
+      expect(p.spread(1), {'burrito': 1, 'turkish': 1, 'pancake': 1, 'beefrice': 1});
+      expect(p.spread(7), {'burrito': 3, 'turkish': 2, 'pancake': 2, 'beefrice': 7});
+      // 이미 바꿔 둔 횟수와 상관없이 같다.
+      expect(const CookPlan(picks: {'burrito': 9, 'turkish': 1}).spread(3), {'burrito': 2, 'turkish': 1});
     });
     test('날보다 많이 고르면 한 번씩', () {
-      const p = CookPlan(days: 3, picks: ['burrito', 'turkish', 'pancake', 'avotoast']);
-      expect(p.times.values, everyElement(1));
+      final p = once(['burrito', 'turkish', 'pancake', 'avotoast']);
+      expect(p.spread(3), p.picks);
+      expect(p.spread(3).keys, p.picks.keys); // 고른 순서도 그대로
     });
-    test('추천 4끼, 2명 7일 장볼 양', () {
-      const p = CookPlan(picks: kStarter);
+    test('추천 메뉴, 2명 7일 장볼 양', () {
+      final p = once(kStarter).copyWith(picks: once(kStarter).spread(7));
+      expect(p.meals, 28);
       String buy(String id) => buyText(id, p.needs[id]!);
       expect(buy('egg'), '30개'); // (2×4 + 1×3 + 1×4) × 2명
       expect(buy('tortilla'), '8장');
@@ -154,11 +173,18 @@ void main() {
       expect(buy('oil'), '');
       expect(p.proteinPerDay, inInclusiveRange(110, 125));
     });
-    test('인원과 날을 늘리면 양도 는다', () {
-      const p = CookPlan(picks: ['boiledegg']);
+    test('하루 단백질은 자주 먹는 메뉴 쪽으로 간다', () {
+      double g(int burrito, int avotomato) =>
+          CookPlan(picks: {'burrito': burrito, 'avotomato': avotomato}).proteinPerDay;
+      final a = kDishById['burrito']!.protein, b = kDishById['avotomato']!.protein;
+      expect(g(1, 1), closeTo((a + b) / 2, 0.01));
+      expect(g(3, 1), closeTo((3 * a + b) / 4, 0.01));
+    });
+    test('인원과 횟수를 늘리면 양도 는다', () {
+      const p = CookPlan(picks: {'boiledegg': 7});
       expect(p.needs['egg'], 28);
       expect(p.copyWith(people: 4).needs['egg'], 56);
-      expect(p.copyWith(days: 14).needs['egg'], 56);
+      expect(p.copyWith(picks: {'boiledegg': 14}).needs['egg'], 56);
     });
     test('모자라지 않게 올리고, 딱 맞으면 그대로', () {
       expect(buyText('beef', 301), '350g');
@@ -177,26 +203,37 @@ void main() {
       expect(portionText('oil', 0), '올리브유');
     });
     test('장볼 것은 재료 순서대로, 양념은 맨 뒤', () {
-      final shops = const CookPlan(picks: kStarter).needs.keys.map((id) => kIngredients[id]!.shop.index).toList();
+      final shops = once(kStarter).needs.keys.map((id) => kIngredients[id]!.shop.index).toList();
       expect(shops, [...shops]..sort());
     });
     test('복사 글에는 안 담은 것만', () {
-      final t = const CookPlan(picks: ['burrito'], have: {'egg', 'oil'}).listText;
-      expect(t, '장볼 것 (2명 7일)\n\n코스트코\n- 모차렐라 치즈 600g\n- 통밀 또띠아 14장\n\n동네 마트\n- 양송이버섯 600g');
+      final t = const CookPlan(picks: {'burrito': 7}, have: {'egg', 'oil'}).listText;
+      expect(t, '장볼 것 (2명 7끼)\n\n코스트코\n- 모차렐라 치즈 600g\n- 통밀 또띠아 14장\n\n동네 마트\n- 양송이버섯 600g');
     });
   });
 
   test('저장 글을 다시 읽어도 같고, 없어진 id 와 깨진 글은 버린다', () {
-    const p = CookPlan(people: 3, days: 5, picks: ['burrito', 'poke'], have: {'egg'}, at: 9);
+    const p = CookPlan(people: 3, picks: {'poke': 4, 'burrito': 1}, have: {'egg'}, at: 9);
     final q = CookPlan.decode(p.encode())!;
-    expect((q.people, q.days, q.at), (3, 5, 9));
-    expect(q.picks, ['burrito', 'poke']);
+    expect((q.people, q.at), (3, 9));
+    expect(q.picks, {'burrito': 1, 'poke': 4});
+    expect(q.picks.keys, ['poke', 'burrito']); // 누른 순서
     expect(q.have, {'egg'});
-    final old = CookPlan.decode('{"people":2,"days":7,"picks":["없는메뉴","poke"],"have":["없는재료"],"at":1}')!;
-    expect(old.picks, ['poke']);
-    expect(old.have, isEmpty);
+    final gone = CookPlan.decode(
+        '{"people":2,"picks":["없는메뉴","poke"],"times":{"없는메뉴":3,"poke":2},"have":["없는재료"],"at":1}')!;
+    expect(gone.picks, {'poke': 2});
+    expect(gone.have, isEmpty);
     expect(CookPlan.decode('{깨짐'), isNull);
     expect(CookPlan.decode(null), isNull);
+  });
+
+  test('횟수가 없던 때 저장한 것은 한 번씩으로 읽고, 옛 화면도 새 글을 읽는다', () {
+    final old = CookPlan.decode('{"people":2,"days":7,"picks":["avotomato","poke"],"have":[],"at":1}')!;
+    expect(old.picks, {'avotomato': 1, 'poke': 1});
+    // 옛 화면은 days 가 숫자이고 picks 가 목록이어야 읽는다. 못 읽으면 제 옛 목록으로 덮어쓴다.
+    final m = jsonDecode(const CookPlan(picks: {'poke': 4}, at: 2).encode()) as Map;
+    expect(m['days'], isA<num>());
+    expect(m['picks'], ['poke']);
   });
 
   group('사진 주소', () {
@@ -245,7 +282,7 @@ void main() {
       ctl.toggleDish('poke');
       ctl.toggleDish('burrito');
       ctl.toggleHave('smoked');
-      expect(c.read(cookProvider).value!.picks, ['poke']); // 화면은 바로
+      expect(c.read(cookProvider).value!.picks, {'poke': 1}); // 화면은 바로
       expect(s.writes, isEmpty);
       await saved();
       expect(s.writes.length, 1);
@@ -253,15 +290,15 @@ void main() {
     });
 
     test('PC에서 고른 것이 폰에 보인다 (다른 기기, 옛 사본이 있어도)', () async {
-      SharedPreferences.setMockInitialValues({'hy.cooking': const CookPlan(picks: ['poke'], at: 10).encode()});
-      final c = open(FakeStore(const CookPlan(picks: ['burrito'], at: 20).encode()));
-      expect((await c.read(cookProvider.future)).picks, ['burrito']);
+      SharedPreferences.setMockInitialValues({'hy.cooking': const CookPlan(picks: {'poke': 1}, at: 10).encode()});
+      final c = open(FakeStore(const CookPlan(picks: {'burrito': 1}, at: 20).encode()));
+      expect((await c.read(cookProvider.future)).picks, {'burrito': 1});
     });
 
     test('끊긴 채 체크한 것이 더 새것이면 그것을 쓰고 올린다', () async {
       SharedPreferences.setMockInitialValues(
-          {'hy.cooking': const CookPlan(picks: ['poke'], have: {'smoked'}, at: 30).encode()});
-      final s = FakeStore(const CookPlan(picks: ['poke'], at: 20).encode());
+          {'hy.cooking': const CookPlan(picks: {'poke': 1}, have: {'smoked'}, at: 30).encode()});
+      final s = FakeStore(const CookPlan(picks: {'poke': 1}, at: 20).encode());
       final c = open(s);
       expect((await c.read(cookProvider.future)).have, {'smoked'});
       await saved();
@@ -269,7 +306,7 @@ void main() {
     });
 
     test('못 읽었고 사본도 없으면 오류 — 빈 목록으로 덮어쓰지 않는다', () async {
-      final s = FakeStore(const CookPlan(picks: ['burrito'], at: 5).encode())..readFails = true;
+      final s = FakeStore(const CookPlan(picks: {'burrito': 1}, at: 5).encode())..readFails = true;
       final c = open(s);
       await expectLater(c.read(cookProvider.future), throwsA(anything));
       c.read(cookProvider.notifier).toggleDish('poke');
@@ -278,10 +315,10 @@ void main() {
     });
 
     test('못 읽었지만 사본이 있으면 그것으로 보이고, 저장 못 함을 알린다', () async {
-      SharedPreferences.setMockInitialValues({'hy.cooking': const CookPlan(picks: ['poke'], at: 30).encode()});
+      SharedPreferences.setMockInitialValues({'hy.cooking': const CookPlan(picks: {'poke': 1}, at: 30).encode()});
       final c = open(FakeStore()..readFails = true);
       final p = await c.read(cookProvider.future);
-      expect(p.picks, ['poke']);
+      expect(p.picks, {'poke': 1});
       expect(p.synced, isFalse);
     });
 
@@ -295,11 +332,11 @@ void main() {
       s.writeFails = false;
       await ctl.push();
       expect(c.read(cookProvider).value!.synced, isTrue);
-      expect(CookPlan.decode(s.body)!.picks, ['poke']);
+      expect(CookPlan.decode(s.body)!.picks, {'poke': 1});
     });
 
     test('새로 읽는 사이에 누른 것이 사라지지 않는다', () async {
-      final s = FakeStore(const CookPlan(picks: ['burrito'], at: 5).encode());
+      final s = FakeStore(const CookPlan(picks: {'burrito': 2}, at: 5).encode());
       final c = open(s);
       await c.read(cookProvider.future);
       s.hold = Future<void>.delayed(const Duration(milliseconds: 60));
@@ -307,9 +344,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       c.read(cookProvider.notifier).toggleDish('poke');
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(c.read(cookProvider).value!.picks, ['burrito', 'poke']);
+      expect(c.read(cookProvider).value!.picks, {'burrito': 2, 'poke': 1});
       await saved();
-      expect(CookPlan.decode(s.body)!.picks, ['burrito', 'poke']);
+      expect(CookPlan.decode(s.body)!.picks, {'burrito': 2, 'poke': 1});
     });
 
     test('화면을 바로 떠나도 미뤄 둔 저장이 올라간다', () async {
@@ -319,16 +356,46 @@ void main() {
       c.read(cookProvider.notifier).toggleDish('poke');
       c.dispose();
       await Future<void>.delayed(Duration.zero);
-      expect(CookPlan.decode(s.body)!.picks, ['poke']);
+      expect(CookPlan.decode(s.body)!.picks, {'poke': 1});
     });
 
     test('다른 기기 시계가 빨라도 방금 고친 것이 이긴다', () async {
       final future = DateTime.now().millisecondsSinceEpoch + 3600000;
-      final s = FakeStore(CookPlan(picks: const ['burrito'], at: future).encode());
+      final s = FakeStore(CookPlan(picks: const {'burrito': 1}, at: future).encode());
       final c = open(s);
       await c.read(cookProvider.future);
       c.read(cookProvider.notifier).toggleDish('burrito');
       expect(c.read(cookProvider).value!.at, greaterThan(future));
+    });
+
+    test('고르면 한 번, 횟수는 그 메뉴만 바뀌고 저장된다', () async {
+      final s = FakeStore();
+      final c = open(s);
+      await c.read(cookProvider.future);
+      Map<String, int> picks() => c.read(cookProvider).value!.picks;
+      final ctl = c.read(cookProvider.notifier)
+        ..toggleDish('avotomato')
+        ..toggleDish('burrito')
+        ..addTimes('burrito', 1)
+        ..addTimes('burrito', 1);
+      expect(picks(), {'avotomato': 1, 'burrito': 3});
+      expect(picks().keys, ['avotomato', 'burrito']);
+      ctl.addTimes('avotomato', -1); // 한 번 밑으로 내려가거나 빠지지 않는다
+      expect(picks(), {'avotomato': 1, 'burrito': 3});
+      ctl.setDays(7);
+      expect(picks(), {'avotomato': 4, 'burrito': 3});
+      ctl.addTimes('avotomato', 99);
+      expect(picks()['avotomato'], CookPlan.maxTimes);
+      ctl.setDays(1);
+      expect(picks(), {'avotomato': 1, 'burrito': 1});
+      ctl.addTimes('burrito', 1);
+      await saved();
+      expect(CookPlan.decode(s.body)!.picks, {'avotomato': 1, 'burrito': 2});
+      // 뺐다가 다시 고르면 한 번부터.
+      ctl
+        ..toggleDish('burrito')
+        ..toggleDish('burrito');
+      expect(picks(), {'avotomato': 1, 'burrito': 1});
     });
 
     test('비우기와 되돌리기, 추천 담기', () async {
@@ -337,17 +404,18 @@ void main() {
       final ctl = c.read(cookProvider.notifier)
         ..toggleDish('poke')
         ..toggleDish('burrito')
+        ..addTimes('burrito', 2)
         ..toggleHave('egg');
       final before = c.read(cookProvider).value!;
       ctl.clearAll();
       expect(c.read(cookProvider).value!.needs, isEmpty);
       ctl.restore(before);
       expect(c.read(cookProvider).value!.have, {'egg'});
+      expect(c.read(cookProvider).value!.picks, {'poke': 1, 'burrito': 3});
       ctl.addStarter();
       final picks = c.read(cookProvider).value!.picks;
-      expect(picks.take(2), ['poke', 'burrito']);
-      expect(picks.toSet(), {...kStarter, 'poke'});
-      expect(picks.length, picks.toSet().length);
+      expect(picks.keys.take(2), ['poke', 'burrito']);
+      expect(picks, {for (final id in kStarter) id: 1, 'poke': 1, 'burrito': 3});
     });
   });
 }

@@ -16,7 +16,7 @@ import 'menu_data.dart';
 /// 처음에는 끼니마다 몇 개만 보여 주고, 끼니를 열어도 조금씩 더 보여 준다.
 /// 메뉴가 수백 개로 늘어도 화면 길이는 그대로다.
 class MenuBrowser extends ConsumerStatefulWidget {
-  final List<String> picks;
+  final Map<String, int> picks;
   final List<Dish> dishes;
   const MenuBrowser({super.key, required this.picks, this.dishes = kDishes});
 
@@ -212,7 +212,7 @@ class _MenuBrowserState extends ConsumerState<MenuBrowser> {
                   child: i < dishes.length
                       ? _DishCard(
                           dishes[i],
-                          on: widget.picks.contains(dishes[i].id),
+                          on: widget.picks.containsKey(dishes[i].id),
                           onTap: () => ref
                               .read(cookProvider.notifier)
                               .toggleDish(dishes[i].id),

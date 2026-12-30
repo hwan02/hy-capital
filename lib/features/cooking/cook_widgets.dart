@@ -103,6 +103,62 @@ class CookAction extends StatelessWidget {
       );
 }
 
+/// 몇 번 해 먹을지 — 이 메뉴만 «− 1회 +»로 바꾼다. 아예 빼는 것은 «고른 것»에서 한다.
+class TimesStepper extends ConsumerWidget {
+  final String id;
+  final int times;
+  const TimesStepper(this.id, this.times, {super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget button(String tip, IconData icon, int by, {required bool on}) =>
+        IconButton(
+          tooltip: tip,
+          onPressed: on
+              ? () => ref.read(cookProvider.notifier).addTimes(id, by)
+              : null,
+          color: kCookColor,
+          disabledColor: AppColors.textFaint,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+          icon: Icon(icon, size: 18),
+        );
+    // 숫자나 꺼진 버튼을 눌러도 뒤에 있는 줄이 눌려 레시피가 열리지 않게 한다.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: () {},
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        button('덜 하기', Icons.remove_rounded, -1, on: times > 1),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 32),
+          child: Text('$times회',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: kCookColor,
+                  fontSize: AppFont.label,
+                  fontWeight: FontWeight.w800)),
+        ),
+        button('더 하기', Icons.add_rounded, 1, on: times < CookPlan.maxTimes),
+      ]),
+    );
+  }
+}
+
+/// 바꾸고 «되돌리기»를 띄운다. 누르면 바꾸기 전 [old] 로 돌아간다.
+void changeWithUndo(BuildContext context, CookController ctl, CookPlan old,
+    String done, VoidCallback change) {
+  change();
+  ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(
+      content: Text(done),
+      persist: false, // 버튼이 있으면 안 사라지는 것이 기본값이라 목록을 계속 가린다
+      action:
+          SnackBarAction(label: '되돌리기', onPressed: () => ctl.restore(old)),
+    ));
+}
+
 /// 아직 고른 것이 없을 때 — 추천으로 바로 채울 수 있게 한다.
 class CookEmpty extends ConsumerWidget {
   final IconData icon;
@@ -113,7 +169,7 @@ class CookEmpty extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => GlassCard(
         child: Column(children: [
           EmptyState(icon: icon, message: message),
-          CookAction('추천 4끼 담기', kCookColor,
+          CookAction('추천 메뉴 담기', kCookColor,
               ref.read(cookProvider.notifier).addStarter),
         ]),
       );

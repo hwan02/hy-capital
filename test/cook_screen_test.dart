@@ -109,6 +109,17 @@ List<String> shown(WidgetTester t) =>
 Finder source(String id) =>
     find.byWidgetPredicate((w) => w is DishSource && w.dish.id == id);
 
+/// [id] 메뉴의 «− 1회 +» 에서 [tip] 버튼.
+Finder step(String id, String tip) => find.descendant(
+    of: find.byWidgetPredicate((w) => w is TimesStepper && w.id == id),
+    matching: find.byTooltip(tip));
+
+/// 켜져 있는 날 칩.
+List<String> daysOn(WidgetTester t) => [
+      for (final p in t.widgetList<ChoicePill>(find.byType(ChoicePill)))
+        if (p.selected && RegExp(r'^\d+일$').hasMatch(p.label)) p.label
+    ];
+
 List<String> ids(bool Function(Dish d) test) =>
     [for (final m in Meal.values) for (final d in kDishes) if (d.meal == m && test(d)) d.id];
 
@@ -141,9 +152,8 @@ void main() {
   for (final w in [320.0, 390.0, 800.0, 1100.0, 1440.0]) {
     testWidgets('폭 $w — 메뉴를 전부 골라도 넘치지 않고 중간점이 없다', (t) async {
       final all = CookPlan(
-          picks: [for (final d in kDishes) d.id],
+          picks: {for (final d in kDishes) d.id: CookPlan.maxTimes},
           have: const {'egg'},
-          days: 14,
           people: 4,
           at: 1);
       void ok() {
@@ -154,8 +164,9 @@ void main() {
       await pump(t, w, plan: all);
       ok();
       expect(find.text('코스트코'), findsOneWidget); // 폰도 살 것이 있으면 장볼 것부터
-      await tap(t, '4명 14일');
+      await tap(t, '4명 ${all.meals}끼');
       ok();
+      expect(find.byType(TimesStepper), findsNWidgets(kDishes.length));
       await tap(t, '고른 것 ${kDishes.length}');
       ok();
       expect(find.text('1명 하루 단백질'), findsOneWidget);
@@ -174,19 +185,72 @@ void main() {
     expect(find.text('메뉴를 고르면 장볼 것이 나와요'), findsOneWidget);
     await tap(t, '저녁');
     await tap(t, '소고기 현미볶음밥');
+    expect(find.text('250g'), findsOneWidget); // 한 번 — 120g × 2명
+    expect(find.text('2공기'), findsOneWidget);
+    await tap(t, '소고기 버섯덮밥');
+    await tap(t, '2명 2끼');
+    await tap(t, '7일');
     expect(find.text('1.7kg'), findsOneWidget); // 120g × 7 × 2명 = 1,680g
     expect(find.text('14공기'), findsOneWidget);
     expect(find.text('쌀 1.2kg'), findsOneWidget);
-    await tap(t, '소고기 버섯덮밥');
-    await tap(t, '2명 7일');
     await tap(t, '4명');
     expect(find.text('28공기'), findsOneWidget);
     await tap(t, '고른 것 2');
     expect(find.text('4회'), findsOneWidget);
     expect(find.text('3회'), findsOneWidget);
-    expect(CookPlan.decode(s.body)!.picks, ['beefrice', 'beefmushroom']);
+    expect(CookPlan.decode(s.body)!.picks, {'beefrice': 4, 'beefmushroom': 3});
     await tap(t, '소고기 현미볶음밥'); // 왼쪽 카드를 다시 누르면 빠진다
-    expect(CookPlan.decode(s.body)!.picks, ['beefmushroom']);
+    expect(CookPlan.decode(s.body)!.picks, {'beefmushroom': 3});
+  });
+
+  testWidgets('한 번 할 메뉴는 한 번 치만 사고, 횟수는 메뉴마다 따로 바꾼다', (t) async {
+    for (final w in [320.0, 390.0, 1440.0]) {
+      final s = await pump(t, w,
+          plan: const CookPlan(picks: {'avotomato': 1, 'beefrice': 1}, at: 1));
+      Map<String, int> saved() => CookPlan.decode(s.body)!.picks;
+      void toastOnce() => expect(find.text('2장'), findsOneWidget); // 통밀식빵 1장 × 2명
+      toastOnce();
+      expect(find.text('250g'), findsOneWidget); // 불고기감 120g × 2명
+      expect(find.byType(TimesStepper), findsNothing); // 접혀 있다
+
+      await tap(t, '2명 2끼');
+      expect(daysOn(t), ['1일']);
+      await tapOn(t, step('beefrice', '더 하기'));
+      await tapOn(t, step('beefrice', '더 하기'));
+      expect(saved(), {'avotomato': 1, 'beefrice': 3});
+      expect(find.text('2명 4끼'), findsOneWidget);
+      expect(find.text('750g'), findsOneWidget); // 볶음밥만 세 번 — 720g
+      toastOnce();
+      expect(daysOn(t), isEmpty); // 며칠 치도 아니다
+
+      // 한 번 밑으로는 내려가지 않는다. 빼는 것은 «고른 것»에서.
+      await tapOn(t, step('avotomato', '덜 하기'));
+      expect(saved(), {'avotomato': 1, 'beefrice': 3});
+
+      // 날을 누르면 다 바뀌니, 따로 바꿔 둔 것은 되돌릴 수 있다.
+      await tap(t, '5일');
+      expect(saved(), {'avotomato': 5, 'beefrice': 5});
+      expect(daysOn(t), ['5일']);
+      await tap(t, '되돌리기');
+      expect(saved(), {'avotomato': 1, 'beefrice': 3});
+      await tap(t, '1일');
+      expect(saved(), {'avotomato': 1, 'beefrice': 1});
+      await t.pumpAndSettle(const Duration(seconds: 5));
+      expect(find.text('되돌리기'), findsNothing); // 저절로 사라진다
+      await tap(t, '3일');
+      expect(find.text('되돌리기'), findsNothing); // 날에서 날로 바꿀 때는 안 뜬다
+      expect(t.takeException(), isNull);
+    }
+  });
+
+  testWidgets('1일과 3일이 같아도 방금 누른 날이 켜진다', (t) async {
+    await pump(t, 390, plan: CookPlan(picks: {for (final id in ids((d) => d.meal == Meal.dinner).take(3)) id: 1}, at: 1));
+    await tap(t, '2명 3끼');
+    expect(daysOn(t), ['1일']);
+    await tap(t, '3일');
+    expect(daysOn(t), ['3일']);
+    await tap(t, '1일');
+    expect(daysOn(t), ['1일']);
   });
 
   testWidgets('폰 — 고르면 아래 버튼으로 장볼 것을 보고, 담으면 개수가 준다', (t) async {
@@ -228,7 +292,7 @@ void main() {
     String? font(String s) =>
         DefaultTextStyle.of(t.element(find.text(s))).style.fontFamily;
     expect(font('스무디볼'), isNotNull);
-    expect(font('추천 4끼 담기'), font('스무디볼'));
+    expect(font('추천 메뉴 담기'), font('스무디볼'));
   });
 
   group('채널과 검색', () {
@@ -317,7 +381,7 @@ void main() {
     ];
     int count(Meal m) => many.where((d) => d.meal == m).length;
     Widget page(List<Dish> dishes) => SingleChildScrollView(
-        child: MenuBrowser(picks: const [], dishes: dishes));
+        child: MenuBrowser(picks: const {}, dishes: dishes));
 
     for (final (w, few, page1) in [(362.0, 4, 12), (640.0, 6, 18), (760.0, 4, 16), (1000.0, 5, 20)]) {
       testWidgets('폭 $w — 처음 화면 길이가 같고, 끼니를 열면 조금씩 나온다', (t) async {
@@ -409,7 +473,7 @@ void main() {
 
   group('고른 것', () {
     const plan = CookPlan(
-        picks: ['raybeefrice', 'rayburrito', 'frenchtoast'],
+        picks: {'raybeefrice': 7, 'rayburrito': 7, 'frenchtoast': 7},
         have: {'steak', 'rice', 'tortilla', 'egg', 'mozzarella', 'mushroom', 'bread', 'milk', 'strawberry'},
         at: 1);
 
@@ -435,7 +499,7 @@ void main() {
         }
 
         await tapOn(t, find.byTooltip('빼기').first);
-        expect(saved().picks, ['raybeefrice', 'frenchtoast']);
+        expect(saved().picks, {'raybeefrice': 7, 'frenchtoast': 7});
         await tap(t, '되돌리기');
         same();
         await tap(t, '비우기');
@@ -447,13 +511,34 @@ void main() {
       }
     });
 
+    testWidgets('횟수를 바꾸면 그 메뉴만 바뀌고, 숫자를 눌러도 레시피가 열리지 않는다', (t) async {
+      final opened = catchLinks(t);
+      for (final w in [320.0, 390.0, 1440.0]) {
+        final s = await pump(t, w,
+            plan: const CookPlan(picks: {'rayburrito': 1, 'raybeefrice': 2}, at: 1));
+        Map<String, int> saved() => CookPlan.decode(s.body)!.picks;
+        await tap(t, '고른 것 2');
+        await tapOn(t, step('raybeefrice', '더 하기'));
+        expect(saved(), {'rayburrito': 1, 'raybeefrice': 3});
+        await tapOn(t, step('raybeefrice', '덜 하기'));
+        await tapOn(t, step('raybeefrice', '덜 하기'));
+        expect(saved(), {'rayburrito': 1, 'raybeefrice': 1});
+        await tapOn(t, step('rayburrito', '덜 하기')); // 꺼진 버튼
+        await tapOn(t, find.text('1회').first);
+        expect(saved(), {'rayburrito': 1, 'raybeefrice': 1});
+        expect(find.byTooltip('빼기'), findsNWidgets(2));
+        expect(t.takeException(), isNull);
+      }
+      expect(opened, isEmpty);
+    });
+
     testWidgets('비어 있으면 추천으로 채울 수 있다', (t) async {
       for (final (w, tab) in [(390.0, '고른 것 0'), (390.0, '장볼 것 0'), (1440.0, '장볼 것 0')]) {
         final s = await pump(t, w);
         await tap(t, tab);
-        await tap(t, '추천 4끼 담기');
-        expect(CookPlan.decode(s.body)!.picks, kStarter);
-        expect(find.text('추천 4끼 담기'), findsNothing);
+        await tap(t, '추천 메뉴 담기');
+        expect(CookPlan.decode(s.body)!.picks, {for (final id in kStarter) id: 1});
+        expect(find.text('추천 메뉴 담기'), findsNothing);
       }
     });
   });
@@ -464,7 +549,7 @@ void main() {
   });
 
   testWidgets('폰 — 장볼 것만 볼 때는 메뉴 사진을 받지 않는다', (t) async {
-    await pump(t, 390, plan: const CookPlan(picks: ['burrito'], at: 1));
+    await pump(t, 390, plan: const CookPlan(picks: {'burrito': 1}, at: 1));
     expect(find.byType(DishPhoto, skipOffstage: false), findsNothing);
     await tap(t, '메뉴');
     expect(find.byType(DishPhoto), findsWidgets);
@@ -478,16 +563,17 @@ void main() {
     s.writeFails = false;
     await tap(t, '다시 저장');
     expect(find.text('다시 저장'), findsNothing);
-    expect(CookPlan.decode(s.body)!.picks, ['smoothiebowl']);
+    expect(CookPlan.decode(s.body)!.picks, {'smoothiebowl': 1});
   });
 
   testWidgets('글자를 크게 해도 폰에서 넘치지 않는다', (t) async {
     t.platformDispatcher.textScaleFactorTestValue = 1.4;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     for (final w in [320.0, 360.0]) {
-      await pump(t, w, plan: const CookPlan(picks: kStarter, have: {'egg'}, at: 1));
+      await pump(t, w,
+          plan: CookPlan(picks: {for (final id in kStarter) id: 14}, have: const {'egg'}, at: 1));
       expect(t.takeException(), isNull);
-      for (final tab in ['고른 것 8', '메뉴', '아침']) {
+      for (final tab in ['2명 112끼', '고른 것 8', '메뉴', '아침']) {
         await tap(t, tab);
         expect(t.takeException(), isNull);
       }

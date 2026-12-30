@@ -641,7 +641,7 @@ const kDishes = <Dish>[
 
 final kDishById = {for (final d in kDishes) d.id: d};
 
-/// «추천 4끼 담기» — 부리또, 닭가슴살 샌드위치, 단백질 음료, 소고기 볶음밥을 바탕으로
+/// «추천 메뉴 담기» — 부리또, 닭가슴살 샌드위치, 단백질 음료, 소고기 볶음밥을 바탕으로
 /// 끼니마다 하나씩 더해 번갈아 먹는다.
 const kStarter = [
   'burrito', 'smoothiebowl', 'chickensand', 'tunabibim', //

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,8 +20,13 @@ class ShopList extends ConsumerStatefulWidget {
 }
 
 class _ShopListState extends ConsumerState<ShopList> {
-  /// 몇 명이 며칠 먹을지 고치는 중인가. 한 번 정하면 거의 안 바꿔 접어 둔다.
+  static const _dayChoices = [1, 3, 5, 7, 14];
+
+  /// 몇 명이 몇 번 해 먹을지 고치는 중인가. 살 것이 먼저 보이게 접어 둔다.
   bool _amount = false;
+
+  /// 마지막으로 누른 날.
+  int? _tapped;
 
   CookPlan get plan => widget.plan;
 
@@ -50,7 +56,7 @@ class _ShopListState extends ConsumerState<ShopList> {
             child: SectionHeader('장볼 것',
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   ChoicePill(
-                    label: '${plan.people}명 ${plan.days}일',
+                    label: '${plan.people}명 ${plan.meals}끼',
                     icon: _amount
                         ? Icons.expand_less_rounded
                         : Icons.expand_more_rounded,
@@ -79,9 +85,38 @@ class _ShopListState extends ConsumerState<ShopList> {
     );
   }
 
-  Widget _amounts(CookController ctl) => Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-        child: Wrap(spacing: 22, runSpacing: 10, children: [
+  /// 지금 횟수가 딱 며칠 치인가. 메뉴마다 따로 바꿨으면 null.
+  /// 메뉴가 많으면 1일과 3일이 같을 수 있어 방금 누른 날을 먼저 본다.
+  int? get _days {
+    for (final n in [?_tapped, ..._dayChoices]) {
+      if (mapEquals(plan.picks, plan.spread(n))) return n;
+    }
+    return null;
+  }
+
+  /// 따로 바꿔 둔 횟수가 지워질 때만 되돌리기를 띄운다.
+  void _setDays(CookController ctl, int n) {
+    if (_days == null) {
+      changeWithUndo(
+          context, ctl, plan, '모두 $n일 치로 바꿨어요', () => ctl.setDays(n));
+    } else {
+      ctl.setDays(n);
+    }
+    setState(() => _tapped = n);
+  }
+
+  /// 몇 명, 며칠, 그리고 메뉴마다 몇 번.
+  Widget _amounts(CookController ctl) {
+    final days = _days;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(2, 10, 2, 0),
+      padding: const EdgeInsets.fromLTRB(12, 12, 4, 6),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 22, runSpacing: 10, children: [
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final n in const [1, 2, 3, 4])
               ChoicePill(
@@ -92,16 +127,30 @@ class _ShopListState extends ConsumerState<ShopList> {
               ),
           ]),
           Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final n in const [3, 5, 7, 14])
+            for (final n in _dayChoices)
               ChoicePill(
                 label: '$n일',
                 color: kCookColor,
-                selected: plan.days == n,
-                onTap: () => ctl.setDays(n),
+                selected: days == n,
+                onTap: () => _setDays(ctl, n),
               ),
           ]),
         ]),
-      );
+        const Gap(8),
+        for (final meal in Meal.values)
+          for (final e in plan.picks.entries)
+            if (kDishById[e.key]!.meal == meal)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Expanded(child: DishName(kDishById[e.key]!.name)),
+                  const Gap(8),
+                  TimesStepper(e.key, e.value),
+                ]),
+              ),
+      ]),
+    );
+  }
 
   List<Widget> _group(
       Shop shop, Map<String, double> needs, CookController ctl) {

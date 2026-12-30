@@ -13,18 +13,6 @@ class PickedList extends ConsumerWidget {
   final CookPlan plan;
   const PickedList(this.plan, {super.key});
 
-  void _remove(BuildContext context, CookController ctl, String done,
-      VoidCallback change) {
-    change();
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        content: Text(done),
-        action:
-            SnackBarAction(label: '되돌리기', onPressed: () => ctl.restore(plan)),
-      ));
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (plan.picks.isEmpty) {
@@ -32,7 +20,6 @@ class PickedList extends ConsumerWidget {
           icon: Icons.restaurant_menu_rounded, message: '아직 고른 메뉴가 없어요');
     }
     final ctl = ref.read(cookProvider.notifier);
-    final times = plan.times;
     return GlassCard(
       padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
       child: Column(
@@ -44,8 +31,8 @@ class PickedList extends ConsumerWidget {
                 trailing: CookAction(
                     '비우기',
                     AppColors.textSecondary,
-                    () => _remove(
-                        context, ctl, '메뉴를 비웠어요', ctl.clearAll))),
+                    () => changeWithUndo(context, ctl, plan, '메뉴를 비웠어요',
+                        ctl.clearAll))),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
@@ -65,7 +52,7 @@ class PickedList extends ConsumerWidget {
             ),
           ),
           for (final meal in Meal.values)
-            for (final (i, id) in times.keys
+            for (final (i, id) in plan.picks.keys
                 .where((id) => kDishById[id]!.meal == meal)
                 .indexed) ...[
               if (i == 0)
@@ -79,9 +66,9 @@ class PickedList extends ConsumerWidget {
                 ),
               _PickedRow(
                 kDishById[id]!,
-                times: times[id]!,
+                times: plan.picks[id]!,
                 people: plan.people,
-                onRemove: () => _remove(context, ctl,
+                onRemove: () => changeWithUndo(context, ctl, plan,
                     '${kDishById[id]!.name} 뺐어요', () => ctl.toggleDish(id)),
               ),
             ],
@@ -115,24 +102,19 @@ class _PickedRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(width: 84, height: 63, child: DishPhoto(dish)),
-          ),
+          Column(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(width: 108, height: 81, child: DishPhoto(dish)),
+            ),
+            TimesStepper(dish.id, times),
+          ]),
           const Gap(12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    DishName(dish.name),
-                    Pill('$times회', color: kCookColor),
-                  ],
-                ),
+                DishName(dish.name),
                 const Gap(3),
                 // 재료 이름이 줄 끝에서 끊기지 않게 하나씩 둔다.
                 Wrap(spacing: 4, children: [

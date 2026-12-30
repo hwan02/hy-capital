@@ -11,11 +11,13 @@ import 'menu_data.dart';
 
 /// 고른 메뉴와 장보기 상태 한 벌.
 class CookPlan {
-  final int people;
-  final int days;
+  /// 한 메뉴를 가장 많이 해 먹는 횟수.
+  static const maxTimes = 30;
 
-  /// 고른 메뉴 id. 누른 순서대로.
-  final List<String> picks;
+  final int people;
+
+  /// 고른 메뉴 id 와 몇 번 해 먹을지. 누른 순서대로.
+  final Map<String, int> picks;
 
   /// 담았거나 집에 있는 재료 id.
   final Set<String> have;
@@ -28,8 +30,7 @@ class CookPlan {
 
   const CookPlan({
     this.people = 2,
-    this.days = 7,
-    this.picks = const [],
+    this.picks = const {},
     this.have = const {},
     this.at = 0,
     this.synced = true,
@@ -37,15 +38,13 @@ class CookPlan {
 
   CookPlan copyWith({
     int? people,
-    int? days,
-    List<String>? picks,
+    Map<String, int>? picks,
     Set<String>? have,
     int? at,
     bool? synced,
   }) =>
       CookPlan(
         people: people ?? this.people,
-        days: days ?? this.days,
         picks: picks ?? this.picks,
         have: have ?? this.have,
         at: at ?? this.at,
@@ -54,24 +53,29 @@ class CookPlan {
 
   String encode() => jsonEncode({
         'people': people,
-        'days': days,
-        'picks': picks,
+        'picks': picks.keys.toList(),
+        'times': picks,
+        // 메뉴마다 횟수가 없던 옛 화면을 열어 둔 기기도 읽게 남긴다.
+        // 못 읽으면 그 기기의 옛 목록으로 덮어쓴다.
+        'days': 1,
         'have': have.toList(),
         'at': at,
       });
 
-  /// 비었거나 깨졌으면 null. 없어진 메뉴와 재료는 버린다.
+  /// 비었거나 깨졌으면 null. 없어진 메뉴와 재료는 버리고, 횟수가 없으면 한 번으로 본다.
   static CookPlan? decode(String? raw) {
     if (raw == null) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
+      final times = m['times'] as Map? ?? const {};
       return CookPlan(
         people: (m['people'] as num).toInt().clamp(1, 20),
-        days: (m['days'] as num).toInt().clamp(1, 60),
-        picks: [
+        picks: {
           for (final id in m['picks'] as List)
-            if (kDishById.containsKey(id)) id as String
-        ],
+            if (kDishById.containsKey(id))
+              id as String:
+                  ((times[id] ?? 1) as num).toInt().clamp(1, maxTimes)
+        },
         have: {
           for (final id in m['have'] as List)
             if (kIngredients.containsKey(id)) id as String
@@ -83,16 +87,19 @@ class CookPlan {
     }
   }
 
-  /// 메뉴마다 몇 번 먹나 — 끼니별로 [days] 일을 고른 메뉴에 고르게 나눈다.
+  /// 고른 메뉴를 다 해 먹으면 모두 몇 끼인가.
+  int get meals => picks.values.fold(0, (s, n) => s + n);
+
+  /// [days] 일치로 맞춘 횟수 — 끼니마다 날을 고른 메뉴에 고르게 나눈다.
   /// 날보다 많이 골랐으면 한 번씩.
-  Map<String, int> get times {
-    final out = <String, int>{};
+  Map<String, int> spread(int days) {
+    final out = {...picks};
     for (final meal in Meal.values) {
-      final ids = picks.where((id) => kDishById[id]!.meal == meal).toList();
+      final ids =
+          picks.keys.where((id) => kDishById[id]!.meal == meal).toList();
       for (final (i, id) in ids.indexed) {
-        out[id] = ids.length >= days
-            ? 1
-            : days ~/ ids.length + (i < days % ids.length ? 1 : 0);
+        out[id] =
+            max(1, days ~/ ids.length + (i < days % ids.length ? 1 : 0));
       }
     }
     return out;
@@ -100,14 +107,13 @@ class CookPlan {
 
   /// 1명이 하루에 먹는 단백질(g) — 끼니마다 고른 메뉴의 평균을 더한다.
   double get proteinPerDay {
-    final n = times;
     var sum = 0.0;
     for (final meal in Meal.values) {
-      final ids = n.keys.where((id) => kDishById[id]!.meal == meal);
+      final ids = picks.keys.where((id) => kDishById[id]!.meal == meal);
       if (ids.isEmpty) continue;
       final total =
-          ids.fold(0.0, (s, id) => s + n[id]! * kDishById[id]!.protein);
-      sum += total / ids.fold(0, (s, id) => s + n[id]!);
+          ids.fold(0.0, (s, id) => s + picks[id]! * kDishById[id]!.protein);
+      sum += total / ids.fold(0, (s, id) => s + picks[id]!);
     }
     return sum;
   }
@@ -115,7 +121,7 @@ class CookPlan {
   /// 사야 할 재료 id 와 양. 양념은 0. [kIngredients] 순서.
   Map<String, double> get needs {
     final sum = <String, double>{};
-    times.forEach((id, n) {
+    picks.forEach((id, n) {
       kDishById[id]!.per1.forEach((ing, q) {
         sum[ing] = (sum[ing] ?? 0) + q * n * people;
       });
@@ -130,7 +136,7 @@ class CookPlan {
   String get listText {
     final left = needs.keys.where((id) => !have.contains(id)).toList();
     return [
-      '장볼 것 ($people명 $days일)',
+      '장볼 것 ($people명 $meals끼)',
       for (final shop in Shop.values)
         if (left.any((id) => kIngredients[id]!.shop == shop)) ...[
           '',
@@ -321,10 +327,17 @@ class CookController extends AsyncNotifier<CookPlan> {
     if (p != null) _set(f(p));
   }
 
+  /// 처음 고르면 한 번 해 먹는 것으로 담는다.
   void toggleDish(String id) => _edit((p) => p.copyWith(
-      picks: p.picks.contains(id)
-          ? (p.picks.where((x) => x != id).toList())
-          : [...p.picks, id]));
+      picks: p.picks.containsKey(id)
+          ? ({...p.picks}..remove(id))
+          : {...p.picks, id: 1}));
+
+  /// 그 메뉴만 [by] 번 더(음수면 덜) 해 먹는다. 한 번 밑으로는 안 내려간다.
+  void addTimes(String id, int by) => _edit((p) => p.copyWith(
+      picks: {...p.picks}..update(
+          id, (n) => (n + by).clamp(1, CookPlan.maxTimes),
+          ifAbsent: () => 1)));
 
   void toggleHave(String id) => _edit((p) => p.copyWith(
       have: p.have.contains(id)
@@ -332,16 +345,19 @@ class CookController extends AsyncNotifier<CookPlan> {
           : {...p.have, id}));
 
   void setPeople(int n) => _edit((p) => p.copyWith(people: n));
-  void setDays(int n) => _edit((p) => p.copyWith(days: n));
+
+  /// 고른 메뉴의 횟수를 모두 [n] 일치로 맞춘다.
+  void setDays(int n) => _edit((p) => p.copyWith(picks: p.spread(n)));
 
   /// 이미 고른 것은 두고 추천을 더한다.
-  void addStarter() => _edit((p) => p.copyWith(picks: [
+  void addStarter() => _edit((p) => p.copyWith(picks: {
         ...p.picks,
-        ...kStarter.where((id) => !p.picks.contains(id)),
-      ]));
+        for (final id in kStarter)
+          if (!p.picks.containsKey(id)) id: 1,
+      }));
 
   void clearHave() => _edit((p) => p.copyWith(have: const {}));
-  void clearAll() => _edit((p) => p.copyWith(picks: const [], have: const {}));
+  void clearAll() => _edit((p) => p.copyWith(picks: const {}, have: const {}));
 
   /// «되돌리기» — [old] 의 메뉴와 체크로.
   void restore(CookPlan old) =>
