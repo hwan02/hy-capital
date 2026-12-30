@@ -161,7 +161,10 @@ class _ShortsScreenState extends ConsumerState<ShortsScreen> {
       } finally {
         sync.polling = false;
       }
-      if (DateTime.now().difference(sync.started) > limit && t.isActive) {
+      // 맥이 받아서 돌고 있으면(실행 중) 끝날 때까지 기다린다 — 2026-12-30 Shorts 새로고침이 2분 15초 걸려
+      // 맥은 «완료»였는데 앱이 2분에 «맥이 응답 없음»을 띄웠다. 2분 한도는 맥이 아예 안 받을 때(대기)만.
+      final wait = sync.state == '실행 중' ? _deepLimit : limit;
+      if (DateTime.now().difference(sync.started) > wait && t.isActive) {
         t.cancel();
         sync.timer = null;
         if (mounted) {
