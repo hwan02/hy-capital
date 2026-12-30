@@ -36,8 +36,22 @@ class _MenuBrowserState extends ConsumerState<MenuBrowser> {
   bool _allChannels = false;
   int _pages = 1;
 
+  // 글꼴이 늦게 오면 Flutter 가 IntrinsicHeight 용 옛 글자 폭을 안 지워 카드가 잘린다.
+  // 글꼴이 바뀔 때 카드 줄을 새로 만든다(sale_calendar_view.dart 와 같다).
+  int _fontEpoch = 0;
+  void _onFonts() {
+    if (mounted) setState(() => _fontEpoch++);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_onFonts);
+  }
+
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_onFonts);
     _search.dispose();
     super.dispose();
   }
@@ -203,6 +217,7 @@ class _MenuBrowserState extends ConsumerState<MenuBrowser> {
   Widget _row(List<Dish> dishes, int cols) => Padding(
         padding: const EdgeInsets.only(bottom: _space),
         child: IntrinsicHeight(
+          key: ValueKey(_fontEpoch),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

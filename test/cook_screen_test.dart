@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodCall, MethodChannel;
+import 'package:flutter/services.dart' show JSONMessageCodec, MethodCall, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hy_capital/core/widgets/common.dart';
@@ -285,6 +285,16 @@ void main() {
     await tap(t, '냉동 블루베리');
     expect(find.text('1 / 3'), findsOneWidget);
     expect(gap('코스트코', '동네 마트'), offsetMoreOrLessEquals(list));
+  });
+
+  testWidgets('글꼴이 늦게 오면 카드 높이를 다시 잰다', (t) async {
+    await pump(t, 390);
+    final before = t.renderObject(source('rayburrito'));
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/system',
+        const JSONMessageCodec().encodeMessage({'type': 'fontsChange'}), (_) {});
+    await t.pumpAndSettle();
+    expect(t.renderObject(source('rayburrito')), isNot(same(before)));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('글자 버튼도 앱 글꼴을 쓴다', (t) async {
