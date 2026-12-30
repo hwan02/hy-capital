@@ -156,11 +156,15 @@ String buyText(String id, double need) {
   return '${_num((v / 100).ceil() / 10)}${unit == 'g' ? 'kg' : 'L'}';
 }
 
-/// 1인분 양 — 메뉴 줄에 적는다. 반 개, 4분의 1개는 분수로.
+/// 한 번 만들 때 쓰는 양. 반 개, 4분의 1개는 분수로.
 String portionText(String id, double q) {
   final i = kIngredients[id]!;
   if (i.unit.isEmpty) return i.name;
-  final n = switch (q) { 0.5 => '½', 0.25 => '¼', _ => _num(q) };
+  if (i.unit == 'g' || i.unit == 'ml') return '${i.name} ${_num(q)}${i.unit}';
+  if (q < 0.25) return '${i.name} 조금';
+  final whole = q.floor();
+  final part = switch (q - whole) { 0.25 => '¼', 0.5 => '½', 0.75 => '¾', _ => null };
+  final n = part == null ? _num(q) : '${whole == 0 ? '' : whole}$part';
   return '${i.name} $n${i.unit}';
 }
 
@@ -171,11 +175,9 @@ class CookStore {
 
   static const _bucket = 'knowledge';
 
-  String get _path {
-    final uid = _sb.auth.currentUser?.id;
-    if (uid == null) throw StateError('로그인이 필요해요');
-    return '$uid/settings/cooking.json';
-  }
+  String get _uid =>
+      _sb.auth.currentUser?.id ?? (throw StateError('로그인이 필요해요'));
+  String get _path => '$_uid/settings/cooking.json';
 
   /// 아직 저장한 적이 없으면 null. 못 읽은 것은 던진다 — 빈 목록으로 알고 덮어쓰지 않게.
   Future<String?> read() async {
@@ -193,10 +195,48 @@ class CookStore {
       _path, utf8.encode(body),
       fileOptions: const FileOptions(
           upsert: true, contentType: 'application/json', cacheControl: '0'));
+
+  /// 비공개 폴더에 둔 사진들의 주소. 없는 파일은 빠진다.
+  Future<Map<String, String>> photoUrls(
+      List<String> files, Duration life) async {
+    final uid = _uid;
+    final signed = await _sb.storage.from(_bucket).createSignedUrlsResult(
+        [for (final f in files) '$uid/$f'], life.inSeconds);
+    return {
+      for (final r in signed)
+        if (r is SignedUrlSuccess) r.path.substring(uid.length + 1): r.signedUrl
+    };
+  }
 }
 
 final cookStoreProvider =
     Provider<CookStore>((ref) => CookStore(ref.watch(supabaseProvider)));
+
+/// 비공개 폴더에 둔 완성 사진의 주소 — [Dish.photo] 로 찾는다.
+///
+/// 받을 때마다 주소가 달라져 브라우저가 사진을 또 내려받는다. 그래서 한 번 받은
+/// 주소를 이 기기에 두고, 끝나기 하루 전이거나 새 사진이 생겼을 때만 다시 받는다.
+final cookPhotosProvider = FutureProvider<Map<String, String>>((ref) async {
+  const key = 'hy.cook.photos', life = Duration(days: 30);
+  final store = ref.watch(cookStoreProvider);
+  final files = [
+    for (final d in kDishes)
+      if (d.isPrivatePhoto) d.photo
+  ];
+  final prefs = await SharedPreferences.getInstance();
+  final now = DateTime.now().millisecondsSinceEpoch;
+  try {
+    final m = jsonDecode(prefs.getString(key) ?? '') as Map<String, dynamic>;
+    final urls = (m['urls'] as Map).cast<String, String>();
+    if ((m['until'] as num) > now && files.every(urls.containsKey)) return urls;
+  } catch (_) {
+    // 처음이거나 깨졌으면 새로 받는다.
+  }
+  final urls = await store.photoUrls(files, life);
+  final until = now + (life - const Duration(days: 1)).inMilliseconds;
+  prefs.setString(key, jsonEncode({'until': until, 'urls': urls})).ignore();
+  return urls;
+});
 
 /// 화면을 떠나면 버리고, 다시 들어오면 계정에서 새로 읽는다.
 final cookProvider = AsyncNotifierProvider.autoDispose<CookController, CookPlan>(

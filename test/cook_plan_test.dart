@@ -25,6 +25,18 @@ class FakeStore implements CookStore {
     writes.add(b);
     body = b;
   }
+
+  int photoCalls = 0;
+  Set<String> missing = {};
+
+  @override
+  Future<Map<String, String>> photoUrls(List<String> files, Duration life) async {
+    photoCalls++;
+    return {
+      for (final f in files)
+        if (!missing.contains(f)) f: 'https://photo.test/$f?$photoCalls'
+    };
+  }
 }
 
 ProviderContainer open(FakeStore s) {
@@ -64,17 +76,49 @@ void main() {
       expect(words.contains('오트'), isFalse);
       expect(words.contains('·'), isFalse);
     });
-    test('만드는 메뉴에는 레시피 주소가 있고, 그냥 먹는 것에는 없다', () {
-      const ready = {'proteindrink', 'yogurtberry', 'applenuts'};
-      expect({for (final d in kDishes) if (d.recipe == null) d.id}, ready);
-      final urls = [for (final d in kDishes) ?d.recipe];
-      expect(urls.toSet().length, urls.length, reason: '같은 주소를 두 번 썼다');
-      for (final u in urls) {
-        final uri = Uri.parse(u);
-        expect(uri.scheme, 'https');
-        // 인스타는 로그인 창이 화면을 가려 바로 볼 수 없다.
-        expect(uri.host, isNot(contains('instagram')));
+    test('메뉴마다 채널, 레시피 주소, 완성 사진이 있다', () {
+      for (final d in kDishes) {
+        expect(kChannels, contains(d.by), reason: d.name);
+        final uri = Uri.parse(d.url);
+        expect(uri.scheme, 'https', reason: d.name);
+        // 채널 이름과 여는 곳이 어긋나지 않게.
+        expect(
+            uri.host,
+            switch (d.by) {
+              kMangae => 'www.10000recipe.com',
+              kRaybang => 'www.youtube.com',
+              _ => 'www.instagram.com',
+            },
+            reason: d.name);
+        expect(d.isVideo, d.by != kMangae, reason: d.name);
+        // 남의 영상 화면은 저장소에 넣지 않고 비공개 폴더의 파일 이름만 적는다.
+        if (d.isVideo) {
+          expect(d.photo, 'cook/${d.id}.jpg');
+        } else {
+          expect(d.photo, startsWith('https://'));
+        }
       }
+      expect({for (final d in kDishes) d.url}.length, kDishes.length, reason: '같은 주소를 두 번 썼다');
+      expect({for (final d in kDishes) d.photo}.length, kDishes.length, reason: '같은 사진을 두 번 썼다');
+    });
+    test('메뉴가 없는 채널은 고르는 칩에 나오지 않는다', () {
+      expect({for (final d in kDishes) d.by}, kChannels.keys.toSet());
+    });
+    test('이름, 재료, 채널, 계정으로 찾는다', () {
+      Set<String> find(String q) => {for (final d in kDishes) if (d.matches(q)) d.id};
+      expect(find(''), hasLength(kDishes.length));
+      expect(find('  '), hasLength(kDishes.length));
+      expect(find('하몽'), {'persimmon'});
+      expect(find('현미 볶음밥'), {'raybeefrice', 'beefrice', 'shrimprice'}); // 이름과 재료에 나뉘어 있어도
+      expect(find('연어 요거트'), {'salmonopen', 'salmonsand'}); // 둘 다 든 것
+      expect(find('훈제 연어'), find('훈제연어')); // 띄어 써도 같다
+      final thursday = {for (final d in kDishes) if (d.by == kThursday) d.id};
+      expect(find('목요식당'), thursday);
+      expect(find('ThursdayKitchen'), thursday);
+      expect(find('aera'), {'pumpkinsand'});
+      expect(find('오트밀'), isEmpty);
+      // 이름 끝과 재료 앞이 이어 붙어 엉뚱하게 걸리지 않는다.
+      expect(find('볶음밥레이방'), isEmpty);
     });
 
     test('안 쓰는 재료가 없다', () {
@@ -125,6 +169,12 @@ void main() {
       expect(buyText('onion', 0.1 * 30), '3개'); // 3.0000000000000004
       expect(portionText('avocado', 0.5), '아보카도 ½개');
       expect(portionText('egg', 2), '달걀 2개');
+      expect(portionText('bread', 1.5), '통밀식빵 1½장');
+      expect(portionText('onion', 0.25 * 3), '양파 ¾개');
+      expect(portionText('onion', 0.1), '양파 조금');
+      expect(portionText('onion', 0.1 * 4), '양파 0.4개');
+      expect(portionText('beef', 240), '소고기 불고기감 240g');
+      expect(portionText('oil', 0), '올리브유');
     });
     test('장볼 것은 재료 순서대로, 양념은 맨 뒤', () {
       final shops = const CookPlan(picks: kStarter).needs.keys.map((id) => kIngredients[id]!.shop.index).toList();
@@ -147,6 +197,42 @@ void main() {
     expect(old.have, isEmpty);
     expect(CookPlan.decode('{깨짐'), isNull);
     expect(CookPlan.decode(null), isNull);
+  });
+
+  group('사진 주소', () {
+    final files = {for (final d in kDishes) if (d.isPrivatePhoto) d.photo};
+    Future<Map<String, String>> load(FakeStore s) => open(s).read(cookPhotosProvider.future);
+
+    test('한 번 받으면 이 기기에 두고, 다시 열어도 같은 주소를 쓴다', () async {
+      final s = FakeStore();
+      final first = await load(s);
+      expect(first.keys.toSet(), files);
+      expect(await load(s), first);
+      expect(s.photoCalls, 1);
+    });
+    test('끝날 때가 됐거나 새 사진이 생기면 다시 받는다', () async {
+      final s = FakeStore();
+      await load(s);
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('hy.cook.photos')!;
+      final until = RegExp(r'"until":(\d+)').firstMatch(saved)![1]!;
+      final days = Duration(milliseconds: int.parse(until) - DateTime.now().millisecondsSinceEpoch).inHours / 24;
+      expect(days, closeTo(29, 0.1)); // 30일짜리를 하루 앞서 바꾼다
+      await prefs.setString('hy.cook.photos', saved.replaceFirst(until, '1000'));
+      await load(s);
+      expect(s.photoCalls, 2);
+
+      s.missing = {files.first}; // 아직 안 올린 사진
+      await prefs.remove('hy.cook.photos');
+      expect(await load(s), isNot(contains(files.first)));
+      s.missing = {};
+      expect(await load(s), contains(files.first));
+      expect(s.photoCalls, 4);
+    });
+    test('적어 둔 것이 깨졌으면 새로 받는다', () async {
+      SharedPreferences.setMockInitialValues({'hy.cook.photos': '{깨짐'});
+      expect((await load(FakeStore())).keys.toSet(), files);
+    });
   });
 
   group('저장', () {

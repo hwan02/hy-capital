@@ -1,46 +1,138 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hy_capital/core/widgets/common.dart';
 import 'package:hy_capital/features/cooking/cook_plan.dart';
 import 'package:hy_capital/features/cooking/cook_screen.dart';
+import 'package:hy_capital/features/cooking/cook_widgets.dart';
+import 'package:hy_capital/features/cooking/menu_browser.dart';
 import 'package:hy_capital/features/cooking/menu_data.dart';
 import 'package:hy_capital/features/shell/modules.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeStore implements CookStore {
   String? body;
+  bool writeFails = false;
   FakeStore([this.body]);
   @override
   Future<String?> read() async => body;
   @override
-  Future<void> write(String b) async => body = b;
+  Future<void> write(String b) async {
+    if (writeFails) throw Exception('오프라인');
+    body = b;
+  }
+
+  @override
+  Future<Map<String, String>> photoUrls(List<String> files, Duration life) async =>
+      {for (final f in files) f: 'https://photo.test/$f'};
 }
 
-Future<FakeStore> pump(WidgetTester t, double w, {CookPlan? plan}) async {
+/// 어떤 사진 주소든 1×1 그림을 준다 — 테스트 환경은 모든 주소에 400 을 준다.
+class FakePhotos extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _Client();
+}
+
+class _Client extends Fake implements HttpClient {
+  @override
+  bool autoUncompress = true;
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _Request();
+}
+
+class _Request extends Fake implements HttpClientRequest {
+  @override
+  Future<HttpClientResponse> close() async => _Response();
+}
+
+class _Response extends Fake implements HttpClientResponse {
+  static final _png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+  @override
+  int get statusCode => 200;
+  @override
+  int get contentLength => _png.length;
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+  @override
+  StreamSubscription<List<int>> listen(void Function(List<int> event)? onData,
+          {Function? onError, void Function()? onDone, bool? cancelOnError}) =>
+      Stream.value(_png).listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+}
+
+Future<FakeStore> pump(WidgetTester t, double w,
+    {CookPlan? plan, Widget screen = const CookScreen()}) async {
   SharedPreferences.setMockInitialValues({});
   t.view.physicalSize = Size(w, 900);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
+  await t.pumpWidget(const SizedBox());
   final s = FakeStore(plan?.encode());
   await t.pumpWidget(ProviderScope(
     overrides: [cookStoreProvider.overrideWithValue(s)],
-    child: const MaterialApp(home: Scaffold(body: CookScreen())),
+    child: MaterialApp(home: Scaffold(body: screen)),
   ));
   await t.pumpAndSettle();
   return s;
 }
 
-Future<void> tap(WidgetTester t, String text) async {
-  await t.ensureVisible(find.text(text).first);
+Future<void> tapOn(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
   await t.pumpAndSettle();
-  await t.tap(find.text(text).first);
+  await t.tap(f);
   await t.pumpAndSettle(CookController.saveDelay + const Duration(milliseconds: 50));
+}
+
+Finder named(String dish) =>
+    find.byWidgetPredicate((w) => w is DishName && w.name == dish);
+
+Future<void> tap(WidgetTester t, String text) {
+  final f = find.text(text);
+  return tapOn(t, (f.evaluate().isEmpty ? named(text) : f).first);
+}
+
+Future<void> search(WidgetTester t, String q) async {
+  await t.enterText(find.byType(TextField), q);
+  await t.pumpAndSettle();
+}
+
+/// 지금 화면에 나온 메뉴 id, 나온 순서대로.
+List<String> shown(WidgetTester t) =>
+    [for (final w in t.widgetList<DishSource>(find.byType(DishSource))) w.dish.id];
+
+Finder source(String id) =>
+    find.byWidgetPredicate((w) => w is DishSource && w.dish.id == id);
+
+List<String> ids(bool Function(Dish d) test) =>
+    [for (final m in Meal.values) for (final d in kDishes) if (d.meal == m && test(d)) d.id];
+
+/// 누른 링크를 모은다.
+List<String> catchLinks(WidgetTester t) {
+  final opened = <String>[];
+  const channel = MethodChannel('plugins.flutter.io/url_launcher');
+  final m = t.binding.defaultBinaryMessenger;
+  m.setMockMethodCallHandler(channel, (MethodCall c) async {
+    opened.add((c.arguments as Map)['url'] as String);
+    return true;
+  });
+  addTearDown(() => m.setMockMethodCallHandler(channel, null));
+  return opened;
 }
 
 final _dot = find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('·'));
 
 void main() {
+  setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = FakePhotos();
+  });
+
   test('사이드 메뉴에 보이고 화면과 색이 같다', () {
     final m = kModules.singleWhere((m) => m.path == '/cook');
     expect((m.label, m.color, m.hidden), ('요리', kCookColor, false));
@@ -54,43 +146,57 @@ void main() {
           days: 14,
           people: 4,
           at: 1);
-      await pump(t, w, plan: all);
-      expect(t.takeException(), isNull);
-      expect(find.text('코스트코'), findsOneWidget); // 폰도 고른 것이 있으면 장볼 것부터
-      expect(_dot, findsNothing);
-      if (w < 1100) {
-        await tap(t, '메뉴');
+      void ok() {
         expect(t.takeException(), isNull);
-        expect(find.text('아침'), findsOneWidget);
         expect(_dot, findsNothing);
+      }
+
+      await pump(t, w, plan: all);
+      ok();
+      expect(find.text('코스트코'), findsOneWidget); // 폰도 살 것이 있으면 장볼 것부터
+      await tap(t, '4명 14일');
+      ok();
+      await tap(t, '고른 것 ${kDishes.length}');
+      ok();
+      expect(find.text('1명 하루 단백질'), findsOneWidget);
+      if (w < 1100) await tap(t, '메뉴');
+      await tap(t, '채널 ${kChannels.length - 3}개 더');
+      ok();
+      for (final m in Meal.values) {
+        await tap(t, m.label);
+        ok();
       }
     });
   }
 
   testWidgets('PC — 누르면 오른쪽에 장볼 것이 바로 나오고 저장된다', (t) async {
     final s = await pump(t, 1440);
-    expect(find.text('메뉴를 누르면 장볼 것이 나와요'), findsOneWidget);
+    expect(find.text('메뉴를 고르면 장볼 것이 나와요'), findsOneWidget);
+    await tap(t, '저녁');
     await tap(t, '소고기 현미볶음밥');
-    expect(find.text('7회'), findsOneWidget);
     expect(find.text('1.7kg'), findsOneWidget); // 120g × 7 × 2명 = 1,680g
     expect(find.text('14공기'), findsOneWidget);
     expect(find.text('쌀 1.2kg'), findsOneWidget);
     await tap(t, '소고기 버섯덮밥');
-    expect(find.text('4회'), findsOneWidget);
-    expect(find.text('3회'), findsOneWidget);
+    await tap(t, '2명 7일');
     await tap(t, '4명');
     expect(find.text('28공기'), findsOneWidget);
+    await tap(t, '고른 것 2');
+    expect(find.text('4회'), findsOneWidget);
+    expect(find.text('3회'), findsOneWidget);
     expect(CookPlan.decode(s.body)!.picks, ['beefrice', 'beefmushroom']);
-    await tap(t, '소고기 현미볶음밥'); // 다시 누르면 빠진다
+    await tap(t, '소고기 현미볶음밥'); // 왼쪽 카드를 다시 누르면 빠진다
     expect(CookPlan.decode(s.body)!.picks, ['beefmushroom']);
   });
 
   testWidgets('폰 — 고르면 아래 버튼으로 장볼 것을 보고, 담으면 개수가 준다', (t) async {
     final s = await pump(t, 390);
     expect(find.byType(FloatingActionButton).hitTestable(), findsNothing);
+    await tap(t, '간식');
     await tap(t, '삶은 달걀');
     await tap(t, '단백질 음료');
-    expect(find.text('아침'), findsOneWidget); // 첫 메뉴를 눌러도 화면이 넘어가지 않는다
+    expect(find.text('검색'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget); // 골라도 화면이 넘어가지 않는다
     await t.tap(find.widgetWithText(FloatingActionButton, '장볼 것 2'));
     await t.pumpAndSettle();
     expect(find.text('0 / 2'), findsOneWidget);
@@ -103,98 +209,278 @@ void main() {
     expect(find.text('체크 지우기'), findsNothing);
   });
 
-  testWidgets('고르거나 체크해도 아래 줄이 밀리지 않는다', (t) async {
+  testWidgets('고르거나 체크해도 다른 줄이 밀리지 않는다', (t) async {
     await pump(t, 390);
-    double gap(String a, String b) =>
-        t.getTopLeft(find.text(b)).dy - t.getTopLeft(find.text(a)).dy;
+    Offset at(String s) => t.getTopLeft(find.text(s).last);
+    Offset gap(String a, String b) => at(b) - at(a);
     final menu = gap('아침', '저녁');
-    await tap(t, '달걀 치즈 부리또');
-    expect(gap('아침', '저녁'), moreOrLessEquals(menu));
+    await tap(t, '요거트 스무디볼');
+    expect(gap('아침', '저녁'), offsetMoreOrLessEquals(menu));
     await tap(t, '장볼 것 4');
     final list = gap('코스트코', '동네 마트');
-    await tap(t, '모차렐라 치즈');
+    await tap(t, '냉동 블루베리');
     expect(find.text('1 / 3'), findsOneWidget);
-    expect(gap('코스트코', '동네 마트'), moreOrLessEquals(list));
+    expect(gap('코스트코', '동네 마트'), offsetMoreOrLessEquals(list));
   });
 
   testWidgets('글자 버튼도 앱 글꼴을 쓴다', (t) async {
     await pump(t, 1440);
     String? font(String s) =>
         DefaultTextStyle.of(t.element(find.text(s))).style.fontFamily;
-    expect(font('달걀 치즈 부리또'), isNotNull);
-    expect(font('추천 4끼 담기'), font('달걀 치즈 부리또'));
+    expect(font('스무디볼'), isNotNull);
+    expect(font('추천 4끼 담기'), font('스무디볼'));
   });
 
-  testWidgets('레시피를 누르면 그 메뉴의 주소가 열리고, 고른 것은 그대로다', (t) async {
-    final opened = <String>[];
-    const channel = MethodChannel('plugins.flutter.io/url_launcher');
-    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
-        (MethodCall c) async {
-      opened.add((c.arguments as Map)['url'] as String);
-      return true;
+  group('채널과 검색', () {
+    testWidgets('채널을 고르면 그 채널 것만 나오고, 다시 누르면 다 나온다', (t) async {
+      for (final w in [360.0, 1440.0]) {
+        await pump(t, w);
+        final all = shown(t);
+        for (final name in [kThursday, kRaybang]) {
+          await tapOn(t, find.widgetWithText(ChoicePill, name));
+          expect(shown(t), ids((d) => d.by == name));
+        }
+        await tapOn(t, find.widgetWithText(ChoicePill, kRaybang));
+        expect(shown(t), all);
+        await tapOn(t, find.widgetWithText(ChoicePill, kMangae));
+        await tap(t, '모든 채널');
+        expect(shown(t), all);
+      }
     });
-    addTearDown(() => t.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null));
+
+    testWidgets('접힌 채널을 펴서 고르면 다시 접히고, 고른 채널은 남아 보인다', (t) async {
+      await pump(t, 390);
+      Finder chip(String s) => find.widgetWithText(ChoicePill, s);
+      expect(chip('박민혁셰프'), findsNothing);
+      await tap(t, '채널 ${kChannels.length - 3}개 더');
+      for (final name in kChannels.keys) {
+        expect(chip(name), findsOneWidget);
+      }
+      await tapOn(t, chip('박민혁셰프'));
+      expect(shown(t), ['burratasalad']);
+      expect(chip('박민혁셰프'), findsOneWidget);
+      expect(chip('희원홈'), findsNothing);
+      await tap(t, '채널 ${kChannels.length - 4}개 더');
+      await tap(t, '접기');
+      expect(chip('희원홈'), findsNothing);
+    });
+
+    testWidgets('끼니, 채널, 검색을 함께 쓰고, 없으면 한 번에 지운다', (t) async {
+      await pump(t, 390);
+      final all = shown(t);
+      await search(t, '하몽');
+      expect(shown(t), ['persimmon']);
+      await tap(t, '아침');
+      expect(find.text('맞는 메뉴가 없어요'), findsOneWidget);
+      await tap(t, '조건 지우기');
+      expect(shown(t), all);
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+
+      await tapOn(t, find.widgetWithText(ChoicePill, kThursday));
+      await tap(t, '점심');
+      expect(shown(t), ids((d) => d.by == kThursday && d.meal == Meal.lunch));
+      await search(t, '감');
+      expect(shown(t), ['persimmon']);
+      await tapOn(t, find.byTooltip('지우기'));
+      expect(shown(t), hasLength(2));
+    });
+
+    testWidgets('폰 — 다른 탭에 다녀와도 고르던 채널과 검색이 그대로다', (t) async {
+      await pump(t, 390);
+      await tapOn(t, find.widgetWithText(ChoicePill, kThursday));
+      await search(t, '당근');
+      expect(shown(t), ['carrotegg', 'carrotsand']);
+      await tap(t, '장볼 것 0');
+      expect(find.byType(TextField), findsNothing);
+      await tap(t, '메뉴');
+      expect(shown(t), ['carrotegg', 'carrotsand']);
+      expect(find.text('당근'), findsOneWidget);
+    });
+  });
+
+  group('메뉴가 많이 늘어도', () {
+    final many = [
+      for (var i = 0; i < 15; i++)
+        for (final d in kDishes)
+          Dish('${d.id}$i', d.meal, '${d.name} $i', d.minutes, d.per1,
+              by: d.by, url: d.url, photo: d.photo),
+    ];
+    int count(Meal m) => many.where((d) => d.meal == m).length;
+    Widget page(List<Dish> dishes) => SingleChildScrollView(
+        child: MenuBrowser(picks: const [], dishes: dishes));
+
+    for (final (w, few, page1) in [(362.0, 4, 12), (640.0, 6, 18), (760.0, 4, 16), (1000.0, 5, 20)]) {
+      testWidgets('폭 $w — 처음 화면 길이가 같고, 끼니를 열면 조금씩 나온다', (t) async {
+        await pump(t, w, screen: page(kDishes));
+        final before = t.getSize(find.byType(MenuBrowser)).height;
+        await pump(t, w, screen: page(many));
+        expect(shown(t), hasLength(few * Meal.values.length));
+        expect(t.getSize(find.byType(MenuBrowser)).height,
+            moreOrLessEquals(before, epsilon: 60)); // 이름이 길어 한 줄 는 것만큼
+
+        await tap(t, '${count(Meal.lunch)}개 모두 보기');
+        expect(shown(t), hasLength(page1));
+        expect(shown(t), everyElement(isIn([for (final d in many) if (d.meal == Meal.lunch) d.id])));
+        await tap(t, '더 보기 (${count(Meal.lunch) - page1}개 남음)');
+        expect(shown(t), hasLength(page1 * 2));
+        // 조건을 바꾸면 처음부터 다시 조금씩.
+        await tapOn(t, find.widgetWithText(ChoicePill, kMangae));
+        expect(shown(t), hasLength(page1));
+        await tap(t, '전체');
+        expect(shown(t).length, lessThanOrEqualTo(few * Meal.values.length));
+      });
+    }
+
+    testWidgets('아래쪽에서 모두 보기를 누르면 그 끼니 처음으로 올라간다', (t) async {
+      await pump(t, 362, screen: page(many));
+      await tapOn(t, find.textContaining('모두 보기').last);
+      expect(t.getTopLeft(find.byType(TextField)).dy, inInclusiveRange(0, 60));
+      expect(find.widgetWithText(SectionHeader, '저녁'), findsOneWidget);
+      expect(find.widgetWithText(SectionHeader, '아침'), findsNothing);
+    });
+
+    testWidgets('마지막까지 열면 빠진 메뉴가 없다', (t) async {
+      await pump(t, 390);
+      final seen = <String>[];
+      for (final m in Meal.values) {
+        await tapOn(t, find.widgetWithText(ChoicePill, m.label));
+        final more = find.textContaining('더 보기');
+        while (more.evaluate().isNotEmpty) {
+          await tapOn(t, more);
+        }
+        seen.addAll(shown(t));
+      }
+      expect(seen, ids((_) => true));
+    });
+  });
+
+  testWidgets('카드 아래 채널 이름을 누르면 그 레시피가 열리고, 고른 것은 그대로다', (t) async {
+    final opened = catchLinks(t);
     for (final w in [360.0, 1440.0]) {
       opened.clear();
       final s = await pump(t, w);
-      final cooked = kDishes.where((d) => d.recipe != null).toList();
-      expect(find.text('레시피'), findsNWidgets(cooked.length));
-      // 화면 순서가 폭마다 달라, 메뉴 이름과 같은 줄에 있는 것을 누른다.
-      for (final d in cooked) {
-        final row = find
-            .ancestor(of: find.text(d.name), matching: find.byType(Material))
-            .first;
-        final link = find.descendant(of: row, matching: find.text('레시피'));
-        await t.ensureVisible(link);
-        await t.pumpAndSettle();
-        await t.tap(link);
-        await t.pump();
+      final want = <String>[];
+      for (final m in Meal.values) {
+        await tapOn(t, find.widgetWithText(ChoicePill, m.label));
+        final more = find.textContaining('더 보기');
+        while (more.evaluate().isNotEmpty) {
+          await tapOn(t, more);
+        }
+        for (final d in kDishes.where((d) => d.meal == m)) {
+          expect(find.descendant(of: source(d.id), matching: find.text(d.by)), findsOneWidget);
+          await t.ensureVisible(source(d.id));
+          await t.pumpAndSettle();
+          // 글자를 빗나가 줄 오른쪽 끝을 눌러도 레시피다.
+          final r = t.getRect(source(d.id));
+          await t.tapAt(d.per1.length.isEven ? r.centerRight : r.centerLeft + const Offset(4, 0));
+          await t.pump();
+          want.add(d.url);
+        }
       }
-      expect(opened, [for (final d in cooked) d.recipe]);
-      // 글자를 살짝 빗나가 시간 쪽을 눌러도 레시피다.
-      final burrito = find
-          .ancestor(
-              of: find.text('달걀 치즈 부리또'), matching: find.byType(Material))
-          .first;
-      final time = find.descendant(of: burrito, matching: find.text('10분'));
-      await t.ensureVisible(time);
-      await t.pumpAndSettle();
-      await t.tap(time);
       await t.pumpAndSettle(CookController.saveDelay * 2);
-      expect(opened.last, kDishById['burrito']!.recipe);
+      expect(opened, want);
+      expect(want.toSet(), {for (final d in kDishes) d.url});
       expect(s.body, isNull); // 아무것도 고르지 않았다
     }
   });
 
-  testWidgets('폰 — 다 샀으면 메뉴부터 열린다', (t) async {
-    const plan = CookPlan(picks: ['boiledegg', 'proteindrink'], at: 1);
-    await pump(t, 390, plan: plan.copyWith(have: {'egg'}));
-    expect(find.text('코스트코'), findsOneWidget);
-    await t.pumpWidget(const SizedBox());
-    await pump(t, 390, plan: plan.copyWith(have: {'egg', 'shake'}));
-    expect(find.text('코스트코'), findsNothing);
-    expect(find.text('아침'), findsOneWidget);
+  testWidgets('완성 사진 — 만개의레시피는 그 주소, 나머지는 비공개 폴더 주소로', (t) async {
+    await pump(t, 1440);
+    String url(String id) {
+      final photo = find.byWidgetPredicate((w) => w is DishPhoto && w.dish.id == id);
+      final image = t.widget<Image>(find.descendant(of: photo, matching: find.byType(Image)));
+      return (image.image as NetworkImage).url;
+    }
+
+    expect(url('rayburrito'), 'https://photo.test/cook/rayburrito.jpg');
+    expect(url('smoothiebowl'), kDishById['smoothiebowl']!.photo);
+    expect(find.byType(DishPhoto), findsNWidgets(shown(t).length));
   });
 
-  testWidgets('비우면 되돌릴 수 있다', (t) async {
-    final s = await pump(t, 1440);
-    await tap(t, '추천 4끼 담기');
-    expect(CookPlan.decode(s.body)!.picks, kStarter);
-    expect(find.text('추천 4끼 담기'), findsNothing);
-    await tap(t, '비우기');
-    expect(CookPlan.decode(s.body)!.picks, isEmpty);
-    await tap(t, '되돌리기');
-    expect(CookPlan.decode(s.body)!.picks, kStarter);
+  group('고른 것', () {
+    const plan = CookPlan(
+        picks: ['raybeefrice', 'rayburrito', 'frenchtoast'],
+        have: {'steak', 'rice', 'tortilla', 'egg', 'mozzarella', 'mushroom', 'bread', 'milk', 'strawberry'},
+        at: 1);
+
+    testWidgets('폰 — 다 샀으면 고른 것부터 열리고, 누르면 레시피가 열린다', (t) async {
+      final opened = catchLinks(t);
+      final s = await pump(t, 390, plan: plan);
+      expect(shown(t), ['rayburrito', 'frenchtoast', 'raybeefrice']); // 끼니 순서
+      expect(find.text('7회'), findsNWidgets(3));
+      expect(find.textContaining('통밀식빵 3장'), findsOneWidget); // 1½장 × 2명
+      expect(find.textContaining('소고기 치맛살 300g'), findsOneWidget);
+      await tap(t, '치맛살 현미볶음밥');
+      expect(opened, [kDishById['raybeefrice']!.url]);
+      expect(s.body, plan.encode());
+    });
+
+    testWidgets('하나를 빼거나 비워도 되돌릴 수 있다', (t) async {
+      for (final w in [390.0, 1440.0]) {
+        final s = await pump(t, w, plan: plan);
+        CookPlan saved() => CookPlan.decode(s.body)!;
+        void same() {
+          expect(saved().picks, plan.picks);
+          expect(saved().have, plan.have);
+        }
+
+        await tapOn(t, find.byTooltip('빼기').first);
+        expect(saved().picks, ['raybeefrice', 'frenchtoast']);
+        await tap(t, '되돌리기');
+        same();
+        await tap(t, '비우기');
+        expect(saved().picks, isEmpty);
+        expect(saved().have, isEmpty);
+        expect(find.text('아직 고른 메뉴가 없어요'), findsOneWidget);
+        await tap(t, '되돌리기');
+        same();
+      }
+    });
+
+    testWidgets('비어 있으면 추천으로 채울 수 있다', (t) async {
+      for (final (w, tab) in [(390.0, '고른 것 0'), (390.0, '장볼 것 0'), (1440.0, '장볼 것 0')]) {
+        final s = await pump(t, w);
+        await tap(t, tab);
+        await tap(t, '추천 4끼 담기');
+        expect(CookPlan.decode(s.body)!.picks, kStarter);
+        expect(find.text('추천 4끼 담기'), findsNothing);
+      }
+    });
+  });
+
+  testWidgets('폰 — 아무것도 안 골랐으면 메뉴부터 열린다', (t) async {
+    await pump(t, 390);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('폰 — 장볼 것만 볼 때는 메뉴 사진을 받지 않는다', (t) async {
+    await pump(t, 390, plan: const CookPlan(picks: ['burrito'], at: 1));
+    expect(find.byType(DishPhoto, skipOffstage: false), findsNothing);
+    await tap(t, '메뉴');
+    expect(find.byType(DishPhoto), findsWidgets);
+  });
+
+  testWidgets('저장하지 못하면 알리고, 누르면 다시 저장한다', (t) async {
+    final s = await pump(t, 390)..writeFails = true;
+    expect(find.text('다시 저장'), findsNothing);
+    await tap(t, '요거트 스무디볼');
+    expect(find.text('다시 저장'), findsOneWidget);
+    s.writeFails = false;
+    await tap(t, '다시 저장');
+    expect(find.text('다시 저장'), findsNothing);
+    expect(CookPlan.decode(s.body)!.picks, ['smoothiebowl']);
   });
 
   testWidgets('글자를 크게 해도 폰에서 넘치지 않는다', (t) async {
     t.platformDispatcher.textScaleFactorTestValue = 1.4;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-    await pump(t, 360,
-        plan: const CookPlan(picks: kStarter, have: {'egg'}, at: 1));
-    expect(t.takeException(), isNull);
-    await tap(t, '메뉴');
-    expect(t.takeException(), isNull);
+    for (final w in [320.0, 360.0]) {
+      await pump(t, w, plan: const CookPlan(picks: kStarter, have: {'egg'}, at: 1));
+      expect(t.takeException(), isNull);
+      for (final tab in ['고른 것 8', '메뉴', '아침']) {
+        await tap(t, tab);
+        expect(t.takeException(), isNull);
+      }
+    }
   });
 }
