@@ -86,7 +86,7 @@ void main() {
             uri.host,
             switch (d.by) {
               kMangae => 'www.10000recipe.com',
-              kRaybang => 'www.youtube.com',
+              kRaybang => anyOf('www.youtube.com', 'www.instagram.com'),
               _ => 'www.instagram.com',
             },
             reason: d.name);

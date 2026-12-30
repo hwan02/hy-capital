@@ -236,10 +236,20 @@ void main() {
       for (final w in [360.0, 1440.0]) {
         await pump(t, w);
         final all = shown(t);
+        final few = all.length ~/ Meal.values.length; // 처음 화면에 끼니마다 나오는 수
         for (final name in [kThursday, kRaybang]) {
           await tapOn(t, find.widgetWithText(ChoicePill, name));
-          expect(shown(t), ids((d) => d.by == name));
+          expect(shown(t), [
+            for (final m in Meal.values)
+              ...ids((d) => d.by == name && d.meal == m).take(few)
+          ]);
         }
+        // 많은 끼니는 열면 그 채널 것이 다 나온다.
+        final snacks = ids((d) => d.by == kRaybang && d.meal == Meal.snack);
+        expect(snacks.length, greaterThan(few));
+        await tap(t, '${snacks.length}개 모두 보기');
+        expect(shown(t), snacks);
+        await tap(t, '전체');
         await tapOn(t, find.widgetWithText(ChoicePill, kRaybang));
         expect(shown(t), all);
         await tapOn(t, find.widgetWithText(ChoicePill, kMangae));
