@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hy_capital/features/cooking/cook_plan.dart';
@@ -122,6 +123,58 @@ void main() {
         DefaultTextStyle.of(t.element(find.text(s))).style.fontFamily;
     expect(font('달걀 치즈 부리또'), isNotNull);
     expect(font('추천 4끼 담기'), font('달걀 치즈 부리또'));
+  });
+
+  testWidgets('레시피를 누르면 그 메뉴의 주소가 열리고, 고른 것은 그대로다', (t) async {
+    final opened = <String>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (MethodCall c) async {
+      opened.add((c.arguments as Map)['url'] as String);
+      return true;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    for (final w in [360.0, 1440.0]) {
+      opened.clear();
+      final s = await pump(t, w);
+      final cooked = kDishes.where((d) => d.recipe != null).toList();
+      expect(find.text('레시피'), findsNWidgets(cooked.length));
+      // 화면 순서가 폭마다 달라, 메뉴 이름과 같은 줄에 있는 것을 누른다.
+      for (final d in cooked) {
+        final row = find
+            .ancestor(of: find.text(d.name), matching: find.byType(Material))
+            .first;
+        final link = find.descendant(of: row, matching: find.text('레시피'));
+        await t.ensureVisible(link);
+        await t.pumpAndSettle();
+        await t.tap(link);
+        await t.pump();
+      }
+      expect(opened, [for (final d in cooked) d.recipe]);
+      // 글자를 살짝 빗나가 시간 쪽을 눌러도 레시피다.
+      final burrito = find
+          .ancestor(
+              of: find.text('달걀 치즈 부리또'), matching: find.byType(Material))
+          .first;
+      final time = find.descendant(of: burrito, matching: find.text('10분'));
+      await t.ensureVisible(time);
+      await t.pumpAndSettle();
+      await t.tap(time);
+      await t.pumpAndSettle(CookController.saveDelay * 2);
+      expect(opened.last, kDishById['burrito']!.recipe);
+      expect(s.body, isNull); // 아무것도 고르지 않았다
+    }
+  });
+
+  testWidgets('폰 — 다 샀으면 메뉴부터 열린다', (t) async {
+    const plan = CookPlan(picks: ['boiledegg', 'proteindrink'], at: 1);
+    await pump(t, 390, plan: plan.copyWith(have: {'egg'}));
+    expect(find.text('코스트코'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await pump(t, 390, plan: plan.copyWith(have: {'egg', 'shake'}));
+    expect(find.text('코스트코'), findsNothing);
+    expect(find.text('아침'), findsOneWidget);
   });
 
   testWidgets('비우면 되돌릴 수 있다', (t) async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
@@ -22,7 +23,8 @@ class CookScreen extends ConsumerStatefulWidget {
 }
 
 class _CookScreenState extends ConsumerState<CookScreen> {
-  /// 폰에서 장볼 것을 보는 중인가. 처음엔 고른 것이 있으면 장볼 것부터 — 매장에서 바로 보게.
+  /// 폰에서 장볼 것을 보는 중인가. 처음엔 살 것이 남았으면 장볼 것부터 — 매장에서 바로 보게.
+  /// 다 샀으면 메뉴부터 — 레시피를 열어 만들게.
   bool? _list;
   final _tabs = GlobalKey();
   late final AppLifecycleListener _life;
@@ -65,8 +67,8 @@ class _CookScreenState extends ConsumerState<CookScreen> {
     final async = ref.watch(cookProvider);
     final wide = MediaQuery.sizeOf(context).width >= 1100;
     final plan = async.value;
-    if (plan != null) _list ??= plan.picks.isNotEmpty;
     final left = plan == null ? 0 : _left(plan);
+    if (plan != null) _list ??= left > 0;
 
     return ModulePage(
       title: '요리',
@@ -277,6 +279,25 @@ class _DishRow extends StatelessWidget {
       for (final e in dish.per1.entries)
         if (e.value > 0) portionText(e.key, e.value)
     ];
+    final recipe = dish.recipe;
+    final facts = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 9, 10, 9),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text(dish.minutes == 0 ? '바로' : '${dish.minutes}분', style: _small),
+        const Gap(2),
+        Text('단백질 ${dish.protein.round()}g', style: _small),
+        if (recipe != null) ...[
+          const Gap(4),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.open_in_new_rounded, size: 13, color: kCookColor),
+            const Gap(3),
+            Text('레시피',
+                style: _small.copyWith(
+                    color: kCookColor, fontWeight: FontWeight.w700)),
+          ]),
+        ],
+      ]),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
@@ -285,53 +306,61 @@ class _DishRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(children: [
-              Icon(
-                  on
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 20,
-                  color: on ? kCookColor : AppColors.textFaint),
-              const Gap(10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 횟수가 붙어도 줄 높이가 같아야 연달아 누를 때 아래가 밀리지 않는다.
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 24),
-                      child: Wrap(
-                        spacing: 7,
-                        runAlignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(dish.name,
-                              style: const TextStyle(
-                                  fontSize: AppFont.body,
-                                  fontWeight: FontWeight.w700)),
-                          if (on) Pill('$times회', color: kCookColor),
-                        ],
-                      ),
+          child: Row(children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 9, 0, 9),
+                child: Row(children: [
+                  Icon(
+                      on
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 20,
+                      color: on ? kCookColor : AppColors.textFaint),
+                  const Gap(10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 횟수가 붙어도 줄 높이가 같아야 연달아 누를 때 아래가 밀리지 않는다.
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 24),
+                          child: Wrap(
+                            spacing: 7,
+                            runAlignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(dish.name,
+                                  style: const TextStyle(
+                                      fontSize: AppFont.body,
+                                      fontWeight: FontWeight.w700)),
+                              if (on) Pill('$times회', color: kCookColor),
+                            ],
+                          ),
+                        ),
+                        // 재료 이름이 줄 끝에서 끊기지 않게 하나씩 둔다.
+                        Wrap(spacing: 4, children: [
+                          for (final (i, s) in parts.indexed)
+                            Text(i < parts.length - 1 ? '$s,' : s,
+                                style: _small),
+                        ]),
+                      ],
                     ),
-                    // 재료 이름이 줄 끝에서 끊기지 않게 하나씩 둔다.
-                    Wrap(spacing: 4, children: [
-                      for (final (i, s) in parts.indexed)
-                        Text(i < parts.length - 1 ? '$s,' : s, style: _small),
-                    ]),
-                  ],
-                ),
+                  ),
+                ]),
               ),
-              const Gap(8),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(dish.minutes == 0 ? '바로' : '${dish.minutes}분',
-                    style: _small),
-                const Gap(2),
-                Text('단백질 ${dish.protein.round()}g', style: _small),
-              ]),
-            ]),
-          ),
+            ),
+            // 글자만 누르게 하면 빗나가 메뉴가 빠지니, 오른쪽 칸 전체가 레시피를 연다.
+            if (recipe == null)
+              facts
+            else
+              InkWell(
+                onTap: () => launchUrl(Uri.parse(recipe),
+                    webOnlyWindowName: '_blank'),
+                borderRadius: BorderRadius.circular(12),
+                child: facts,
+              ),
+          ]),
         ),
       ),
     );

@@ -64,6 +64,19 @@ void main() {
       expect(words.contains('오트'), isFalse);
       expect(words.contains('·'), isFalse);
     });
+    test('만드는 메뉴에는 레시피 주소가 있고, 그냥 먹는 것에는 없다', () {
+      const ready = {'proteindrink', 'yogurtberry', 'applenuts'};
+      expect({for (final d in kDishes) if (d.recipe == null) d.id}, ready);
+      final urls = [for (final d in kDishes) ?d.recipe];
+      expect(urls.toSet().length, urls.length, reason: '같은 주소를 두 번 썼다');
+      for (final u in urls) {
+        final uri = Uri.parse(u);
+        expect(uri.scheme, 'https');
+        // 인스타는 로그인 창이 화면을 가려 바로 볼 수 없다.
+        expect(uri.host, isNot(contains('instagram')));
+      }
+    });
+
     test('안 쓰는 재료가 없다', () {
       final used = {for (final d in kDishes) ...d.per1.keys};
       expect(kIngredients.keys.toSet().difference(used), isEmpty);

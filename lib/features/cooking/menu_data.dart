@@ -85,6 +85,9 @@ const kIngredients = <String, Ingredient>{
   'lemon': Ingredient.pantry('레몬즙'),
   'mustard': Ingredient.pantry('홀그레인 머스터드'),
   'chili': Ingredient.pantry('페퍼론치노'),
+  'chilipowder': Ingredient.pantry('고춧가루'),
+  'vinegar': Ingredient.pantry('식초'),
+  'tomatosauce': Ingredient.pantry('토마토소스'),
 };
 
 class Dish {
@@ -95,7 +98,13 @@ class Dish {
 
   /// 1인분 재료 — 재료 id 와 양. 양념은 0.
   final Map<String, double> per1;
-  const Dish(this.id, this.meal, this.name, this.minutes, this.per1);
+
+  /// 만드는 법 페이지. 만들 것이 없으면 null.
+  /// 재료가 [per1] 과 비슷하고 로그인 없이 바로 열리는 것으로 고른다(인스타는 로그인 창이 가린다).
+  /// 레시피에만 있는 양념은 [per1] 에 더해 장볼 것에도 나오게 한다. 소금, 후추, 설탕은 뺀다.
+  final String? recipe;
+  const Dish(this.id, this.meal, this.name, this.minutes, this.per1,
+      {this.recipe});
 
   double get protein => per1.entries
       .fold(0, (s, e) => s + e.value * kIngredients[e.key]!.protein);
@@ -103,68 +112,85 @@ class Dish {
 
 const kDishes = <Dish>[
   Dish('burrito', Meal.breakfast, '달걀 치즈 부리또', 10,
-      {'tortilla': 1, 'egg': 2, 'mozzarella': 40, 'mushroom': 40, 'oil': 0}),
+      {'tortilla': 1, 'egg': 2, 'mozzarella': 40, 'mushroom': 40, 'oil': 0},
+      recipe: 'https://www.10000recipe.com/recipe/7076837'),
   Dish('smoothiebowl', Meal.breakfast, '요거트 스무디볼', 5,
-      {'yogurt': 150, 'blueberry': 100, 'banana': 0.5, 'nuts': 15}),
+      {'yogurt': 150, 'blueberry': 100, 'banana': 0.5, 'nuts': 15},
+      recipe: 'https://www.10000recipe.com/recipe/7062338'),
   Dish('pancake', Meal.breakfast, '바나나 팬케이크', 10,
-      {'banana': 1, 'egg': 2, 'yogurt': 50, 'blueberry': 50, 'oil': 0}),
-  Dish('turkish', Meal.breakfast, '터키쉬 에그', 15,
-      {'egg': 2, 'yogurt': 100, 'bread': 1, 'garlic': 0, 'oil': 0, 'chili': 0}),
+      {'banana': 1, 'egg': 2, 'yogurt': 50, 'blueberry': 50, 'oil': 0},
+      recipe: 'https://www.10000recipe.com/recipe/6833897'),
+  Dish('turkish', Meal.breakfast, '터키쉬 에그', 15, {
+    'egg': 2, 'yogurt': 100, 'bread': 1, 'garlic': 0, 'oil': 0, 'chili': 0, //
+    'lemon': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/7080889'),
   Dish('avotoast', Meal.breakfast, '아보카도 달걀 토스트', 10,
-      {'bread': 2, 'avocado': 0.5, 'egg': 1, 'tomato': 50, 'oil': 0, 'lemon': 0}),
+      {'bread': 2, 'avocado': 0.5, 'egg': 1, 'tomato': 50, 'oil': 0, 'lemon': 0},
+      recipe: 'https://www.10000recipe.com/recipe/6913870'),
   Dish('salmonsand', Meal.breakfast, '그릭 연어 샌드위치', 10,
-      {'bread': 2, 'smoked': 60, 'yogurt': 50, 'cucumber': 0.25, 'lemon': 0}),
-  Dish('applesand', Meal.breakfast, '사과 달걀 요거트 샌드', 10,
-      {'bread': 2, 'egg': 1, 'yogurt': 80, 'apple': 0.5, 'lemon': 0}),
-  Dish('chickensand', Meal.lunch, '닭가슴살 샌드위치', 10,
-      {'bread': 2, 'chicken': 100, 'cabbage': 50, 'yogurt': 30, 'mustard': 0}),
+      {'bread': 2, 'smoked': 60, 'yogurt': 50, 'cucumber': 0.25, 'lemon': 0},
+      recipe: 'https://www.10000recipe.com/recipe/7043956'),
+  Dish('applesand', Meal.breakfast, '사과 달걀 요거트 샌드', 10, {
+    'bread': 2, 'egg': 1, 'yogurt': 80, 'apple': 0.5, 'lemon': 0, //
+    'mustard': 0, 'oil': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/7065850'),
+  Dish('chickensand', Meal.lunch, '닭가슴살 샌드위치', 15,
+      {'bread': 2, 'chicken': 100, 'cabbage': 50, 'yogurt': 30, 'mustard': 0},
+      recipe: 'https://www.10000recipe.com/recipe/7049134'),
   Dish('chickenbowl', Meal.lunch, '닭가슴살 부리또볼', 15, {
     'rice': 1, 'chicken': 120, 'avocado': 0.5, 'tomato': 60, 'cabbage': 50, //
-    'lemon': 0, 'oil': 0,
-  }),
+    'onion': 0.25, 'lemon': 0, 'oil': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/6970066'),
   Dish('tunabibim', Meal.lunch, '참치 양배추 비빔밥', 10, {
-    'rice': 1, 'tuna': 1, 'cabbage': 80, 'egg': 1, 'gochujang': 0, 'sesame': 0, //
-  }),
+    'rice': 1, 'tuna': 1, 'cabbage': 80, 'egg': 1, 'soy': 0, 'garlic': 0, //
+    'chilipowder': 0, 'vinegar': 0, 'sesame': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/7066881'),
   Dish('cabbagesand', Meal.lunch, '양배추 달걀 샌드위치', 10,
-      {'bread': 2, 'egg': 2, 'yogurt': 60, 'cabbage': 100, 'lemon': 0}),
+      {'bread': 2, 'egg': 2, 'yogurt': 60, 'cabbage': 100, 'lemon': 0},
+      recipe: 'https://www.10000recipe.com/recipe/7038089'),
   Dish('poke', Meal.lunch, '연어 포케', 10, {
     'rice': 1, 'smoked': 80, 'avocado': 0.5, 'cucumber': 0.5, 'soy': 0, //
-    'sesame': 0,
-  }),
+    'garlic': 0, 'sesame': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/6890153'),
   Dish('proteindrink', Meal.snack, '단백질 음료', 0, {'shake': 1}),
   Dish('yogurtberry', Meal.snack, '그릭요거트와 블루베리', 2,
       {'yogurt': 150, 'blueberry': 50}),
   Dish('bananasmoothie', Meal.snack, '바나나 요거트 스무디', 3,
-      {'milk': 200, 'banana': 1, 'yogurt': 100}),
-  Dish('boiledegg', Meal.snack, '삶은 달걀', 12, {'egg': 2}),
+      {'milk': 200, 'banana': 1, 'yogurt': 100},
+      recipe: 'https://www.10000recipe.com/recipe/6848621'),
+  Dish('boiledegg', Meal.snack, '삶은 달걀', 12, {'egg': 2},
+      recipe: 'https://www.10000recipe.com/recipe/6850255'),
   Dish('applenuts', Meal.snack, '사과와 견과', 2, {'apple': 0.5, 'nuts': 25}),
   Dish('sweetpotato', Meal.snack, '고구마와 우유', 15,
-      {'sweetpotato': 150, 'milk': 200}),
+      {'sweetpotato': 150, 'milk': 200},
+      recipe: 'https://www.10000recipe.com/recipe/7065558'),
   Dish('beefrice', Meal.dinner, '소고기 현미볶음밥', 15, {
     'rice': 1, 'beef': 120, 'egg': 1, 'onion': 0.25, 'garlic': 0, 'soy': 0, //
     'oil': 0,
-  }),
+  }, recipe: 'https://www.10000recipe.com/recipe/6879822'),
   Dish('beefmushroom', Meal.dinner, '소고기 버섯덮밥', 15, {
     'rice': 1, 'beef': 120, 'mushroom': 100, 'onion': 0.25, 'garlic': 0, //
-    'soy': 0, 'oil': 0,
-  }),
+    'soy': 0, 'sesame': 0, 'oil': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/6980546'),
   Dish('salmonbroccoli', Meal.dinner, '연어구이와 브로콜리', 20,
-      {'rice': 1, 'salmon': 125, 'broccoli': 100, 'lemon': 0, 'oil': 0}),
+      {'rice': 1, 'salmon': 125, 'broccoli': 100, 'lemon': 0, 'oil': 0},
+      recipe: 'https://www.10000recipe.com/recipe/6883075'),
   Dish('shrimprice', Meal.dinner, '새우 마늘볶음밥', 15, {
     'rice': 1, 'shrimp': 120, 'egg': 1, 'broccoli': 50, 'garlic': 0, 'soy': 0, //
     'oil': 0,
-  }),
+  }, recipe: 'https://www.10000recipe.com/recipe/6904297'),
   Dish('chickenspicy', Meal.dinner, '매콤 닭가슴살 양배추볶음', 20, {
     'rice': 1, 'chicken': 120, 'cabbage': 150, 'onion': 0.25, 'gochujang': 0, //
-    'soy': 0, 'garlic': 0, 'oil': 0,
-  }),
+    'chilipowder': 0, 'soy': 0, 'garlic': 0, 'sesame': 0, 'oil': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/6885843'),
   Dish('quesadilla', Meal.dinner, '닭가슴살 퀘사디아', 15, {
-    'tortilla': 2, 'chicken': 100, 'mozzarella': 50, 'onion': 0.25, 'oil': 0, //
-  }),
+    'tortilla': 2, 'chicken': 100, 'mozzarella': 50, 'onion': 0.25, //
+    'tomatosauce': 0, 'oil': 0,
+  }, recipe: 'https://www.10000recipe.com/recipe/6871908'),
   Dish('tofumushroom', Meal.dinner, '두부 버섯 달걀덮밥', 15, {
     'rice': 1, 'tofu': 0.5, 'mushroom': 60, 'egg': 1, 'soy': 0, 'sesame': 0, //
     'oil': 0,
-  }),
+  }, recipe: 'https://www.10000recipe.com/recipe/7051510'),
 ];
 
 final kDishById = {for (final d in kDishes) d.id: d};
