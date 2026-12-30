@@ -19,6 +19,8 @@ Future<void> editBuiltinRecord(
   Map<String, dynamic> fixed = const {},
   // 저장 직전에 값을 더 채운다(예: 여행지 이름으로 지도 좌표 찾기).
   Future<Map<String, dynamic>> Function(Map<String, dynamic> values)? prepare,
+  // 표가 아닌 곳에 저장할 때(예: 상담사는 비공개 파일). 없으면 표에 저장한다.
+  Future<void> Function(Map<String, dynamic> values)? save,
 }) async {
   // 새 글은 표마다 하나, 수정은 레코드마다 하나.
   final draftKey = spec.draft ? '${spec.table}:${id ?? 'new'}' : null;
@@ -37,7 +39,11 @@ Future<void> editBuiltinRecord(
     ..removeWhere((k, v) => v == null);
   try {
     if (prepare != null) clean = await prepare(clean);
-    await ref.saveRow(spec.table, clean, id: id);
+    if (save != null) {
+      await save(clean);
+    } else {
+      await ref.saveRow(spec.table, clean, id: id);
+    }
     // 저장이 «성공한 뒤»에만 임시저장을 지운다.
     if (draftKey != null) await FormDraft.clear(draftKey);
     invalidateAll(ref);

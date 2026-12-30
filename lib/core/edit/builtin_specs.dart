@@ -519,3 +519,24 @@ const successCaseSpec = BuiltinSpec(
     FieldSpec(key: 'lesson', label: '배울 점', type: FieldType.longtext),
   ],
 );
+
+/// 대출 상담사. 표가 아니라 비공개 파일에 저장한다(consultants_store.dart). table 은 임시저장 이름으로만 쓴다.
+const consultantSpec = BuiltinSpec(
+  table: 'loan_consultants',
+  title: '상담사',
+  accent: AppColors.sky,
+  draft: true,
+  fields: [
+    FieldSpec(key: 'name', label: '이름', type: FieldType.text),
+    FieldSpec(key: 'org', label: '소속', type: FieldType.text),
+    FieldSpec(key: 'phone', label: '번호', type: FieldType.text, required: true),
+    FieldSpec(key: 'status', label: '상태', type: FieldType.select, required: true, 
+        options: ['가능', '조건부', '통화 필요', '어려움']),
+    FieldSpec(key: 'recommended', label: '추천', type: FieldType.boolean),
+    FieldSpec(key: 'last_reply', label: '마지막 답장', type: FieldType.date),
+    FieldSpec(key: 'limit', label: '한도', type: FieldType.longtext),
+    FieldSpec(key: 'rate', label: '금리', type: FieldType.text),
+    FieldSpec(key: 'note', label: '메모', type: FieldType.longtext),
+    FieldSpec(key: 'replied', label: '답한 문의', type: FieldType.text),
+  ],
+);

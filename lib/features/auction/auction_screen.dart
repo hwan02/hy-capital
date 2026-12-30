@@ -630,6 +630,10 @@ class _AuctionScreenState extends ConsumerState<AuctionScreen> {
             color: AppColors.gold,
             label: '사례',
             onTap: () => editBuiltinRecord(context, ref, successCaseSpec)),
+        20 => AddButton(
+            color: AppColors.sky,
+            label: '상담사',
+            onTap: () => editConsultant(context, ref)),
         15 => AddButton(
             color: AppColors.primary,
             label: '사례',
