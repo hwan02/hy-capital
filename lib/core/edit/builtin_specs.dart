@@ -491,3 +491,31 @@ const flipCaseSpec = BuiltinSpec(
     FieldSpec(key: 'detail', label: '자세한 내용 (수업·책)', type: FieldType.longtext),
   ],
 );
+
+/// 성공사례 (success_cases, 0106). 부동산 › 성공사례 탭.
+const successCaseSpec = BuiltinSpec(
+  table: 'success_cases',
+  title: '성공사례',
+  accent: AppColors.gold,
+  draft: true,
+  fields: [
+    FieldSpec(key: 'category', label: '분류 (예: 공주가 1억 이하, 다가구 현금흐름)', type: FieldType.text, required: true),
+    FieldSpec(key: 'title', label: '한 줄', type: FieldType.text, required: true),
+    FieldSpec(key: 'who', label: '누구 (닉네임)', type: FieldType.text),
+    FieldSpec(key: 'url', label: '원문 링크', type: FieldType.text),
+    FieldSpec(key: 'posted_on', label: '글 날짜', type: FieldType.date),
+    FieldSpec(key: 'region', label: '지역', type: FieldType.text),
+    FieldSpec(key: 'property_type', label: '종류 (빌라, 다가구 …)', type: FieldType.text),
+    FieldSpec(key: 'buy_way', label: '사는 방법', type: FieldType.select, options: ['경매', '공매', '일반매매']),
+    FieldSpec(key: 'strategy', label: '전략 (단타 매도, 월세 현금흐름 …)', type: FieldType.text),
+    FieldSpec(key: 'official_price', label: '공주가', type: FieldType.money),
+    FieldSpec(key: 'buy_price', label: '낙찰가·매수가', type: FieldType.money),
+    FieldSpec(key: 'invest', label: '실투자', type: FieldType.money),
+    FieldSpec(key: 'sell_price', label: '매도가', type: FieldType.money),
+    FieldSpec(key: 'monthly_cashflow', label: '월 순수익', type: FieldType.money),
+    FieldSpec(key: 'profit', label: '세전 수익', type: FieldType.money),
+    FieldSpec(key: 'hold_months', label: '보유 개월', type: FieldType.number),
+    FieldSpec(key: 'summary', label: '핵심', type: FieldType.longtext),
+    FieldSpec(key: 'lesson', label: '배울 점', type: FieldType.longtext),
+  ],
+);

@@ -3181,6 +3181,76 @@ class FlipCase {
       );
 }
 
+/// 성공사례 한 줄(success_cases, 0106) — 카페·수업의 투자 성공 경험담을 분류별로.
+class SuccessCase {
+  final String id;
+  final String category;
+  final String title;
+  final String? who;
+  final String? url;
+  final DateTime? postedOn;
+  final String? region;
+  final String? propertyType;
+  final String? buyWay;
+  final String? strategy;
+  final double officialPrice;
+  final double buyPrice;
+  final double invest;
+  final double sellPrice;
+  final double monthlyCashflow;
+  final double profit;
+  final double? holdMonths;
+  final String? summary;
+  final String? lesson;
+  final int sortOrder;
+
+  SuccessCase({
+    required this.id,
+    required this.category,
+    required this.title,
+    this.who,
+    this.url,
+    this.postedOn,
+    this.region,
+    this.propertyType,
+    this.buyWay,
+    this.strategy,
+    this.officialPrice = 0,
+    this.buyPrice = 0,
+    this.invest = 0,
+    this.sellPrice = 0,
+    this.monthlyCashflow = 0,
+    this.profit = 0,
+    this.holdMonths,
+    this.summary,
+    this.lesson,
+    required this.sortOrder,
+  });
+
+  factory SuccessCase.fromMap(Map<String, dynamic> m) => SuccessCase(
+        id: m['id'],
+        category: m['category'] ?? '기타',
+        title: m['title'],
+        who: m['who'],
+        url: m['url'],
+        postedOn: _date(m['posted_on']),
+        region: m['region'],
+        propertyType: m['property_type'],
+        buyWay: m['buy_way'],
+        strategy: m['strategy'],
+        officialPrice: _d(m['official_price']),
+        buyPrice: _d(m['buy_price']),
+        invest: _d(m['invest']),
+        sellPrice: _d(m['sell_price']),
+        monthlyCashflow: _d(m['monthly_cashflow']),
+        profit: _d(m['profit']),
+        holdMonths: double.tryParse('${m['hold_months'] ?? ''}'),
+        summary: m['summary'],
+        lesson: m['lesson'],
+        sortOrder: _i(m['sort_order']),
+      );
+}
+
 /// 신문 › 기사 한 줄(news_items, 0103). 제목·요약은 한국어로 옮긴 것.
 class PaperItem {
   final String source;

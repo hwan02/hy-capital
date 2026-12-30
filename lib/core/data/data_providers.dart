@@ -598,6 +598,22 @@ final flipCasesProvider = FutureProvider<List<FlipCase>>((ref) async {
   }
 });
 
+/// 성공사례 — 0106 실행 전이면 표가 없다. 화면을 깨지 않게 빈 목록.
+final successCasesProvider = FutureProvider<List<SuccessCase>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  if (sb.auth.currentUser == null) return [];
+  try {
+    final rows = await sb
+        .from('success_cases')
+        .select()
+        .order('sort_order', ascending: true)
+        .order('posted_on', ascending: false);
+    return rows.map<SuccessCase>(SuccessCase.fromMap).toList();
+  } catch (_) {
+    return const <SuccessCase>[];
+  }
+});
+
 /// 계획 — 0065 실행 전이면 표가 없다. 화면을 깨지 않게 빈 목록.
 final planItemsProvider = FutureProvider<List<PlanItem>>((ref) async {
   final sb = ref.watch(supabaseProvider);
@@ -1195,6 +1211,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(saleItemsProvider);
   ref.invalidate(planItemsProvider);
   ref.invalidate(flipCasesProvider);
+  ref.invalidate(successCasesProvider);
   ref.invalidate(travelPlacesProvider);
   ref.invalidate(cookProvider);
   ref.invalidate(tasksProvider);
