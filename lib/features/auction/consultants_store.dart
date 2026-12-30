@@ -97,7 +97,7 @@ class ConsultantStore {
             'phone': '${d.substring(0, 3)}-${d.substring(3, 7)}-${d.substring(7)}',
         };
         if (id == null) {
-          final n = Random().nextInt(1 << 32).toRadixString(36);
+          final n = Random().nextInt(0x7fffffff).toRadixString(36);
           return [...rows, {...v, 'id': '${DateTime.now().millisecondsSinceEpoch}-$n'}];
         }
         final i = rows.indexWhere((m) => '${m['id']}' == id);
