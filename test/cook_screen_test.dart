@@ -386,7 +386,7 @@ void main() {
     final many = [
       for (var i = 0; i < 15; i++)
         for (final d in kDishes)
-          Dish('${d.id}$i', d.meal, '${d.name} $i', d.minutes, d.per1,
+          Dish('${d.id}$i', d.meal, d.name, d.minutes, d.per1,
               by: d.by, url: d.url, photo: d.photo),
     ];
     int count(Meal m) => many.where((d) => d.meal == m).length;
@@ -399,8 +399,7 @@ void main() {
         final before = t.getSize(find.byType(MenuBrowser)).height;
         await pump(t, w, screen: page(many));
         expect(shown(t), hasLength(few * Meal.values.length));
-        expect(t.getSize(find.byType(MenuBrowser)).height,
-            moreOrLessEquals(before, epsilon: 60)); // 이름이 길어 한 줄 는 것만큼
+        expect(t.getSize(find.byType(MenuBrowser)).height, before);
 
         await tap(t, '${count(Meal.lunch)}개 모두 보기');
         expect(shown(t), hasLength(page1));

@@ -80,6 +80,7 @@ const kIngredients = <String, Ingredient>{
   'groundbeef': Ingredient('소고기 다짐육', 'g', 0.21, Shop.costco, freeze: true),
   'steak': Ingredient('소고기 치맛살', 'g', 0.21, Shop.costco, freeze: true),
   'chuckflap': Ingredient('소고기 살치살', 'g', 0.18, Shop.costco, freeze: true),
+  'round': Ingredient('소고기 우둔살', 'g', 0.22, Shop.costco, freeze: true),
   'salmon': Ingredient('연어', 'g', 0.204, Shop.costco, freeze: true),
   'smoked': Ingredient('훈제연어', 'g', 0.183, Shop.costco, freeze: true),
   'shrimp': Ingredient('냉동 새우살', 'g', 0.136, Shop.costco),
@@ -102,6 +103,7 @@ const kIngredients = <String, Ingredient>{
   'shake': Ingredient('단백질 음료', '병', 20, Shop.costco),
   'powder': Ingredient('단백질 파우더', '스쿱', 24, Shop.costco),
   'nuts': Ingredient('견과', 'g', 0.21, Shop.costco),
+  'almond': Ingredient('아몬드', 'g', 0.21, Shop.costco),
   'peanutbutter': Ingredient('땅콩버터', 'g', 0.25, Shop.costco),
   'bread': Ingredient('통밀식빵', '장', 5, Shop.mart, freeze: true),
   'pita': Ingredient('피타 브레드', '장', 9, Shop.mart, freeze: true),
@@ -228,6 +230,9 @@ const _reel = 'https://www.instagram.com/reel';
 /// 레이방피트니스 «하루 총 단백질 180g 섭취 식단». 메뉴마다 나오는 때가 다르다.
 const _rayDay = 'https://www.youtube.com/watch?v=DdpIRfKFebk';
 
+/// 레이방피트니스 «3개월 주3회 이상 2천 칼로리». 하루 세 끼가 한 릴스에 나온다.
+const _ray2000 = '$_reel/Df_kZdIBdWb/';
+
 /// 끼니 안에서는 이 순서로 나온다. 처음 화면에는 끼니마다 앞의 몇 개만 보이니
 /// 자주 해 먹을 것과 여러 채널이 앞에 오게 둔다.
 /// 영상에 양이 안 나온 재료는 어림값이다. 화면에 단백질이 적혀 있으면 거기에 맞췄다.
@@ -242,14 +247,11 @@ const kDishes = <Dish>[
       by: kMangae,
       url: '$_man/7062338',
       photo: '$_pic/2025/09/10/9f1024ef3a6d3212d7ebb7973d50eff71_m.jpg'),
-  Dish('raybagel', Meal.breakfast, '달걀 치즈 베이글 샌드위치', 5,
-      {
-        'bagel': 1, 'egg': 3, 'cheddar': 20, 'creamcheese': 10, 'mayo': 0, //
-        'ketchup': 0,
-      },
+  Dish('raychickenrice', Meal.breakfast, '닭다리살 달걀 밥 한 접시', 20,
+      {'rice': 1, 'thigh': 200, 'egg': 2, 'broccoli': 100, 'oil': 0},
       by: kRaybang,
-      url: '$_reel/DgB8dXShPrW/',
-      photo: 'cook/raybagel.jpg'),
+      url: _ray2000,
+      photo: 'cook/raychickenrice.jpg'),
   Dish('dillegg', Meal.breakfast, '딜 버터 터키쉬 에그', 15,
       {
         'egg': 2, 'yogurt': 130, 'bread': 1, 'butter': 0, 'garlic': 0, //
@@ -258,6 +260,14 @@ const kDishes = <Dish>[
       by: '맛똑똑',
       url: '$_reel/Dc-9XEShnCW/',
       photo: 'cook/dillegg.jpg'),
+  Dish('raybagel', Meal.breakfast, '달걀 치즈 베이글 샌드위치', 5,
+      {
+        'bagel': 1, 'egg': 3, 'cheddar': 20, 'creamcheese': 10, 'mayo': 0, //
+        'ketchup': 0,
+      },
+      by: kRaybang,
+      url: '$_reel/DgB8dXShPrW/',
+      photo: 'cook/raybagel.jpg'),
   Dish('carrotegg', Meal.breakfast, '당근라페 스크램블 접시', 20,
       {
         'egg': 2, 'carrot': 0.5, 'bread': 1, 'oil': 0, 'butter': 0, //
@@ -352,14 +362,11 @@ const kDishes = <Dish>[
       by: kMangae,
       url: '$_man/7049134',
       photo: '$_pic/2025/04/02/aa0cfe3d9aec72273ce52635921f206f1_m.jpg'),
-  Dish('rayphilly', Meal.lunch, '필리 치즈 스테이크 샌드위치', 20,
-      {
-        'hotdogbun': 1, 'groundbeef': 70, 'mozzarella': 20, //
-        'greenpepper': 0.25, 'onion': 0.25, 'butter': 0, 'garlicpowder': 0,
-      },
+  Dish('raybeefpotato', Meal.lunch, '우둔살 감자 브로콜리', 25,
+      {'round': 200, 'potato': 2.25, 'broccoli': 100, 'oil': 0},
       by: kRaybang,
-      url: '$_reel/DfYoKDDzKUR/',
-      photo: 'cook/rayphilly.jpg'),
+      url: _ray2000,
+      photo: 'cook/raybeefpotato.jpg'),
   Dish('carrotsand', Meal.lunch, '사과 당근라페 샌드위치', 25,
       {
         'bread': 2, 'carrot': 0.5, 'apple': 0.25, 'burrata': 0.5, //
@@ -377,6 +384,14 @@ const kDishes = <Dish>[
       by: kMangae,
       url: '$_man/7041411',
       photo: '$_pic/2024/12/20/92e852b053631b60bf0e2a5f262fcec81_m.jpg'),
+  Dish('rayphilly', Meal.lunch, '필리 치즈 스테이크 샌드위치', 20,
+      {
+        'hotdogbun': 1, 'groundbeef': 70, 'mozzarella': 20, //
+        'greenpepper': 0.25, 'onion': 0.25, 'butter': 0, 'garlicpowder': 0,
+      },
+      by: kRaybang,
+      url: '$_reel/DfYoKDDzKUR/',
+      photo: 'cook/rayphilly.jpg'),
   Dish('eggtomato', Meal.lunch, '에그인헬', 20,
       {
         'egg': 2, 'bigtomato': 2, 'onion': 0.25, 'mozzarella': 30, //
@@ -556,14 +571,14 @@ const kDishes = <Dish>[
       by: kMangae,
       url: '$_man/6864399',
       photo: '$_pic/2017/01/26/1e3b1085ca6b7f2ca6315f020d09532b1_m.jpg'),
-  Dish('rayjjapa', Meal.dinner, '살치살 짜파게티', 15,
+  Dish('rayyogurtbowl', Meal.dinner, '바나나 아몬드 그릭요거트볼', 5,
       {
-        'jjapa': 1, 'chuckflap': 180, 'enoki': 50, 'carrot': 0.25, //
-        'sprout': 100, 'chili': 0,
+        'yogurt': 250, 'banana': 1, 'blueberry': 100, 'powder': 1, //
+        'almond': 18, 'honey': 0,
       },
       by: kRaybang,
-      url: '$_reel/DhUh0vUTkSY/',
-      photo: 'cook/rayjjapa.jpg'),
+      url: _ray2000,
+      photo: 'cook/rayyogurtbowl.jpg'),
   Dish('chickenspicy', Meal.dinner, '닭가슴살 닭갈비', 20,
       {
         'rice': 1, 'chicken': 120, 'cabbage': 150, 'onion': 0.25, 'oil': 0, //
@@ -572,6 +587,14 @@ const kDishes = <Dish>[
       by: kMangae,
       url: '$_man/6894317',
       photo: '$_pic/2018/08/17/91378ecc79be8adddbdf03634f0885201_m.jpg'),
+  Dish('rayjjapa', Meal.dinner, '살치살 짜파게티', 15,
+      {
+        'jjapa': 1, 'chuckflap': 180, 'enoki': 50, 'carrot': 0.25, //
+        'sprout': 100, 'chili': 0,
+      },
+      by: kRaybang,
+      url: '$_reel/DhUh0vUTkSY/',
+      photo: 'cook/rayjjapa.jpg'),
   Dish('raypasta', Meal.dinner, '닭안심 토마토 파스타', 25,
       {
         'pasta': 90, 'tenderloin': 160, 'onion': 0.25, 'garlic': 0, 'oil': 0, //

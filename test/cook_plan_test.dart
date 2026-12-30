@@ -100,7 +100,10 @@ void main() {
           expect(d.photo, startsWith('https://'));
         }
       }
-      expect({for (final d in kDishes) d.url}.length, kDishes.length, reason: '같은 주소를 두 번 썼다');
+      // 하루 식단 릴스 하나만 세 끼로 나눠 넣어 주소가 같다.
+      final urls = <String>{};
+      expect({for (final d in kDishes) if (!urls.add(d.url)) d.url},
+          {'https://www.instagram.com/reel/Df_kZdIBdWb/'}, reason: '같은 주소를 두 번 썼다');
       expect({for (final d in kDishes) d.photo}.length, kDishes.length, reason: '같은 사진을 두 번 썼다');
     });
     test('메뉴가 없는 채널은 고르는 칩에 나오지 않는다', () {
