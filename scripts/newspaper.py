@@ -75,13 +75,18 @@ SOURCES = [
                                            ('gn', gnews('site:nikkei.com when:1d', 'ja'))]),
     ('yahoojp', 'world', '일본', 'Yahoo Japan', [('rss', 'https://news.yahoo.co.jp/rss/topics/top-picks.xml')]),
     # ── 중국 ──
-    ('globaltimes', 'world', '중국', '글로벌타임스', [('rss', 'https://www.globaltimes.cn/rss/outbrain.xml')]),
+    # 글로벌타임스 RSS 는 순서가 뒤죽박죽이고 맨 위가 몇 주 묵은 기사다(2027-01-01) — 묵으면 구글 뉴스로.
+    ('globaltimes', 'world', '중국', '글로벌타임스', [('rss', 'https://www.globaltimes.cn/rss/outbrain.xml'),
+                                               ('gn', gnews('site:globaltimes.cn when:1d'))]),
     # 인민일보 RSS 는 2025-06 에 멈췄다 — 영문판 첫 화면의 최신 기사 목록을 읽는다.
     ('peoples', 'world', '중국', '인민일보', [('fn', 'peoples'),
                                          ('gn', gnews('site:en.people.cn when:2d'))]),
     # ── 중동 ──
+    # 요르단 타임스는 Cloudflare 확인 화면으로 자동 접속을 막는다(403). 구글 뉴스 site: 검색은
+    # 2016년 «Local», «About us» 같은 메뉴 페이지만 준다(2027-01-01 화면에 «국내 뉴스»로 뜸) —
+    # 이름 검색으로 받고, 제목 끝이 « - Jordan Times» 인 것만 남긴다(GN_ONLY).
     ('jordantimes', 'world', '중동', '요르단 타임스', [('rss', 'https://jordantimes.com/rss.xml'),
-                                                 ('gn', gnews('site:jordantimes.com when:3d'))]),
+                                                 ('gn', gnews('"Jordan Times" when:2d'))]),
     # ── 프랑스·독일 ──
     ('lemonde', 'world', '프랑스', '르몽드', [('rss', 'https://www.lemonde.fr/rss/une.xml')]),
     ('figaro', 'world', '프랑스', '르피가로', [('rss', 'https://www.lefigaro.fr/rss/figaro_actualites.xml')]),
@@ -177,15 +182,26 @@ def parse_feed(raw, strip_source=False):
         if not title or not link:
             continue
         desc = _t(e, 'description', 'summary', 'encoded')
+        src = ''
         if strip_source:
-            title = re.sub(r'\s+-\s+[^-]{2,60}$', '', title)
+            m = re.search(r'\s+-\s+([^-]{2,60})$', title)
+            if m:
+                src, title = m.group(1).strip(), title[:m.start()]
             desc = ''  # 구글 뉴스 description 은 제목 링크뿐이다
         desc = clean(desc, 260)
         if desc and desc.rstrip('…') in title:
             desc = ''
-        out.append({'title': title, 'summary': desc, 'url': link,
+        out.append({'title': title, 'summary': desc, 'url': link, 'src': src,
                     'published_at': when(_t(e, 'pubDate', 'published', 'updated', 'date'))})
     return out
+
+
+# 구글 뉴스 결과에서 이 매체 기사만 남긴다(제목 끝 « - 매체명»).
+GN_ONLY = {'jordantimes': 'Jordan Times'}
+# 너무 묵은 기사는 버린다 — 구글 뉴스가 when: 을 무시하고 몇 년 묵은 메뉴·필자 페이지를 주고,
+# WSJ RSS 는 2025-01 에서 멈춰 있었다(2027-01-01). 다 버려지면 다음 길(구글 뉴스)로 간다.
+MAX_DAYS = 14
+OLD_OK = {'marks'}  # 하워드 막스 메모는 몇 달에 한 번이다
 
 
 def fn_finviz():
@@ -270,6 +286,11 @@ def fetch_source(src):
                 items = globals()['fn_' + arg]()
             else:
                 items = parse_feed(get(arg), strip_source=(kind == 'gn'))
+            cut = (datetime.datetime.now(datetime.timezone.utc)
+                   - datetime.timedelta(days=MAX_DAYS)).isoformat()
+            items = [it for it in items
+                     if (sid in OLD_OK or not it.get('published_at') or it['published_at'] >= cut)
+                     and (kind != 'gn' or sid not in GN_ONLY or it.get('src') == GN_ONLY[sid])]
             seen, uniq = set(), []
             for it in items:
                 k = it['title'].lower()
