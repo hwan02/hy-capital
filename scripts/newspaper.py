@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0 Safari/537.36')
-N = 5  # 매체마다 기사 수
+N = 1  # 매체마다 기사 수 — 1순위만(2027-01-01 주인 «너무 많아서 잘 안 읽게 된다»)
 
 
 def gnews(q, lang='en'):
@@ -262,7 +262,7 @@ def fn_naver():
 
 def fetch_source(src):
     sid, section, grp, name, ways = src[:5]
-    n = src[5] if len(src) > 5 else N
+    n = min(src[5] if len(src) > 5 else N, N)
     errs = []
     for i, (kind, arg) in enumerate(ways):
         try:

@@ -152,8 +152,9 @@ class _NewspaperScreenState extends ConsumerState<NewspaperScreen> {
                   icon: Icons.newspaper_rounded, message: '아직 모은 기사가 없어요.');
             }
             final bySource = <String, List<PaperItem>>{};
+            // 매체마다 1순위만 보인다(2027-01-01 주인 «너무 많아서 잘 안 읽게 된다»).
             for (final it in list) {
-              bySource.putIfAbsent(it.source, () => []).add(it);
+              bySource.putIfAbsent(it.source, () => [it]);
             }
             return _tab == 0
                 ? _world(sources, bySource)
