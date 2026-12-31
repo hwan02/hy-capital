@@ -637,9 +637,15 @@ def rest(path, method='GET', body=None, tok=None, prefer=None):
     req.add_header('Content-Type', 'application/json')
     if prefer:
         req.add_header('Prefer', prefer)
-    with urllib.request.urlopen(req, timeout=40) as r:
-        raw = r.read()
-        return json.loads(raw) if raw else None
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        # 400 만 찍혀선 왜인지 모른다 — Supabase 가 준 이유를 붙인다(기사 제목은 안 찍는다).
+        print(f'{method} {path.split("?")[0]} → {e.code} {e.read()[:300].decode("utf8", "ignore")}',
+              file=sys.stderr)
+        raise
 
 
 def main():
@@ -733,13 +739,16 @@ def main():
     # 지표 성공·실패도 같은 표에 — 앱이 «못 가져옴»을 띄운다.
     if not args:
         names = {'fear_greed': '공포탐욕지수', 'dxy': '달러 인덱스', 'brent': '브렌트유'}
-        rest('/rest/v1/news_sources?on_conflict=user_id,source', 'POST', [{
-            'user_id': uid, 'source': 'ind_' + key, 'section': 'indicator', 'grp': '지표',
-            'name': nm, 'sort': 900 + i, 'ok': key not in ind_err,
-            'items': sum(1 for r in ind if r['key'] == key), 'note': ind_err.get(key),
-            'checked_at': now, **({} if key in ind_err else {'ok_at': now}),
-        } for i, (key, nm) in enumerate(names.items())], tok=tok,
-             prefer='resolution=merge-duplicates,return=minimal')
+        # 한 줄씩 넣는다 — 실패한 지표는 ok_at 을 빼서(지난 성공 시각을 남기려고) 칸이 달라지는데,
+        # 여러 줄을 한 번에 넣으면 PostgREST 가 «All object keys must match»(400)로 거절한다
+        # (2027-01-01 지표 하나가 실패해 맥 자동 실행이 통째로 실패로 끝나던 것).
+        for i, (key, nm) in enumerate(names.items()):
+            rest('/rest/v1/news_sources?on_conflict=user_id,source', 'POST', [{
+                'user_id': uid, 'source': 'ind_' + key, 'section': 'indicator', 'grp': '지표',
+                'name': nm, 'sort': 900 + i, 'ok': key not in ind_err,
+                'items': sum(1 for r in ind if r['key'] == key), 'note': ind_err.get(key),
+                'checked_at': now, **({} if key in ind_err else {'ok_at': now}),
+            }], tok=tok, prefer='resolution=merge-duplicates,return=minimal')
     print('저장 끝')
 
 
