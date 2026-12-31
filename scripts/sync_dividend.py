@@ -69,8 +69,10 @@ def main():
         price, div = d.get('price'), d.get('dividend')
         if price and price > 0:
             upd = {'market_value': price}
-            if div is not None:
-                upd['annual_yield'] = div * 12 / price * 100
+            # 최근 1년 분배금 합으로(앱 annualDividend 와 같다). 옛 함수면 마지막 × 12.
+            yearly = d.get('dividendTtm') or (div * 12 if div is not None else None)
+            if yearly is not None:
+                upd['annual_yield'] = yearly / price * 100
             if dry:
                 print(f"  [시세] {h['ticker']} {price} · 연배당률 {upd.get('annual_yield')}")
             else:

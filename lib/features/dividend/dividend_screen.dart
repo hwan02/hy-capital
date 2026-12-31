@@ -17,6 +17,15 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
 
+/// 주당 연 분배금 — 최근 1년 합(dividendTtm). 마지막 한 번 × 12 는 분기말에
+/// 크게 주는 월배당(코플배)에서 배당률이 5.7%↔12.3%로 튄다. 합이 없으면(옛 함수) × 12.
+double? annualDividend(Map info) {
+  final last = (info['dividend'] as num?)?.toDouble();
+  final ttm = (info['dividendTtm'] as num?)?.toDouble();
+  if (ttm != null && ttm > 0) return ttm;
+  return last == null ? null : last * 12;
+}
+
 /// 저장 직전에 티커로 이름(종목 이름을 비워 뒀을 때)·현재가(market_value)·연배당률(annual_yield)을 받아 채운다 —
 /// 현재가·배당률은 «시세·배당 새로고침»과 같은 계산. 못 받으면 그대로(수정이면 있던 값), 이름은 티커로.
 Future<Map<String, dynamic>> withDividendQuote(
@@ -33,11 +42,11 @@ Future<Map<String, dynamic>> withDividendQuote(
     if (noName && name.isNotEmpty) out['ticker'] = name;
     final price = (info['price'] as num?)?.toDouble();
     if (price == null || price <= 0) return out;
-    final div = (info['dividend'] as num?)?.toDouble();
+    final yearly = annualDividend(info);
     return {
       ...out,
       'market_value': price,
-      if (div != null) 'annual_yield': div * 12 / price * 100,
+      if (yearly != null) 'annual_yield': yearly / price * 100,
     };
   } catch (_) {
     return out;
@@ -91,7 +100,8 @@ class DividendScreen extends ConsumerWidget {
         final upd = <String, dynamic>{};
         if (price != null && price > 0) {
           upd['market_value'] = price;
-          if (div != null) upd['annual_yield'] = div * 12 / price * 100;
+          final yearly = annualDividend(info);
+          if (yearly != null) upd['annual_yield'] = yearly / price * 100;
         }
         if (upd.isNotEmpty) {
           await sb.from('dividend_holdings').update(upd).eq('id', d.id);
