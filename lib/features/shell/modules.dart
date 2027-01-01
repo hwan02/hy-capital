@@ -20,14 +20,13 @@ const kModules = <ModuleDef>[
   ModuleDef('/dashboard', 'Dashboard', Icons.dashboard_rounded, AppColors.primary),
   // 해외 신문·경제 매체 주요 기사 한국어 요약 + 공포탐욕·DXY·브렌트유(2026-12-22).
   ModuleDef('/news', '신문', Icons.newspaper_rounded, Color(0xFFF97316)),
-  ModuleDef('/money', '자금 흐름', Icons.swap_horiz_rounded, AppColors.gold),
-  // 월급·토지는 지금 안 쓴다 — 메뉴에서만 숨긴다(2026-10-31).
-  ModuleDef('/salary', '월급', Icons.payments_rounded, AppColors.primary,
-      hidden: true),
+  // 옛 자금 흐름 + 월급 + 대시보드의 자산 — 종합·내 월급·부부공동·사업 탭(2027-01-01).
+  ModuleDef('/money', '돈 관리', Icons.account_balance_wallet_rounded, AppColors.gold),
   ModuleDef('/airbnb', '에비', Icons.house_rounded, AppColors.sky),
   // 옛 Shorts — Shorts·체험단·블로그를 한 메뉴에(2026-12-09). 주소는 그대로.
   // 색은 화면 안 탭과 같은 네이버 초록(shorts_screen.dart _contentC).
   ModuleDef('/shorts', '콘텐츠', Icons.video_library_rounded, Color(0xFF03C75A)),
+  // 토지는 지금 안 쓴다 — 메뉴에서만 숨긴다(2026-10-31).
   ModuleDef('/land', '토지', Icons.terrain_rounded, Color(0xFFB4844E),
       hidden: true),
   ModuleDef('/auction', '부동산', Icons.location_city_rounded, Color(0xFF14B8A6)),

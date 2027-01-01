@@ -7,8 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/shell/app_shell.dart';
 import '../../features/dashboard/dashboard_screen.dart';
-import '../../features/money_flow/money_flow_screen.dart';
-import '../../features/salary/salary_screen.dart';
+import '../../features/money/money_screen.dart';
 import '../../features/airbnb/airbnb_screen.dart';
 import '../../features/airbnb/airbnb_detail_screen.dart';
 import '../../features/shorts/shorts_screen.dart';
@@ -60,8 +59,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             AppShell(location: state.uri.path, child: child),
         routes: [
           GoRoute(path: '/dashboard', pageBuilder: (_, __) => _noTransition(const DashboardScreen())),
-          GoRoute(path: '/money', pageBuilder: (_, __) => _noTransition(const MoneyFlowScreen())),
-          GoRoute(path: '/salary', pageBuilder: (_, __) => _noTransition(const SalaryScreen())),
+          GoRoute(path: '/money', pageBuilder: (_, st) => _noTransition(MoneyScreen(tab: st.uri.queryParameters['tab']))),
+          // 월급은 돈 관리의 «내 월급» 탭이 됐다(2027-01-01) — 옛 주소는 그 탭으로.
+          GoRoute(path: '/salary', redirect: (_, __) => '/money?tab=me'),
           GoRoute(path: '/airbnb', pageBuilder: (_, __) => _noTransition(const AirbnbScreen())),
           GoRoute(
             path: '/airbnb/:id',

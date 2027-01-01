@@ -1,4 +1,4 @@
-// 자산 한 줄 편집 창 — 대시보드 «자산» 카드에서 줄을 누르면 바로 뜬다.
+// 자산 한 줄 편집 창 — 돈 관리의 «자산»·«빚» 카드에서 줄을 누르면 바로 뜬다.
 //
 // 전엔 «수정/삭제 고르기 → 공용 입력 폼 → 삭제 확인» 세 겹이라 번거로웠고,
 // 삭제가 안 된다는 말도 들었다(11/03). 한 창에서 끝낸다:
@@ -10,7 +10,9 @@
 //   · 편집 창의 「+ 분류」로 새 이름을 만들면 그 항목이 첫 줄이 된다.
 //   · 카드에서 분류 제목을 누르면 이름 바꾸기(그 분류 항목 전부) · 삭제(항목까지).
 //   · 「부채」만 특별하다 — 순자산에서 뺀다. 그래서 이름은 못 바꾼다.
+//     부채를 고르면 갚는 날·한 달 상환·금리 칸이 더 나온다(0107).
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 
@@ -18,10 +20,13 @@ import '../../core/data/data_providers.dart';
 import '../../core/edit/builtin_specs.dart';
 import '../../core/edit/crud.dart';
 import '../../core/edit/plain_controller.dart';
+import '../../core/edit/record_form.dart' show pickDay;
+import '../../core/format/formatters.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/money_field.dart';
 import '../../models/models.dart';
+import 'money_look.dart' show noDot;
 
 const assetColors = <String, Color>{
   '사업': AppColors.sky,
@@ -77,6 +82,9 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
   late final _memo = PlainController(text: widget.asset?.memo ?? '');
   late double _amount = widget.asset?.amount ?? 0;
   late String _cat = widget.asset?.category ?? widget.category ?? '현금·예금';
+  late DateTime? _due = widget.asset?.dueOn;
+  late double _pay = widget.asset?.payMonthly ?? 0;
+  late final _rate = PlainController(text: _rateText(widget.asset?.rate));
   bool _armDelete = false;
   bool _busy = false;
   bool _nameMissing = false;
@@ -89,11 +97,22 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
   }();
 
   bool get _isNew => widget.asset == null;
+  bool get _debt => _cat == '부채';
+
+  static String _rateText(double? r) => r == null
+      ? ''
+      : (r == r.roundToDouble() ? r.toStringAsFixed(0) : '$r');
+
+  Future<void> _pickDue() async {
+    final d = await pickDay(context, initial: _due);
+    if (d != null && mounted) setState(() => _due = d);
+  }
 
   @override
   void dispose() {
     _name.dispose();
     _memo.dispose();
+    _rate.dispose();
     _newCat.dispose();
     super.dispose();
   }
@@ -111,6 +130,12 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
         'category': _cat,
         'amount': _amount,
         'memo': _memo.text.trim().isEmpty ? null : _memo.text.trim(),
+        // 0107 전에는 이 칸들이 없다 — 보내면 저장이 통째로 실패한다.
+        if (ref.read(moneyPoolsReadyProvider).value ?? false) ...{
+          'due_on': _debt ? _due?.toIso8601String().substring(0, 10) : null,
+          'pay_monthly': _debt && _pay > 0 ? _pay : null,
+          'rate': _debt ? double.tryParse(_rate.text.trim()) : null,
+        },
       }, id: widget.asset?.id);
       invalidateAll(ref);
       if (mounted) Navigator.pop(context);
@@ -143,8 +168,11 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
   @override
   Widget build(BuildContext context) {
     final color = assetColor(_cat);
+    final due = ref.watch(moneyPoolsReadyProvider).value ?? false;
     return _EditorShell(
-      title: _isNew ? '자산 추가' : '자산 수정',
+      title: _debt
+          ? (_isNew ? '빚 추가' : '빚 수정')
+          : (_isNew ? '자산 추가' : '자산 수정'),
       children: [
         TextField(
           controller: _name,
@@ -170,7 +198,7 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final c in _cats)
             _CatChip(
-              label: c,
+              label: noDot(c),
               color: assetColor(c),
               selected: c == _cat,
               onTap: () => setState(() => _cat = c),
@@ -214,6 +242,49 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
               onTap: () => setState(() => _adding = true),
             ),
         ]),
+        if (_debt && due) ...[
+          const Gap(16),
+          InkWell(
+            onTap: _pickDue,
+            borderRadius: BorderRadius.circular(12),
+            child: InputDecorator(
+              isEmpty: false,
+              decoration: _field('갚는 날').copyWith(
+                suffixIcon: _due == null
+                    ? const Icon(Icons.event_rounded,
+                        size: 20, color: AppColors.textFaint)
+                    : IconButton(
+                        tooltip: '지우기',
+                        onPressed: () => setState(() => _due = null),
+                        icon: const Icon(Icons.close_rounded,
+                            size: 18, color: AppColors.textFaint),
+                      ),
+              ),
+              child: Text(_due == null ? '날짜 고르기' : Dates.ymd(_due!),
+                  style: _fieldText.copyWith(
+                      color: _due == null ? AppColors.textFaint : null)),
+            ),
+          ),
+          const Gap(14),
+          MoneyField(
+            label: '한 달에 갚는 돈',
+            initial: _pay,
+            accent: color,
+            onChanged: (v) => _pay = v,
+            onSubmitted: (_) => _save(),
+          ),
+          const Gap(14),
+          TextField(
+            controller: _rate,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+            ],
+            onSubmitted: (_) => _save(),
+            style: _fieldText,
+            decoration: _field('금리').copyWith(suffixText: '%'),
+          ),
+        ],
         const Gap(16),
         TextField(
           controller: _memo,
@@ -278,8 +349,17 @@ class _EditorShell extends StatelessWidget {
                   tooltip: '닫기',
                 ),
               ]),
-              const Gap(14),
-              ...children,
+              const Gap(8),
+              // 빚은 칸이 많다 — 폰에서 키보드가 올라와도 넘치지 않게 스크롤.
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

@@ -12,7 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
-import '../dashboard/asset_editor.dart' show assetCategoriesOf;
+import '../money/asset_editor.dart' show assetCategoriesOf;
 import 'plan_period.dart';
 
 /// 갈래별 색 — 칩·점·왼쪽 줄에 같이 쓴다.
@@ -60,7 +60,7 @@ DateTime _planStart(List<PlanItem> all) =>
         null, (a, b) => a == null || b.isBefore(a) ? b : a) ??
     DateTime.now();
 
-/// 자산 카드(대시보드 _AssetsCard)와 같은 셈 — 부채 빼고 더한 것 − 부채.
+/// 자산 카드(돈 관리 AssetsCard)와 같은 셈 — 부채 빼고 더한 것 − 부채.
 double _netWorth(List<Asset> assets) {
   final byCat = <String, double>{};
   for (final a in assets) {

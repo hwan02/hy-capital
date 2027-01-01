@@ -169,11 +169,15 @@ class ProgressBar extends StatelessWidget {
   final Color color;
   final double height;
 
+  /// 안 찬 부분의 색. 바탕이 [AppColors.surfaceAlt] 인 칸 안에서는 바꿔야 보인다.
+  final Color track;
+
   const ProgressBar({
     super.key,
     required this.value,
     required this.color,
     this.height = 8,
+    this.track = AppColors.surfaceAlt,
   });
 
   @override
@@ -183,7 +187,7 @@ class ProgressBar extends StatelessWidget {
       child: LinearProgressIndicator(
         value: value.clamp(0, 1),
         minHeight: height,
-        backgroundColor: AppColors.surfaceAlt,
+        backgroundColor: track,
         valueColor: AlwaysStoppedAnimation(color),
       ),
     );
@@ -260,14 +264,16 @@ class AsyncStatus {
 /// 가로 스크롤 대신 Wrap 안에 넣어 쓴다 — 스와이프가 브라우저 뒤로가기로 먹힌다.
 class ModuleTab extends StatelessWidget {
   final String label;
-  final IconData icon;
+
+  /// 좁은 화면에서 탭을 한 줄에 넣으려면 뺀다.
+  final IconData? icon;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
   const ModuleTab({
     super.key,
     required this.label,
-    required this.icon,
+    this.icon,
     required this.color,
     required this.selected,
     required this.onTap,
@@ -287,8 +293,11 @@ class ModuleTab extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 17, color: selected ? color : AppColors.textFaint),
-            const Gap(7),
+            if (icon != null) ...[
+              Icon(icon,
+                  size: 17, color: selected ? color : AppColors.textFaint),
+              const Gap(7),
+            ],
             Text(label,
                 style: TextStyle(
                     color: selected ? color : AppColors.textSecondary,

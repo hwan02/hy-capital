@@ -50,6 +50,88 @@ const assetSpec = BuiltinSpec(
   ],
 );
 
+/// 돈 관리 — 나누기 묶음. 다른 주머니 이름을 고르면 «그리로 보내는 돈»이 된다(money_math.dart).
+const kMoneyGroups = [
+  '안전', '수익', '연금', '단기', '비상금', '보험', '생활비', '월세', '교육',
+  '세금', '사업확장', '고정비', '기타',
+];
+
+/// 돈 관리 — 나누기 항목 한 줄(시트 한 줄). 묶음 목록이 주머니마다 달라 그때그때 만든다.
+/// [full] — 0107 을 돌린 뒤(어디로·% 칸이 있다).
+BuiltinSpec moneyItemSpec({
+  required Color accent,
+  required List<String> groups,
+  Map<String, String> groupLabels = const {},
+  bool full = true,
+}) =>
+    BuiltinSpec(
+      table: 'budget_items',
+      title: '항목',
+      accent: accent,
+      fields: [
+        const FieldSpec(key: 'name', label: '항목', required: true),
+        FieldSpec(key: 'category', label: '묶음', type: FieldType.select,
+            required: true, options: groups, optionLabels: groupLabels),
+        FieldSpec(key: 'amount', label: '한 달 금액', type: FieldType.money,
+            required: !full),
+        if (full) ...[
+          const FieldSpec(key: 'percent', label: '금액 대신 들어온 돈의 몇 %',
+              type: FieldType.percent),
+          const FieldSpec(key: 'place', label: '어디로 (계좌)'),
+        ],
+        const FieldSpec(key: 'pay_day', label: '나가는 날', type: FieldType.number),
+        const FieldSpec(key: 'memo', label: '메모'),
+      ],
+    );
+
+/// 돈 관리 — 할부. 개월 수가 있으면 끝나는 달과 남은 돈이 저절로 나온다.
+BuiltinSpec moneyInstallmentSpec({
+  required Color accent,
+  List<String> parents = const [],
+  Map<String, String> parentLabels = const {},
+}) =>
+    BuiltinSpec(
+      table: 'budget_items',
+      title: '할부',
+      accent: accent,
+      fields: [
+        const FieldSpec(key: 'name', label: '무엇', required: true),
+        const FieldSpec(key: 'amount', label: '한 달에 내는 돈',
+            type: FieldType.money, required: true),
+        const FieldSpec(key: 'start_month', label: '첫 달',
+            type: FieldType.date, required: true),
+        const FieldSpec(key: 'months', label: '몇 개월',
+            type: FieldType.number, required: true),
+        const FieldSpec(key: 'total', label: '총액', type: FieldType.money),
+        if (parents.isNotEmpty)
+          FieldSpec(key: 'parent_id', label: '어느 항목에서 나가나',
+              type: FieldType.select, options: parents,
+              optionLabels: parentLabels),
+        const FieldSpec(key: 'pay_day', label: '나가는 날', type: FieldType.number),
+        const FieldSpec(key: 'memo', label: '메모'),
+      ],
+    );
+
+/// 돈 관리 — 한 주머니의 한 달 수입.
+BuiltinSpec moneyIncomeSpec({
+  required String title,
+  required Color accent,
+  bool salary = false,
+}) =>
+    BuiltinSpec(
+      table: 'salary_months',
+      title: title,
+      accent: accent,
+      fields: [
+        FieldSpec(key: 'net', label: salary ? '실수령액' : '들어온 돈',
+            type: FieldType.money, required: true),
+        if (salary)
+          const FieldSpec(key: 'gross', label: '세전', type: FieldType.money),
+        const FieldSpec(key: 'paid_on', label: '들어온 날', type: FieldType.date),
+        const FieldSpec(key: 'memo', label: '메모'),
+      ],
+    );
+
 /// 자산 분류 — 이 순서대로 카드에 쌓인다. 부채는 순자산에서 뺀다.
 const kAssetCategories = ['사업', '투자', '현금·예금', '연금', '부동산', '부채'];
 

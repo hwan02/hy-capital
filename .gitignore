@@ -67,3 +67,6 @@ supabase/.temp/
 # 부동산 자료(옛 ~/orca/projects/부동산). 사진·엑셀·가입 정보라 공개 저장소에 올리지 않는다. README만 올린다.
 /realestate/*
 !/realestate/README.md
+
+# 금액이 든 SQL(사용자가 Supabase 에 붙여 넣는 것). 공개 저장소라 숫자는 올리지 않는다.
+/supabase/private/

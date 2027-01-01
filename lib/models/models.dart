@@ -869,6 +869,11 @@ class Asset {
   final int sortOrder;
   final DateTime updatedAt;
 
+  /// 빚만 쓴다(0107) — 언제까지 갚나, 한 달에 얼마 갚나, 금리(%).
+  final DateTime? dueOn;
+  final double? payMonthly;
+  final double? rate;
+
   Asset({
     required this.id,
     required this.name,
@@ -877,6 +882,9 @@ class Asset {
     this.memo,
     required this.sortOrder,
     required this.updatedAt,
+    this.dueOn,
+    this.payMonthly,
+    this.rate,
   });
 
   /// 부채는 순자산에서 «빼는» 쪽.
@@ -890,6 +898,9 @@ class Asset {
         memo: m['memo'],
         sortOrder: _i(m['sort_order']),
         updatedAt: DateTime.parse(m['updated_at']),
+        dueOn: _date(m['due_on']),
+        payMonthly: m['pay_monthly'] == null ? null : _d(m['pay_monthly']),
+        rate: m['rate'] == null ? null : _d(m['rate']),
       );
 }
 
@@ -2211,12 +2222,31 @@ class Book {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 월급 — 계획(고정비)과 실적(사용액)을 따로 둔다
+// 돈 관리 — 주머니마다 들어온 돈을 나누고(계획), 보낸 돈(실적)을 따로 둔다
 // ══════════════════════════════════════════════════════════════
 
-/// 한 달치 월급. 화면에서 쓰는 값은 «실수령액(net)» 이다.
+/// 돈 주머니(0107). 화면 탭이자 표의 pool 칸. 이름은 화면에 그대로 쓴다.
+enum MoneyPool {
+  me('내 월급'),
+  couple('부부공동'),
+  biz('사업');
+
+  const MoneyPool(this.label);
+  final String label;
+
+  /// 0107 전 줄은 pool 칸이 없다 — 그때는 월급 하나뿐이었으니 내 월급.
+  static MoneyPool of(Object? key) =>
+      values.where((p) => p.name == key).firstOrNull ?? me;
+
+  /// 묶음 이름이 주머니 이름이면 그 주머니(«부부공동으로 보내는 돈»).
+  static MoneyPool? byLabel(String label) =>
+      values.where((p) => p.label == label).firstOrNull;
+}
+
+/// 한 주머니의 한 달치 수입(내 월급이면 실수령액).
 class SalaryMonth {
   final String id;
+  final MoneyPool pool;
   final DateTime month; // 해당 월 1일
   final double net;
   final double? gross;
@@ -2225,6 +2255,7 @@ class SalaryMonth {
 
   SalaryMonth({
     required this.id,
+    this.pool = MoneyPool.me,
     required this.month,
     required this.net,
     this.gross,
@@ -2237,6 +2268,7 @@ class SalaryMonth {
 
   factory SalaryMonth.fromMap(Map<String, dynamic> m) => SalaryMonth(
         id: m['id'],
+        pool: MoneyPool.of(m['pool']),
         month: DateTime.parse(m['month']),
         net: _d(m['net']),
         gross: m['gross'] == null ? null : _d(m['gross']),
@@ -2245,24 +2277,34 @@ class SalaryMonth {
       );
 }
 
-/// 고정비 «항목». 매달 반복되는 계획이라 월이 없다.
+/// 나누기 «항목». 매달 반복되는 계획이라 월이 없다.
 ///
-/// 할부도 여기 들어간다 — 할부는 «끝나는 날이 있는» 고정비일 뿐이다.
-/// [months] 가 있으면 할부, 없으면 계속 나가는 고정비.
+/// 할부도 여기 들어간다 — 할부는 «끝나는 날이 있는» 항목일 뿐이다.
+/// [months] 가 있으면 할부, 없으면 계속 나가는 항목.
 class BudgetItem {
   final String id;
+  final MoneyPool pool;
   final String name;
-  final String category; // 고정비 | 할부 | 저축·투자 | 생활비
-  final double amount; // 매달 배정액
+  final String category; // 묶음 — 안전·수익·비상금… 주머니 이름이면 그리로 보내는 돈
+  final double amount; // 매달 나누는 돈
   final int? payDay; // 며칠에 나가나
   final int sortOrder;
   final bool active;
   final String? memo;
 
-  /// 첫 회차 달. 할부가 아니면 null.
+  /// 어디로 보내나 — 계좌·통장 이름.
+  final String? place;
+
+  /// 들어온 돈의 몇 %. 있으면 [amount] 대신 쓴다([planned]).
+  final double? percent;
+
+  /// 이 할부가 «이미 나눈 항목 안에서» 나가면 그 항목 id. 합계에 다시 안 더한다.
+  final String? parentId;
+
+  /// 첫 회차 달. 할부가 아니면 «이 달부터».
   final DateTime? startMonth;
 
-  /// 총 회차. null = 무기한(끝나지 않는 고정비).
+  /// 총 회차. null = 무기한(끝나지 않는 항목).
   final int? months;
 
   /// 총액(원금+이자). 모르면 amount × months 로 대신 본다.
@@ -2270,6 +2312,7 @@ class BudgetItem {
 
   BudgetItem({
     required this.id,
+    this.pool = MoneyPool.me,
     required this.name,
     required this.category,
     required this.amount,
@@ -2277,36 +2320,48 @@ class BudgetItem {
     this.sortOrder = 0,
     this.active = true,
     this.memo,
+    this.place,
+    this.percent,
+    this.parentId,
     this.startMonth,
     this.months,
     this.total,
   });
 
-  static const categories = ['고정비', '할부', '저축·투자', '생활비'];
-
   /// 끝나는 날이 정해져 있나.
   bool get isInstallment => months != null && months! > 0 && startMonth != null;
 
   /// 화면에서 «실제로» 묶이는 이름. 개월 수를 넣었으면 그게 할부다 —
-  /// 묶음을 따로 고르게 두면 안 골라서 고정비에 섞인다.
+  /// 묶음을 따로 고르게 두면 안 골라서 다른 묶음에 섞인다.
   String get groupOf => isInstallment ? '할부' : category;
+
+  /// 이 돈을 «다른 주머니로» 보내면 그 주머니. 종합에서 두 번 세지 않는다.
+  MoneyPool? get movesTo {
+    if (isInstallment) return null;
+    final to = MoneyPool.byLabel(category);
+    return to == pool ? null : to;
+  }
+
+  /// [income] 이 들어온 달에 나눌 돈.
+  double planned(double income) =>
+      percent == null ? amount : (income * percent! / 100).roundToDouble();
 
   /// 마지막 회차 달. 12개월이면 시작월 + 11개월.
   DateTime? get endMonth => !isInstallment
       ? null
       : DateTime(startMonth!.year, startMonth!.month + months! - 1);
 
-  /// [m] 이 시작월로부터 몇 번째 달인가 (0-based). 할부가 아니면 null.
+  /// [m] 이 시작월로부터 몇 번째 달인가 (0-based). 시작월이 없으면 null.
   int? _offset(DateTime m) => startMonth == null
       ? null
       : (m.year - startMonth!.year) * 12 + (m.month - startMonth!.month);
 
   /// 이 달에 실제로 돈이 나가나. 시작 전·끝난 뒤면 false —
-  /// 그래야 그 달 배정 합계가 부풀지 않는다.
+  /// 그래야 그 달 합계가 부풀지 않는다.
   bool runsIn(DateTime m) {
     if (!active) return false;
     if (!isInstallment) {
-      // 시작월만 있는 경우(끝 없는 고정비)도 시작 전엔 안 나간다.
+      // 시작월만 있는 경우(끝 없는 항목)도 시작 전엔 안 나간다.
       final o = _offset(m);
       return o == null || o >= 0;
     }
@@ -2314,11 +2369,15 @@ class BudgetItem {
     return o >= 0 && o < months!;
   }
 
-  /// 「3/12회차」의 3. 이 달에 안 나가면 null.
-  int? roundIn(DateTime m) =>
-      isInstallment && runsIn(m) ? _offset(m)! + 1 : null;
+  /// 「3/12회」의 3. 시작 전이거나 끝난 달이면 null. 쉬게 한 할부도 지난 달의
+  /// 회차는 그대로다 — 그 달에 «확인»한 줄이 남아 있어서.
+  int? roundIn(DateTime m) {
+    if (!isInstallment) return null;
+    final o = _offset(m)!;
+    return o >= 0 && o < months! ? o + 1 : null;
+  }
 
-  /// 이 달 «포함» 앞으로 남은 회차. 이 달에 안 나가면 0.
+  /// 이 달 «포함» 앞으로 남은 회차. 끝났으면 0.
   int remainingRounds(DateTime m) {
     if (!isInstallment) return 0;
     final o = _offset(m)!;
@@ -2335,6 +2394,7 @@ class BudgetItem {
 
   factory BudgetItem.fromMap(Map<String, dynamic> m) => BudgetItem(
         id: m['id'],
+        pool: MoneyPool.of(m['pool']),
         name: m['name'] ?? '',
         category: m['category'] ?? '고정비',
         amount: _d(m['amount']),
@@ -2342,13 +2402,16 @@ class BudgetItem {
         sortOrder: _i(m['sort_order']),
         active: m['active'] != false,
         memo: m['memo'],
+        place: m['place'],
+        percent: m['percent'] == null ? null : _d(m['percent']),
+        parentId: m['parent_id'],
         startMonth: _date(m['start_month']),
         months: m['months'] == null ? null : _i(m['months']),
         total: m['total'] == null ? null : _d(m['total']),
       );
 }
 
-/// 「그 항목에서 그 달에 실제로 쓴 돈」. 안 적은 달은 행이 없다(0).
+/// 「그 항목에서 그 달에 실제로 보낸(쓴) 돈」 — 시트의 «확인». 안 적은 달은 행이 없다(0).
 class BudgetSpend {
   final String id;
   final String itemId;

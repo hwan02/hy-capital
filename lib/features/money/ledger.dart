@@ -11,22 +11,28 @@ import '../../core/format/formatters.dart';
 import '../../core/supabase/supabase_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
-import '../../core/widgets/module_page.dart';
 import '../../models/models.dart';
 import '../../core/edit/plain_controller.dart';
+import 'money_look.dart';
 
-/// 자금 흐름 — 날짜별 유입/지출 거래 장부 (에어비앤비 상세와 동일 구조).
-/// 월 탭(전체+각 월) · 유입/지출/순흐름 · 월별 막대 · 거래 내역(추가/검색).
-class MoneyFlowScreen extends ConsumerStatefulWidget {
-  const MoneyFlowScreen({super.key});
+/// 거래 내역 — 옛 «자금 흐름» 화면(날짜별 들어온 돈/투자한 돈 장부)이 통째로 들어왔다.
+/// 접어 두고, 펴면 도넛·미납·월별 막대·목록이 나온다. 달은 화면 위에서 고른 달을 따른다.
+class LedgerSection extends ConsumerStatefulWidget {
+  final DateTime month;
+  final ValueChanged<DateTime> onPickMonth;
+  const LedgerSection(
+      {super.key, required this.month, required this.onPickMonth});
 
   @override
-  ConsumerState<MoneyFlowScreen> createState() => _MoneyFlowState();
+  ConsumerState<LedgerSection> createState() => _LedgerState();
 }
 
-class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
-  // 기본은 이번 달. null = 전체
-  DateTime? _month = DateTime(DateTime.now().year, DateTime.now().month);
+class _LedgerState extends ConsumerState<LedgerSection> {
+  bool _open = false;
+  bool _all = false; // 전체 달
+
+  /// 보고 있는 달. null = 전체
+  DateTime? get _month => _all ? null : widget.month;
   String _query = '';
   // 검색칸도 한글을 친다 — 조합 중 밑줄이 안 나게 PlainController 를 쓴다.
   final _searchCtl = PlainController();
@@ -44,7 +50,7 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
         // 저장 값은 그대로(모델이 '들어오는 돈'으로 수입/지출을 가른다), 화면 글자만 바꾼다.
         options: ['들어오는 돈', '나가는 돈'],
         optionLabels: {'들어오는 돈': '들어온 돈', '나가는 돈': '투자한 돈'}),
-    FieldSpec(key: 'label', label: '항목명 (월급·에어비앤비·연금저축 …)', type: FieldType.text, required: true),
+    FieldSpec(key: 'label', label: '항목명', type: FieldType.text, required: true),
     FieldSpec(key: 'amount', label: '금액', type: FieldType.money, required: true),
     FieldSpec(key: 'memo', label: '메모', type: FieldType.text),
   ];
@@ -123,26 +129,59 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
   }
 
   @override
-
   void dispose() {
-
     _searchCtl.dispose();
-
     super.dispose();
-
   }
-
 
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(flowEntriesProvider);
+    final month = widget.month;
+    final here = (async.value ?? const <FlowEntry>[]).where((e) =>
+        e.date.year == month.year && e.date.month == month.month);
+    final unpaid = here.where((e) => e.unpaid).length;
 
-    return ModulePage(
-      title: '자금 흐름',
-      icon: Icons.swap_horiz_rounded,
-      color: AppColors.gold,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        async.when(
+        GlassCard(
+          padding: EdgeInsets.zero,
+          child: InkWell(
+            onTap: () => setState(() => _open = !_open),
+            borderRadius: BorderRadius.circular(Insets.radius),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: Insets.card, vertical: 16),
+              child: Row(children: [
+                const Text('거래 내역',
+                    style: TextStyle(
+                        fontSize: AppFont.title, fontWeight: FontWeight.w700)),
+                const Gap(10),
+                Text('${here.length}건', style: kSub),
+                if (unpaid > 0) ...[
+                  const Gap(10),
+                  Pill('미납 $unpaid건', color: AppColors.rose),
+                ],
+                const Spacer(),
+                Icon(
+                    _open
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: AppColors.textFaint),
+              ]),
+            ),
+          ),
+        ),
+        if (_open) ...[
+          const Gap(14),
+          _body(async),
+        ],
+      ],
+    );
+  }
+
+  Widget _body(AsyncValue<List<FlowEntry>> async) => async.when(
           loading: AsyncStatus.loading,
           error: AsyncStatus.error,
           data: (all) {
@@ -154,17 +193,14 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
             final airbnbOut =
                 ref.watch(airbnbOutflowByMonthProvider).value ?? const {};
 
-            // 월 목록 — 모듈 수익만 있는 달도 탭을 띄운다.
-            final monthSet = <String>{
+            // 기록이 있는 달 수 — 두 달 이상일 때만 월별 막대가 뜻이 있다.
+            final months = <String>{
               for (final e in all)
                 DateTime(e.date.year, e.date.month).toIso8601String().substring(0, 10),
               for (final k in moduleByMonth.keys)
                 if (moduleByMonth[k]!.values.any((v) => v != 0)) k,
               for (final k in airbnbOut.keys) k,
-              // 이번 달은 기록이 없어도 탭을 띄운다(기본 선택이라).
-              if (_month != null) _month!.toIso8601String().substring(0, 10),
             };
-            final months = monthSet.map(DateTime.parse).toList()..sort();
 
             final scope = all.where(_inScope).toList();
             // 자동 연동 라벨의 수동 입력은 숨김(자동값으로 대체) → 중복 방지.
@@ -230,28 +266,21 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 월 탭
-                if (months.isNotEmpty)
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                        _MonthChip(
-                          label: '전체',
-                          selected: _month == null,
-                          onTap: () => setState(() => _month = null),
-                        ),
-                        for (final m in months.reversed)
-                          _MonthChip(
-                            label: Dates.ym(m),
-                            selected: _month != null &&
-                                _month!.year == m.year &&
-                                _month!.month == m.month,
-                            onTap: () => setState(() => _month = m),
-                          ),
-                    ],
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  ChoicePill(
+                    label: '${widget.month.month}월',
+                    selected: !_all,
+                    color: kMoneyColor,
+                    onTap: () => setState(() => _all = false),
                   ),
-                const Gap(16),
+                  ChoicePill(
+                    label: '전체',
+                    selected: _all,
+                    color: kMoneyColor,
+                    onTap: () => setState(() => _all = true),
+                  ),
+                ]),
+                const Gap(14),
                 // 도넛 2개 (크기 동일 · 순흐름은 제목 옆에)
                 LayoutBuilder(builder: (context, c) {
                   final narrow = c.maxWidth < 720;
@@ -308,7 +337,10 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
                   _MonthlyFlowBars(
                     entries: all,
                     moduleByMonth: moduleByMonth,
-                    onTap: (m) => setState(() => _month = m),
+                    onTap: (m) {
+                      setState(() => _all = false);
+                      widget.onPickMonth(m);
+                    },
                   ),
                   const Gap(16),
                 ],
@@ -317,8 +349,7 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SectionHeader('거래 내역',
-                          subtitle: '${[...manualIncome, ...expense].length}건',
+                      SectionHeader('${[...manualIncome, ...expense].length}건',
                           trailing: FilledButton.icon(
                             style: FilledButton.styleFrom(
                                 backgroundColor: AppColors.gold,
@@ -335,7 +366,7 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: '항목·메모로 검색 (예: 월급, 연금)',
+                          hintText: '항목이나 메모로 검색',
                           prefixIcon: const Icon(Icons.search_rounded, size: 20),
                           suffixIcon: _query.isEmpty
                               ? null
@@ -398,10 +429,7 @@ class _MoneyFlowState extends ConsumerState<MoneyFlowScreen> {
               ],
             );
           },
-        ),
-      ],
-    );
-  }
+        );
 }
 
 class _Slice {
@@ -411,38 +439,7 @@ class _Slice {
   _Slice(this.label, this.value, this.color);
 }
 
-class _MonthChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _MonthChip(
-      {required this.label, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: selected ? AppColors.gold : AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(label,
-                style: TextStyle(
-                    color: selected ? const Color(0xFF1B1400) : AppColors.textSecondary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: AppFont.label)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DonutCard extends StatelessWidget {
+class _DonutCard extends ConsumerWidget {
   final String title;
   final List<_Slice> slices;
   final double total;
@@ -460,7 +457,7 @@ class _DonutCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final donut = SizedBox(
       height: 150,
       width: 150,
@@ -480,7 +477,7 @@ class _DonutCard extends StatelessWidget {
                 ),
             ],
           )),
-          Text('${Won.compact(total)}원',
+          WonText(total,
               style: const TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w900)),
         ],
       ),
@@ -501,7 +498,7 @@ class _DonutCard extends StatelessWidget {
                 ),
                 const Gap(10),
                 Flexible(
-                  child: Text(s.label,
+                  child: Text(noDot(s.label),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -512,7 +509,7 @@ class _DonutCard extends StatelessWidget {
                     style: TextStyle(
                         color: color, fontSize: AppFont.body, fontWeight: FontWeight.w800)),
                 const Gap(10),
-                Text('${Won.compact(s.value)}원',
+                WonText(s.value,
                     style: const TextStyle(
                         fontWeight: FontWeight.w700, fontSize: AppFont.body)),
               ],
@@ -545,7 +542,7 @@ class _DonutCard extends StatelessWidget {
               Text(title,
                   style: const TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w800)),
               const Spacer(),
-              Text('${Won.compact(total)}원',
+              WonText(total,
                   style: TextStyle(
                       fontSize: AppFont.section, fontWeight: FontWeight.w900, color: color)),
             ],
@@ -589,7 +586,7 @@ class _MonthlyFlowBars extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader('월별 순흐름', subtitle: '월을 눌러 상세 보기'),
+          const SectionHeader('월별 순흐름'),
           const Gap(18),
           SizedBox(
             height: 150,
@@ -607,7 +604,9 @@ class _MonthlyFlowBars extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.end,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('${byMonth[k]! >= 0 ? '+' : ''}${Won.compact(byMonth[k]!)}',
+                            WonText(byMonth[k]!,
+                                unit: false,
+                                prefix: byMonth[k]! >= 0 ? '+' : '',
                                 style: const TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: AppFont.caption,
@@ -678,7 +677,11 @@ class _UnpaidBar extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     color: AppColors.rose)),
           ),
-          Text('$count건 · ${Won.compact(amount)}원',
+          Text('$count건',
+              style: const TextStyle(
+                  fontSize: AppFont.body, fontWeight: FontWeight.w700)),
+          const Gap(8),
+          WonText(amount,
               style: const TextStyle(
                   fontSize: AppFont.body, fontWeight: FontWeight.w900)),
           const Gap(10),
@@ -757,7 +760,7 @@ class _EntryRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(entry.label,
+                Text(noDot(entry.label),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -768,7 +771,7 @@ class _EntryRow extends StatelessWidget {
                             : AppColors.textPrimary)),
                 if (entry.memo?.isNotEmpty == true) ...[
                   const Gap(2),
-                  Text(entry.memo!,
+                  Text(noDot(entry.memo!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -781,7 +784,8 @@ class _EntryRow extends StatelessWidget {
             const Pill('미납', color: AppColors.rose),
             const Gap(8),
           ],
-          Text('${isIn ? '+' : '-'}${Won.compact(entry.amount)}원',
+          WonText(entry.amount,
+              prefix: isIn ? '+' : '-',
               style: TextStyle(
                   color: isIn
                       ? AppColors.primary

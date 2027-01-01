@@ -1244,9 +1244,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(booksProvider);
   ref.invalidate(planConditionsProvider);
   ref.invalidate(currentPhaseProvider);
-  ref.invalidate(salaryMonthsProvider);
-  ref.invalidate(budgetItemsProvider);
-  ref.invalidate(budgetSpendsProvider);
+  invalidateMoney(ref);
 }
 
 /// 강의 질문 기록 — qkey 로 바로 찾을 수 있게 Map 으로 준다.
@@ -1353,7 +1351,7 @@ final booksProvider = FutureProvider<List<Book>>((ref) async {
 });
 
 // ══════════════════════════════════════════════════════════════
-// 월급 (0047)
+// 돈 관리 (0047 월급 → 0107 주머니 셋)
 //
 // 다른 모듈처럼 통째로 삼키면 「테이블이 없다」와 「데이터가 없다」가
 // 화면에서 똑같아 보인다. 그러면 항목을 넣어보고 저장이 실패해야만
@@ -1361,13 +1359,26 @@ final booksProvider = FutureProvider<List<Book>>((ref) async {
 // (화면이 마이그레이션 안내를 띄운다) 나머지는 조용히 넘긴다.
 // ══════════════════════════════════════════════════════════════
 
-/// 테이블 자체가 없나. 이때만 사용자에게 알릴 값어치가 있다.
+/// 테이블(또는 칸) 자체가 없나. 이때만 사용자에게 알릴 값어치가 있다.
 bool _missingTable(Object e) =>
     e is PostgrestException &&
     (e.code == '42P01' || e.code == 'PGRST205' ||
         e.message.contains('does not exist'));
 
-/// 월별 월급 — 최신 달이 먼저.
+/// 0107 을 돌렸나 — 부부공동·사업 주머니와 «어디로·%·빚 기한» 칸이 있나.
+/// 돌리기 전에도 내 월급은 그대로 돌아야 해서, 새 칸을 보내도 되는지 여기서 가른다.
+final moneyPoolsReadyProvider = FutureProvider<bool>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  if (sb.auth.currentUser == null) return true;
+  try {
+    await sb.from('budget_items').select('pool').limit(1);
+    return true;
+  } catch (e) {
+    return !_missingTable(e); // 인터넷 문제면 «안 돌렸다»고 말하지 않는다
+  }
+});
+
+/// 주머니마다 달마다 들어온 돈 — 최신 달이 먼저.
 final salaryMonthsProvider = FutureProvider<List<SalaryMonth>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   if (sb.auth.currentUser == null) return const [];
@@ -1381,22 +1392,25 @@ final salaryMonthsProvider = FutureProvider<List<SalaryMonth>>((ref) async {
   }
 });
 
-/// 고정비 항목 — 화면 순서대로. 같은 sort_order 끼리 순서가 흔들리지
-/// 않도록 이름까지 내려가 못박는다.
+/// 나누기 항목 — 화면 순서대로. 같은 sort_order 끼리 순서가 흔들리지 않도록
+/// 이름까지 내려가 못박는다. 정렬은 여기서 한다 — 서버 order() 는 적지 않으면
+/// 내림차순이라 시트와 거꾸로 나왔다.
 final budgetItemsProvider = FutureProvider<List<BudgetItem>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   if (sb.auth.currentUser == null) return const [];
   try {
-    final rows =
-        await sb.from('budget_items').select().order('sort_order').order('name');
-    return rows.map<BudgetItem>(BudgetItem.fromMap).toList();
+    final rows = await sb.from('budget_items').select();
+    return rows.map<BudgetItem>(BudgetItem.fromMap).toList()
+      ..sort((a, b) => a.sortOrder != b.sortOrder
+          ? a.sortOrder.compareTo(b.sortOrder)
+          : a.name.compareTo(b.name));
   } catch (e) {
     if (_missingTable(e)) rethrow;
     return const <BudgetItem>[];
   }
 });
 
-/// 월별 사용액 전부. 화면에서 (itemId, month) 로 찾아 쓴다.
+/// 월별 «확인»(보낸 돈) 전부. 화면에서 (itemId, month) 로 찾아 쓴다.
 final budgetSpendsProvider = FutureProvider<List<BudgetSpend>>((ref) async {
   final sb = ref.watch(supabaseProvider);
   if (sb.auth.currentUser == null) return const [];
@@ -1409,8 +1423,8 @@ final budgetSpendsProvider = FutureProvider<List<BudgetSpend>>((ref) async {
   }
 });
 
-/// 잠금 설정. `null` = 잠금 없음(테이블이 없거나 PIN 미설정).
-final salaryLockProvider =
+/// 돈 관리 잠금 설정. `null` = 잠금 없음(테이블이 없거나 PIN 미설정).
+final moneyLockProvider =
     FutureProvider<({String hash, String salt})?>((ref) async {
   final sb = ref.watch(supabaseProvider);
   final uid = sb.auth.currentUser?.id;
@@ -1445,19 +1459,21 @@ class BoolFlag extends Notifier<bool> {
 
 /// 이번 «세션»에 잠금을 풀었는지. 새로고침하면 false 로 돌아간다 —
 /// 저장해두면 잠금이 아무 의미가 없다.
-final salaryUnlockedProvider =
+final moneyUnlockedProvider =
     NotifierProvider<BoolFlag, bool>(() => BoolFlag(false));
 
-/// 월급 화면 금액을 가릴지. 기본은 «가림» (카드번호와 같은 규칙).
-final salaryMaskedProvider =
-    NotifierProvider<BoolFlag, bool>(() => BoolFlag(true));
+/// 돈 관리 금액을 가릴지. 기본은 «보임» — 어디에 얼마 갔나 보려고 여는 화면이고,
+/// 옮겨 온 자산 카드·거래 내역도 늘 보이던 것이다. 눈 아이콘 하나로 전부 가린다.
+final moneyMaskedProvider =
+    NotifierProvider<BoolFlag, bool>(() => BoolFlag(false));
 
 /// 넓은 화면 사이드바를 접었나. 기본은 «접힘»(아이콘만) — 본문을 넓게 쓴다.
 /// 화면을 옮겨 다녀도 유지되고, 새로고침하면 다시 접힌다.
 final sideNavCollapsedProvider =
     NotifierProvider<BoolFlag, bool>(() => BoolFlag(true));
 
-void invalidateSalary(WidgetRef ref) {
+void invalidateMoney(WidgetRef ref) {
+  ref.invalidate(moneyPoolsReadyProvider);
   ref.invalidate(salaryMonthsProvider);
   ref.invalidate(budgetItemsProvider);
   ref.invalidate(budgetSpendsProvider);
