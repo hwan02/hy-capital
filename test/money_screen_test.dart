@@ -1,7 +1,7 @@
 // 돈 관리 화면 — 탭·표·확인·폼 저장. 이름과 숫자는 모두 지어낸 것(공개 저장소).
 //
 // 저장은 메모리 안의 가짜 Supabase 까지 간다. 표마다 «있는 칸»을 알고 있어서
-// 0107 을 돌리기 전에 새 칸을 보내면 진짜처럼 실패한다.
+// 없는 칸을 보내면 진짜처럼 실패한다.
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -21,29 +21,22 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 typedef Rec = Map<String, dynamic>;
 
 class FakeDb {
-  final bool migrated;
-  FakeDb({this.migrated = true});
-
   final tables = <String, List<Rec>>{};
   final writes = <(String, String, Object?)>[]; // (메서드, 표, 본문)
   bool failWrites = false;
   int _n = 0;
 
-  static const _old = {
-    'budget_items': {'id', 'user_id', 'name', 'category', 'amount', 'pay_day',
-      'sort_order', 'active', 'memo', 'start_month', 'months', 'total'},
-    'salary_months': {'id', 'user_id', 'month', 'net', 'gross', 'paid_on', 'memo'},
+  static const _cols = {
+    'budget_items': {'id', 'user_id', 'pool', 'name', 'category', 'amount',
+      'percent', 'place', 'parent_id', 'pay_day', 'sort_order', 'active', 'memo',
+      'start_month', 'months', 'total'},
+    'salary_months': {'id', 'user_id', 'pool', 'month', 'net', 'gross', 'paid_on', 'memo'},
     'budget_spends': {'id', 'user_id', 'item_id', 'month', 'spent', 'memo'},
     'assets': {'id', 'user_id', 'name', 'category', 'amount', 'memo',
-      'sort_order', 'updated_at'},
+      'sort_order', 'updated_at', 'due_on', 'pay_monthly', 'rate'},
     'salary_lock': {'user_id', 'pin_hash', 'salt'},
     'flow_entries': {'id', 'user_id', 'entry_date', 'direction', 'label',
       'amount', 'memo', 'paid', 'paid_at'},
-  };
-  static const _new = {
-    'budget_items': {'pool', 'place', 'percent', 'parent_id'},
-    'salary_months': {'pool'},
-    'assets': {'due_on', 'pay_monthly', 'rate'},
   };
 
   Rec add(String table, Rec row) {
@@ -57,17 +50,12 @@ class FakeDb {
     http.Response reply(Object? v, [int code = 200]) => http.Response.bytes(
         v == null ? const [] : utf8.encode(jsonEncode(v)), code,
         headers: {'content-type': 'application/json; charset=utf-8'}, request: q);
-    final cols = {...?_old[table], if (migrated) ...?_new[table]};
+    final cols = _cols[table] ?? const <String>{};
     final rows = tables.putIfAbsent(table, () => []);
     bool hit(Rec r) => q.url.queryParameters.entries.every((e) =>
         !e.value.startsWith('eq.') || '${r[e.key]}' == e.value.substring(3));
 
-    if (q.method == 'GET') {
-      if (q.url.queryParameters['select'] == 'pool' && !cols.contains('pool')) {
-        return reply({'code': '42703', 'message': 'column $table.pool does not exist'}, 400);
-      }
-      return reply(rows.where(hit).toList());
-    }
+    if (q.method == 'GET') return reply(rows.where(hit).toList());
     final body = q.body.isEmpty ? null : jsonDecode(q.body);
     if (failWrites) return reply({'code': '500', 'message': '서버가 쉽니다'}, 500);
     writes.add((q.method, table, body));
@@ -144,16 +132,6 @@ FakeDb sample() {
   return db;
 }
 
-/// 0107 을 돌리기 전 — 월급 화면만 있던 때의 표.
-FakeDb before0107() {
-  final db = FakeDb(migrated: false);
-  db.add('budget_items', {
-    'category': '고정비', 'name': '옛 고정비', 'amount': 500000, 'sort_order': 10, 'active': true,
-  });
-  db.add('salary_months', {'month': ymd(m0), 'net': 3000000});
-  return db;
-}
-
 Future<void> open(WidgetTester t, FakeDb db, {double width = 1280, String? tab}) async {
   await t.binding.setSurfaceSize(Size(width, 5200));
   addTearDown(() => t.binding.setSurfaceSize(null));
@@ -217,8 +195,11 @@ Future<void> save(WidgetTester t) async {
 }
 
 /// 화면 글자에 가운뎃점을 쓰지 않는다(2026-12-17 «중간점? 그건 절대 쓰지마»).
+/// 사용자에게 DB 일을 시키는 글도 쓰지 않는다(2027-01-02 «이걸 왜 넣었어 니가 실행해»).
 void noDots() => expect(
-    find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('·')), findsNothing);
+    find.byWidgetPredicate((w) =>
+        w is Text && RegExp('·|SQL|Supabase').hasMatch(w.data ?? '')),
+    findsNothing);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -504,6 +485,7 @@ void main() {
     ];
     await open(t, db);
     expect(find.text('잠긴 화면입니다'), findsOneWidget);
+    noDots();
     expect(find.text('469만원'), findsNothing);
     await t.enterText(find.byType(TextField), '0000');
     await t.tap(find.text('열기'));
@@ -513,38 +495,5 @@ void main() {
     await t.tap(find.text('열기'));
     await t.pumpAndSettle();
     expect(find.text('469만원'), findsWidgets);
-  });
-
-  testWidgets('SQL 을 돌리기 전 — 내 월급은 그대로 되고, 나머지는 안내가 나온다', (t) async {
-    final db = before0107();
-    await open(t, db);
-    final notice = find.text('SQL을 한 번 실행해 주세요');
-    expect(notice, findsOneWidget);
-    expect(find.text('300만원'), findsWidgets);
-    for (final tab in ['부부공동', '사업']) {
-      await t.tap(find.text(tab).first);
-      await t.pumpAndSettle();
-      expect(notice, findsOneWidget);
-      expect(find.text('나누기'), findsNothing);
-    }
-    await t.tap(find.text('내 월급').first);
-    await t.pumpAndSettle();
-    expect(notice, findsNothing);
-    expect(find.text('어디로'), findsNothing); // 한 줄도 안 적었으면 빈 칸을 두지 않는다
-    await tapAdd(t, '항목');
-    expect(find.text('어디로 (계좌)'), findsNothing);
-    await t.enterText(field('항목'), '통신비');
-    await t.enterText(field('한 달 금액'), '50000');
-    await save(t);
-    expect(find.textContaining('저장 실패'), findsNothing);
-    expect(find.text('통신비'), findsOneWidget);
-
-    await t.tap(find.byTooltip('다음 달'));
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('들어온 돈 적기'));
-    await t.pumpAndSettle();
-    await save(t);
-    expect(find.textContaining('저장 실패'), findsNothing);
-    expect(db.tables['salary_months'], hasLength(2));
   });
 }

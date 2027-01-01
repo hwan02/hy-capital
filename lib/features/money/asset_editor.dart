@@ -130,12 +130,9 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
         'category': _cat,
         'amount': _amount,
         'memo': _memo.text.trim().isEmpty ? null : _memo.text.trim(),
-        // 0107 전에는 이 칸들이 없다 — 보내면 저장이 통째로 실패한다.
-        if (ref.read(moneyPoolsReadyProvider).value ?? false) ...{
-          'due_on': _debt ? _due?.toIso8601String().substring(0, 10) : null,
-          'pay_monthly': _debt && _pay > 0 ? _pay : null,
-          'rate': _debt ? double.tryParse(_rate.text.trim()) : null,
-        },
+        'due_on': _debt ? _due?.toIso8601String().substring(0, 10) : null,
+        'pay_monthly': _debt && _pay > 0 ? _pay : null,
+        'rate': _debt ? double.tryParse(_rate.text.trim()) : null,
       }, id: widget.asset?.id);
       invalidateAll(ref);
       if (mounted) Navigator.pop(context);
@@ -168,7 +165,6 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
   @override
   Widget build(BuildContext context) {
     final color = assetColor(_cat);
-    final due = ref.watch(moneyPoolsReadyProvider).value ?? false;
     return _EditorShell(
       title: _debt
           ? (_isNew ? '빚 추가' : '빚 수정')
@@ -242,7 +238,7 @@ class _AssetEditorState extends ConsumerState<_AssetEditor> {
               onTap: () => setState(() => _adding = true),
             ),
         ]),
-        if (_debt && due) ...[
+        if (_debt) ...[
           const Gap(16),
           InkWell(
             onTap: _pickDue,

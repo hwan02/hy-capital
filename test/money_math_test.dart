@@ -216,7 +216,7 @@ void main() {
     expect(pctOf(1, 0), '');
   });
 
-  test('0107 전 줄(pool 칸 없음)은 내 월급', () {
+  test('주머니가 비었으면 내 월급, 자기 주머니로는 안 보낸다', () {
     final i = BudgetItem.fromMap({'id': 'a', 'name': '월세', 'category': '고정비', 'amount': 10});
     expect(i.pool, me);
     expect(i.movesTo, isNull);

@@ -580,8 +580,6 @@ class _DebtsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final debts = debtsOf(ref.watch(assetsProvider).value ?? const []);
-    // 0107 전에는 기한을 적을 칸이 없다.
-    final ready = ref.watch(moneyPoolsReadyProvider).value ?? false;
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -634,7 +632,7 @@ class _DebtsCard extends ConsumerWidget {
                         if (d.dueOn case final due?) ...[
                           Pill(Dates.dday(due), color: _dueColor(due)),
                           Text('${Dates.ymd(due)}까지', style: kSub),
-                        ] else if (ready)
+                        ] else
                           const Pill('기한 넣기', color: AppColors.gold),
                         if ((d.payMonthly ?? 0) > 0)
                           LabeledWon('한 달에', d.payMonthly!),

@@ -16,9 +16,6 @@ import 'money_math.dart';
 
 String _ymd(DateTime d) => d.toIso8601String().substring(0, 10);
 
-/// 0107 을 돌렸나. 안 돌렸으면 새 칸(pool·place·percent·parent_id)을 보내지 않는다.
-bool _full(WidgetRef ref) => ref.read(moneyPoolsReadyProvider).value ?? false;
-
 /// 70.0 → 70. 폼 칸에 «70.0»으로 뜨지 않게.
 num? _plain(double? v) =>
     v == null ? null : (v == v.roundToDouble() ? v.toInt() : v);
@@ -57,8 +54,7 @@ Future<void> editIncome(BuildContext context, WidgetRef ref, PoolMonth p) {
         ? const {}
         : {
             'month': _ymd(p.month),
-            // 내 월급은 기본값이라 안 보낸다 — 0107 전에도 저장된다.
-            if (!salary) 'pool': p.pool.name,
+            'pool': p.pool.name,
           },
     prepare: (v) async => row == null
         ? v
@@ -83,12 +79,10 @@ Future<void> editItem(BuildContext context, WidgetRef ref, MoneyPool pool,
     return editInstallment(context, ref, pool, item: item);
   }
   final now = DateTime.now();
-  final full = _full(ref);
   final mine = _items(ref, pool);
   final others = [
-    if (full)
-      for (final p in MoneyPool.values)
-        if (p != pool) p.label,
+    for (final p in MoneyPool.values)
+      if (p != pool) p.label,
   ];
   final used = {
     if (item != null) item.category,
@@ -107,7 +101,6 @@ Future<void> editItem(BuildContext context, WidgetRef ref, MoneyPool pool,
       accent: pool.color,
       groups: groups,
       groupLabels: {for (final o in others) o: '$o으로 보내기'},
-      full: full,
     ),
     id: item?.id,
     initial: item == null
@@ -129,13 +122,12 @@ Future<void> editItem(BuildContext context, WidgetRef ref, MoneyPool pool,
             'start_month': _ymd(month != null && month.isBefore(now)
                 ? DateTime(month.year, month.month)
                 : DateTime(now.year, now.month)),
-            if (full) 'pool': pool.name,
+            'pool': pool.name,
           },
     prepare: (v) async {
       _toInt(v, 'pay_day', 1, 31);
       if (item == null) return v;
-      return _withNulls(
-          v, [if (full) ...['percent', 'place'], 'pay_day', 'memo']);
+      return _withNulls(v, ['percent', 'place', 'pay_day', 'memo']);
     },
   );
 }
@@ -143,12 +135,10 @@ Future<void> editItem(BuildContext context, WidgetRef ref, MoneyPool pool,
 Future<void> editInstallment(
     BuildContext context, WidgetRef ref, MoneyPool pool,
     {BudgetItem? item}) {
-  final full = _full(ref);
   final mine = _items(ref, pool);
   final hosts = [
-    if (full)
-      for (final i in mine)
-        if (!i.isInstallment && (i.active || i.id == item?.parentId)) i,
+    for (final i in mine)
+      if (!i.isInstallment && (i.active || i.id == item?.parentId)) i,
   ];
   final now = DateTime.now();
   return editBuiltinRecord(
@@ -177,7 +167,7 @@ Future<void> editInstallment(
         : {
             'category': kInstallmentGroup,
             'sort_order': _nextOrder(mine),
-            if (full) 'pool': pool.name,
+            'pool': pool.name,
           },
     prepare: (v) async {
       _toInt(v, 'pay_day', 1, 31);

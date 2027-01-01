@@ -2234,7 +2234,7 @@ enum MoneyPool {
   const MoneyPool(this.label);
   final String label;
 
-  /// 0107 전 줄은 pool 칸이 없다 — 그때는 월급 하나뿐이었으니 내 월급.
+  /// 모르는 값이면 내 월급(표의 기본값과 같다).
   static MoneyPool of(Object? key) =>
       values.where((p) => p.name == key).firstOrNull ?? me;
 

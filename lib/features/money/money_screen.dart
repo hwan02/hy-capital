@@ -153,15 +153,10 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
     final salaries = ref.watch(salaryMonthsProvider);
     final items = ref.watch(budgetItemsProvider);
     final spends = ref.watch(budgetSpendsProvider);
-    // 아직 모르면 된 것으로 본다 — 여는 순간 안내가 번쩍이지 않게.
-    final ready = ref.watch(moneyPoolsReadyProvider).value ?? true;
     for (final a in [salaries, items, spends]) {
       if (a.hasValue) continue;
       return a.hasError ? AsyncStatus.error(a.error!) : AsyncStatus.loading();
     }
-
-    final pool = _pool;
-    if (!ready && pool != null && pool != MoneyPool.me) return const _SqlNotice();
 
     final m = MoneyMonth.of(
       month: _month,
@@ -176,37 +171,9 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
                 id: '', itemId: e.key.$1, month: e.key.$2, spent: spent),
       ],
     );
-    if (pool != null) return PoolTab(m[pool], onSpent: _setSpent);
-    final overview = OverviewTab(m,
+    if (_pool case final pool?) return PoolTab(m[pool], onSpent: _setSpent);
+    return OverviewTab(m,
         onPool: (p) => setState(() => _pool = p),
         onPickMonth: (d) => setState(() => _month = _monthOf(d)));
-    return ready
-        ? overview
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [const _SqlNotice(), const Gap(14), overview]);
   }
-}
-
-/// 0107 을 아직 안 돌렸을 때 — 조용히 비워 두면 왜 비었는지 알 길이 없다.
-class _SqlNotice extends StatelessWidget {
-  const _SqlNotice();
-
-  @override
-  Widget build(BuildContext context) => const GlassCard(
-        accent: kMoneyColor,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('SQL을 한 번 실행해 주세요',
-              style: TextStyle(
-                  fontSize: AppFont.section, fontWeight: FontWeight.w800)),
-          Gap(8),
-          Text(
-              'Supabase SQL Editor에 supabase/private/0107_시트_넣기.sql 을 '
-              '통째로 붙여 넣고 실행하면 부부공동과 사업이 열리고 시트 숫자가 들어옵니다.',
-              style: TextStyle(
-                  fontSize: AppFont.body,
-                  color: AppColors.textSecondary,
-                  height: 1.5)),
-        ]),
-      );
 }

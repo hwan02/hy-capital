@@ -57,12 +57,10 @@ const kMoneyGroups = [
 ];
 
 /// 돈 관리 — 나누기 항목 한 줄(시트 한 줄). 묶음 목록이 주머니마다 달라 그때그때 만든다.
-/// [full] — 0107 을 돌린 뒤(어디로·% 칸이 있다).
 BuiltinSpec moneyItemSpec({
   required Color accent,
   required List<String> groups,
   Map<String, String> groupLabels = const {},
-  bool full = true,
 }) =>
     BuiltinSpec(
       table: 'budget_items',
@@ -72,13 +70,10 @@ BuiltinSpec moneyItemSpec({
         const FieldSpec(key: 'name', label: '항목', required: true),
         FieldSpec(key: 'category', label: '묶음', type: FieldType.select,
             required: true, options: groups, optionLabels: groupLabels),
-        FieldSpec(key: 'amount', label: '한 달 금액', type: FieldType.money,
-            required: !full),
-        if (full) ...[
-          const FieldSpec(key: 'percent', label: '금액 대신 들어온 돈의 몇 %',
-              type: FieldType.percent),
-          const FieldSpec(key: 'place', label: '어디로 (계좌)'),
-        ],
+        const FieldSpec(key: 'amount', label: '한 달 금액', type: FieldType.money),
+        const FieldSpec(key: 'percent', label: '금액 대신 들어온 돈의 몇 %',
+            type: FieldType.percent),
+        const FieldSpec(key: 'place', label: '어디로 (계좌)'),
         const FieldSpec(key: 'pay_day', label: '나가는 날', type: FieldType.number),
         const FieldSpec(key: 'memo', label: '메모'),
       ],

@@ -1356,27 +1356,14 @@ final booksProvider = FutureProvider<List<Book>>((ref) async {
 // 다른 모듈처럼 통째로 삼키면 「테이블이 없다」와 「데이터가 없다」가
 // 화면에서 똑같아 보인다. 그러면 항목을 넣어보고 저장이 실패해야만
 // 원인을 안다. 그래서 «테이블 없음(42P01)» 만 그대로 던지고
-// (화면이 마이그레이션 안내를 띄운다) 나머지는 조용히 넘긴다.
+// (화면에 오류가 뜬다) 나머지는 조용히 넘긴다.
 // ══════════════════════════════════════════════════════════════
 
-/// 테이블(또는 칸) 자체가 없나. 이때만 사용자에게 알릴 값어치가 있다.
+/// 테이블 자체가 없나. 이때만 사용자에게 알릴 값어치가 있다.
 bool _missingTable(Object e) =>
     e is PostgrestException &&
     (e.code == '42P01' || e.code == 'PGRST205' ||
         e.message.contains('does not exist'));
-
-/// 0107 을 돌렸나 — 부부공동·사업 주머니와 «어디로·%·빚 기한» 칸이 있나.
-/// 돌리기 전에도 내 월급은 그대로 돌아야 해서, 새 칸을 보내도 되는지 여기서 가른다.
-final moneyPoolsReadyProvider = FutureProvider<bool>((ref) async {
-  final sb = ref.watch(supabaseProvider);
-  if (sb.auth.currentUser == null) return true;
-  try {
-    await sb.from('budget_items').select('pool').limit(1);
-    return true;
-  } catch (e) {
-    return !_missingTable(e); // 인터넷 문제면 «안 돌렸다»고 말하지 않는다
-  }
-});
 
 /// 주머니마다 달마다 들어온 돈 — 최신 달이 먼저.
 final salaryMonthsProvider = FutureProvider<List<SalaryMonth>>((ref) async {
@@ -1473,7 +1460,6 @@ final sideNavCollapsedProvider =
     NotifierProvider<BoolFlag, bool>(() => BoolFlag(true));
 
 void invalidateMoney(WidgetRef ref) {
-  ref.invalidate(moneyPoolsReadyProvider);
   ref.invalidate(salaryMonthsProvider);
   ref.invalidate(budgetItemsProvider);
   ref.invalidate(budgetSpendsProvider);
