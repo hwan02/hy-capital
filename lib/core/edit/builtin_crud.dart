@@ -63,8 +63,9 @@ Future<void> deleteBuiltinRecord(
   BuiltinSpec spec,
   String id, {
   String? name,
+  String? note,
 }) async {
-  if (!await confirmDelete(context, name: name)) return;
+  if (!await confirmDelete(context, name: name, note: note)) return;
   await ref.deleteRow(spec.table, id);
   invalidateAll(ref);
 }

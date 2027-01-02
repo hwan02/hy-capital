@@ -80,7 +80,7 @@ class _AirbnbDetailState extends ConsumerState<AirbnbDetailScreen> {
     }
     ref.invalidate(airbnbTransactionsProvider(widget.unitId));
     ref.invalidate(airbnbMonthlyProvider(widget.unitId));
-    ref.invalidate(moduleIncomeByMonthProvider);
+    ref.invalidate(bizIncomeByMonthProvider);
   }
 
   Future<void> _delete(AirbnbTransaction t) async {
@@ -88,7 +88,7 @@ class _AirbnbDetailState extends ConsumerState<AirbnbDetailScreen> {
     await ref.read(supabaseProvider).from('airbnb_transactions').delete().eq('id', t.id);
     ref.invalidate(airbnbTransactionsProvider(widget.unitId));
     ref.invalidate(airbnbMonthlyProvider(widget.unitId));
-    ref.invalidate(moduleIncomeByMonthProvider);
+    ref.invalidate(bizIncomeByMonthProvider);
   }
 
   @override

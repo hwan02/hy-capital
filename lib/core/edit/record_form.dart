@@ -463,26 +463,31 @@ class _RecordFormState extends State<_RecordForm> {
         final cur = _values[f.key] == null
             ? null
             : DateTime.tryParse(_values[f.key].toString());
-        return InkWell(
-          onTap: () async {
-            final picked = await pickDay(context, initial: cur);
-            if (picked != null) {
-              setState(() => _values[f.key] =
-                  picked.toIso8601String().substring(0, 10));
-            }
-          },
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: f.showLabel ? f.label : null,
-              prefixIcon: Icon(f.icon, size: 20),
-            ),
-            child: Text(
-              cur == null ? '날짜 선택' : Dates.ymd(cur),
-              style: TextStyle(
-                fontSize: AppFont.body,
-                color: cur == null
-                    ? AppColors.textFaint
-                    : AppColors.textPrimary,
+        return FormField<String>(
+          validator: (_) =>
+              f.required && _values[f.key] == null ? '필수 항목입니다' : null,
+          builder: (field) => InkWell(
+            onTap: () async {
+              final picked = await pickDay(context, initial: cur);
+              if (picked != null) {
+                setState(() => _values[f.key] =
+                    picked.toIso8601String().substring(0, 10));
+              }
+            },
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: f.showLabel ? f.label : null,
+                prefixIcon: Icon(f.icon, size: 20),
+                errorText: cur == null ? field.errorText : null,
+              ),
+              child: Text(
+                cur == null ? '날짜 선택' : Dates.ymd(cur),
+                style: TextStyle(
+                  fontSize: AppFont.body,
+                  color: cur == null
+                      ? AppColors.textFaint
+                      : AppColors.textPrimary,
+                ),
               ),
             ),
           ),
@@ -849,14 +854,18 @@ Future<int?> pickYear(BuildContext context, {int? initial}) {
   );
 }
 
-/// 삭제 확인 다이얼로그.
-Future<bool> confirmDelete(BuildContext context, {String? name}) async {
+/// 삭제 확인 다이얼로그. [note] 는 같이 지워지는 것처럼 미리 알아야 할 일.
+Future<bool> confirmDelete(BuildContext context,
+    {String? name, String? note}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,
       title: const Text('삭제할까요?'),
-      content: Text(name == null ? '이 항목을 삭제합니다.' : '“$name” 을(를) 삭제합니다.'),
+      content: Text([
+        name == null ? '이 항목을 삭제합니다.' : '“$name” 을(를) 삭제합니다.',
+        if (note != null) note,
+      ].join('\n')),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),

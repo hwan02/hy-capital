@@ -36,7 +36,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
   late DateTime _month = _monthOf(DateTime.now());
 
   /// 방금 누른 «확인» — 저장이 끝나고 다시 읽을 때까지 화면이 먼저 바뀌어 있게.
-  final _pending = <(String, DateTime), (double?, int)>{};
+  final _pending = <(String, DateTime), (double?, bool, int)>{};
   int _seq = 0;
 
   /// 확인은 누른 순서대로 하나씩 저장한다 — 켰다 끈 것이 뒤바뀌지 않게.
@@ -51,16 +51,17 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
     if (old.tab != widget.tab) _pool = _fromUrl(widget.tab);
   }
 
-  void _setSpent(BudgetItem item, double? spent) {
+  void _setSpent(BudgetItem item, double? spent, {bool byHand = false}) {
     final month = _month;
     final key = (item.id, month);
     final n = ++_seq;
-    setState(() => _pending[key] = (spent, n));
+    setState(() => _pending[key] = (spent, byHand, n));
     // 화면을 떠나도 저장과 다시 읽기는 끝나야 한다.
     final box = ProviderScope.containerOf(context, listen: false);
     _saving = _saving.then((_) async {
       try {
-        await saveSpent(box.read(supabaseProvider), item, month, spent);
+        await saveSpent(box.read(supabaseProvider), item, month, spent,
+            byHand: byHand);
       } catch (e) {
         if (mounted) showSaveError(context, e);
       }
@@ -68,7 +69,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
       try {
         await box.read(budgetSpendsProvider.future);
       } catch (_) {/* 다시 읽기가 안 되면 저장된 값으로 돌아간다 */}
-      if (mounted && _pending[key]?.$2 == n) {
+      if (mounted && _pending[key]?.$3 == n) {
         setState(() => _pending.remove(key));
       }
     });
@@ -157,6 +158,9 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
       if (a.hasValue) continue;
       return a.hasError ? AsyncStatus.error(a.error!) : AsyncStatus.loading();
     }
+    // 에비 순이익은 못 불러와도 나머지는 보여 준다.
+    final earned = ref.watch(bizIncomeByMonthProvider);
+    if (!earned.hasValue && !earned.hasError) return AsyncStatus.loading();
 
     final m = MoneyMonth.of(
       month: _month,
@@ -168,10 +172,18 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
         for (final e in _pending.entries)
           if (e.value.$1 case final spent?)
             BudgetSpend(
-                id: '', itemId: e.key.$1, month: e.key.$2, spent: spent),
+                id: '',
+                itemId: e.key.$1,
+                month: e.key.$2,
+                spent: spent,
+                memo: e.value.$2 ? BudgetSpend.byHandMemo : null),
       ],
+      earned: earned.hasValue
+          ? earned.value![_month.toIso8601String().substring(0, 10)] ?? const {}
+          : null,
     );
     if (_pool case final pool?) return PoolTab(m[pool], onSpent: _setSpent);
-    return OverviewTab(m, onPool: (p) => setState(() => _pool = p));
+    return OverviewTab(m,
+        onPool: (p) => setState(() => _pool = p), onSpent: _setSpent);
   }
 }

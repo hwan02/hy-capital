@@ -1,4 +1,4 @@
-// 돈 관리 화면이 같이 쓰는 모양 — 주머니 색·아이콘, 가릴 수 있는 금액 글자.
+// 돈 관리 화면이 같이 쓰는 모양 — 주머니 색·아이콘, 가릴 수 있는 금액 글자, «확인» 칸.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
@@ -7,6 +7,7 @@ import '../../core/data/data_providers.dart';
 import '../../core/format/formatters.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/models.dart';
+import 'money_math.dart';
 
 const kMoneyColor = AppColors.gold;
 
@@ -94,6 +95,59 @@ class PoolDot extends StatelessWidget {
         decoration: BoxDecoration(
             color: pool.color, borderRadius: BorderRadius.circular(3)),
       );
+}
+
+/// 그 달 그 항목의 «확인». [spent] 가 null 이면 확인 취소, [byHand] 는 직접 적은 금액.
+typedef SpentSetter = void Function(BudgetItem item, double? spent,
+    {bool byHand});
+
+const kCheckW = 42.0;
+
+/// 시트의 «확인» 칸. 확인한 뒤에 정한 돈이 바뀐 줄은 노란 빈 체크 — 누르면 맞는다.
+class SpentCheck extends StatelessWidget {
+  final PoolLine l;
+  final SpentSetter onSpent;
+  const SpentCheck(this.l, {super.key, required this.onSpent});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: l.stale
+            ? '지금 금액으로 확인'
+            : l.done
+                ? '확인 취소'
+                : '확인',
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: kCheckW, height: 40),
+        onPressed: () => onSpent(l.item, l.done ? null : l.planned),
+        icon: Icon(
+            l.stale
+                ? Icons.check_circle_outline_rounded
+                : l.done
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+            size: 21,
+            color: l.stale
+                ? AppColors.gold
+                : l.done
+                    ? l.item.pool.color
+                    : AppColors.textFaint),
+      );
+}
+
+/// 정한 돈과 다르게 보낸 줄에 붙는 «보낸 돈 75만원».
+class SentNote extends StatelessWidget {
+  final PoolLine l;
+  const SentNote(this.l, {super.key});
+
+  /// 붙일 게 있나.
+  static bool on(PoolLine l) =>
+      l.spent != null && (l.spent! - l.planned).abs() >= 1;
+
+  @override
+  Widget build(BuildContext context) => WonText(l.spent!,
+      prefix: '보낸 돈 ',
+      style: kFaint.copyWith(
+          color: AppColors.gold, fontWeight: FontWeight.w700));
 }
 
 String monthLabel(DateTime m) => '${m.year}년 ${m.month}월';

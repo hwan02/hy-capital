@@ -1032,6 +1032,38 @@ final dashboardMetricsProvider = FutureProvider<DashboardMetrics>((ref) async {
   );
 });
 
+/// 사업이 번 돈 — {'2026-09-01': {'에비': 순이익, '숏폼': …}}.
+///
+/// 배당까지 담는 moduleIncomeByMonthProvider 는 환율 사이트를 길면 8초 기다린다.
+/// 돈 관리가 그걸 기다리지 않게 이 둘은 따로 받는다.
+final bizIncomeByMonthProvider =
+    FutureProvider<Map<String, Map<String, double>>>((ref) async {
+  final sb = ref.watch(supabaseProvider);
+  // then 을 붙여야 지금 나간다(쿼리는 await 할 때 보내진다).
+  final amF = sb.from('airbnb_monthly').select('month,net_profit').then((v) => v)
+    ..ignore();
+  final shorts = await sb
+      .from('monthly_entries')
+      .select('month,amount')
+      .eq('category', 'shorts');
+  final out = <String, Map<String, double>>{};
+  void add(Object? month, String label, Object? v) {
+    final n = (v as num?)?.toDouble() ?? 0;
+    if (month == null || n == 0) return;
+    final m = out.putIfAbsent('${month.toString().substring(0, 7)}-01',
+        () => {'에비': 0, '숏폼': 0});
+    m[label] = m[label]! + n;
+  }
+
+  for (final r in await amF) {
+    add(r['month'], '에비', r['net_profit']);
+  }
+  for (final r in shorts) {
+    add(r['month'], '숏폼', r['amount']);
+  }
+  return out;
+});
+
 /// 자금 흐름 '들어온 돈' 자동 연동 — 각 사업 엔진 수익.
 ///
 /// 월별 모듈 수익 — {'2026-09-01': {'에비': …, '배당': …, '숏폼': …, '토지': …}}.
@@ -1047,13 +1079,12 @@ final moduleIncomeByMonthProvider =
   // 필요한 것만 병렬 조회 (대시보드 지표 체인에 의존하지 않음).
   final rateF = ref.watch(usdKrwProvider.future);
   final dividendsF = ref.watch(dividendProvider.future);
+  final bizF = ref.watch(bizIncomeByMonthProvider.future);
   // then 을 붙여야 지금 나간다(쿼리는 await 할 때 보내진다).
-  final amF = sb.from('airbnb_monthly').select('month,net_profit').then((v) => v)
-    ..ignore();
   final entF = sb
       .from('monthly_entries')
       .select()
-      .inFilter('category', ['shorts', 'dividend', 'land'])
+      .inFilter('category', ['dividend', 'land'])
       .then((v) => v)
     ..ignore();
 
@@ -1070,14 +1101,12 @@ final moduleIncomeByMonthProvider =
     m[label] = (m[label] ?? 0) + v;
   }
 
-  for (final r in await amF) {
-    add(r['month'], '에비', (r['net_profit'] as num?)?.toDouble() ?? 0);
+  for (final MapEntry(key: month, value: by) in (await bizF).entries) {
+    by.forEach((label, v) => add(month, label, v));
   }
   for (final r in await entF) {
     final amt = (r['amount'] as num?)?.toDouble() ?? 0;
     switch (r['category']) {
-      case 'shorts':
-        add(r['month'], '숏폼', amt);
       case 'dividend':
         add(r['month'], '배당', dividendKrw(r, divById, rate));
       case 'land':
@@ -1198,6 +1227,7 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(airbnbMonthlyProvider);
   ref.invalidate(airbnbTransactionsProvider);
   ref.invalidate(monthlyEntriesProvider);
+  ref.invalidate(bizIncomeByMonthProvider);
   ref.invalidate(moduleIncomeByMonthProvider);
   ref.invalidate(moduleIncomeThisMonthProvider);
   ref.invalidate(nonSalaryCashflowThisMonthProvider);

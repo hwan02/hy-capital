@@ -20,7 +20,9 @@ import 'money_math.dart';
 class OverviewTab extends StatelessWidget {
   final MoneyMonth m;
   final ValueChanged<MoneyPool> onPool;
-  const OverviewTab(this.m, {super.key, required this.onPool});
+  final SpentSetter onSpent;
+  const OverviewTab(this.m,
+      {super.key, required this.onPool, required this.onSpent});
 
   @override
   Widget build(BuildContext context) => Column(
@@ -28,10 +30,10 @@ class OverviewTab extends StatelessWidget {
         children: [
           _TotalCard(m, onPool),
           const Gap(14),
-          _FlowCard(m, onPool),
+          _FlowCard(m, onPool, onSpent),
           const Gap(14),
           LayoutBuilder(builder: (context, c) {
-            final cards = [_InstallmentsCard(m), const _DebtsCard()];
+            final cards = [_InstallmentsCard(m, onSpent), const _DebtsCard()];
             if (c.maxWidth < 760) {
               return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -135,10 +137,11 @@ class _PoolTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = p.pool.color;
-    // 주머니끼리 옮긴 돈 — 셋을 더해도 위 합계와 안 맞는 까닭이 여기 보인다.
-    final moved = [
+    final notes = [
+      // 주머니끼리 옮긴 돈 — 셋을 더해도 위 합계와 안 맞는 까닭이 여기 보인다.
       for (final g in p.groups)
         if (g.movesTo case final to?) LabeledWon('${to.label}으로', g.planned),
+      if (p.goal case final goal? when goal > 0) LabeledWon('목표', goal),
     ];
     final name = Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(p.pool.icon, size: 16, color: color),
@@ -186,9 +189,9 @@ class _PoolTile extends StatelessWidget {
                 chevron,
               ]),
               if (tall) ...[const Gap(4), amount],
-              if (moved.isNotEmpty) ...[
+              if (notes.isNotEmpty) ...[
                 const Gap(2),
-                Wrap(spacing: 12, runSpacing: 2, children: moved),
+                Wrap(spacing: 12, runSpacing: 2, children: notes),
               ],
               const Gap(10),
               if (tall) const Spacer(),
@@ -208,7 +211,8 @@ class _PoolTile extends StatelessWidget {
 class _FlowCard extends ConsumerStatefulWidget {
   final MoneyMonth m;
   final ValueChanged<MoneyPool> onPool;
-  const _FlowCard(this.m, this.onPool);
+  final SpentSetter onSpent;
+  const _FlowCard(this.m, this.onPool, this.onSpent);
 
   @override
   ConsumerState<_FlowCard> createState() => _FlowCardState();
@@ -248,28 +252,38 @@ class _FlowCardState extends ConsumerState<_FlowCard> {
                   ]),
               ]),
             ],
-            const Gap(10),
-            LayoutBuilder(
-              builder: (context, c) => Column(
+            const Gap(12),
+            LayoutBuilder(builder: (context, c) {
+              Widget row(FlowGroup g) => _FlowRow(
+                    g,
+                    top: top,
+                    whole: whole,
+                    wide: c.maxWidth >= 560,
+                    open: _open.contains(g.name),
+                    onTap: g.lines.isEmpty
+                        ? null
+                        : () => setState(() => _open.contains(g.name)
+                            ? _open.remove(g.name)
+                            : _open.add(g.name)),
+                    onPool: widget.onPool,
+                    onSpent: widget.onSpent,
+                  );
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final g in m.groups)
-                    _FlowRow(
-                      g,
-                      top: top,
-                      whole: whole,
-                      wide: c.maxWidth >= 560,
-                      open: _open.contains(g.name),
-                      onTap: g.lines.isEmpty
-                          ? null
-                          : () => setState(() => _open.contains(g.name)
-                              ? _open.remove(g.name)
-                              : _open.add(g.name)),
-                      onPool: widget.onPool,
-                    ),
+                  for (final s in m.sections) ...[
+                    _KindRow(s, whole: whole),
+                    for (final g in s.groups) row(g),
+                    const Gap(10),
+                  ],
+                  if (m.left case final left?) ...[
+                    const Divider(height: 1, color: AppColors.border),
+                    const Gap(4),
+                    row(left),
+                  ],
                 ],
-              ),
-            ),
+              );
+            }),
             if (m.income > 0) ...[
               const Gap(8),
               _EmergencyLine(m),
@@ -277,6 +291,42 @@ class _FlowCardState extends ConsumerState<_FlowCard> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 갈래 줄 — 고정비, 변동비, 저축과 투자.
+class _KindRow extends StatelessWidget {
+  final FlowSection s;
+  final double whole;
+  const _KindRow(this.s, {required this.whole});
+
+  @override
+  Widget build(BuildContext context) {
+    const big =
+        TextStyle(fontSize: AppFont.section, fontWeight: FontWeight.w800);
+    return Container(
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border))),
+      child: Row(children: [
+        Expanded(
+          child: Wrap(
+            spacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(s.kind.label, style: big),
+              Text('확인 ${s.doneCount}/${s.lineCount}', style: kFaint),
+            ],
+          ),
+        ),
+        WonText(s.planned, unit: false, style: big),
+        SizedBox(
+            width: 50,
+            child: Text(pctOf(s.planned, whole),
+                textAlign: TextAlign.right, style: kFaint)),
+        const SizedBox(width: 24),
+      ]),
     );
   }
 }
@@ -289,17 +339,20 @@ class _FlowRow extends ConsumerWidget {
   final bool wide, open;
   final VoidCallback? onTap;
   final ValueChanged<MoneyPool> onPool;
+  final SpentSetter onSpent;
   const _FlowRow(this.g,
       {required this.top,
       required this.whole,
       required this.wide,
       required this.open,
       required this.onTap,
-      required this.onPool});
+      required this.onPool,
+      required this.onSpent});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final name = Text(g.name,
+    final label = MoneyKind.groupLabel(g.name);
+    final name = Text(label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
@@ -321,7 +374,7 @@ class _FlowRow extends ConsumerWidget {
     );
     final bar = Tooltip(
       message: [
-        '${g.name} ${ref.won(g.total)}',
+        '$label ${ref.won(g.total)}',
         for (final e in g.by.entries) '${e.key.label} ${ref.won(e.value)}',
       ].join('\n'),
       child: _Bar(g.by, top: top),
@@ -364,46 +417,41 @@ class _FlowRow extends ConsumerWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(wide ? 92 : 0, 0, 0, 8),
             child: Column(children: [
-              for (final (pool, l) in g.lines)
+              for (final l in g.lines)
                 InkWell(
-                  onTap: () => onPool(pool),
+                  onTap: () => onPool(l.item.pool),
                   borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Row(children: [
-                      PoolDot(pool),
-                      const Gap(8),
-                      Expanded(
-                        child: Wrap(
-                          spacing: 9,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(noDot(l.item.name),
-                                style: const TextStyle(
-                                    fontSize: AppFont.label,
-                                    fontWeight: FontWeight.w600)),
-                            if ((l.item.place ?? '').isNotEmpty)
-                              Text(noDot(l.item.place!), style: kFaint),
-                          ],
-                        ),
-                      ),
-                      if (l.done)
-                        Icon(Icons.check_rounded, size: 14, color: pool.color),
-                      // 금액 길이가 달라도 체크가 세로로 맞게 너비를 못박는다.
-                      SizedBox(
-                        width: 58,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: WonText(l.planned,
-                              unit: false,
+                  child: Row(children: [
+                    PoolDot(l.item.pool),
+                    const Gap(8),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 9,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(noDot(l.item.name),
                               style: const TextStyle(
                                   fontSize: AppFont.label,
-                                  fontWeight: FontWeight.w700)),
-                        ),
+                                  fontWeight: FontWeight.w600)),
+                          if ((l.item.place ?? '').isNotEmpty)
+                            Text(noDot(l.item.place!), style: kFaint),
+                          if (SentNote.on(l)) SentNote(l),
+                        ],
                       ),
-                      const SizedBox(width: 74), // 위 % · 화살표 자리
-                    ]),
-                  ),
+                    ),
+                    const Gap(8),
+                    WonText(l.planned,
+                        unit: false,
+                        style: const TextStyle(
+                            fontSize: AppFont.label,
+                            fontWeight: FontWeight.w700)),
+                    // 위 % 와 화살표 자리 — 금액이 묶음 금액과 세로로 맞는다.
+                    SizedBox(
+                        width: 74,
+                        child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SpentCheck(l, onSpent: onSpent))),
+                  ]),
                 ),
             ]),
           ),
@@ -500,7 +548,8 @@ Widget _cardHead(String title, Widget? trailing) => ConstrainedBox(
 
 class _InstallmentsCard extends ConsumerWidget {
   final MoneyMonth m;
-  const _InstallmentsCard(this.m);
+  final SpentSetter onSpent;
+  const _InstallmentsCard(this.m, this.onSpent);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -514,54 +563,75 @@ class _InstallmentsCard extends ConsumerWidget {
               list.isEmpty
                   ? null
                   : LabeledWon(
-                      '한 달에', list.fold(0.0, (s, i) => s + i.amount))),
+                      '한 달에', list.fold(0.0, (s, l) => s + l.planned))),
           const Gap(4),
           if (list.isEmpty)
             const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text('나가는 할부가 없습니다', style: kSub)),
-          for (final i in list)
-            InkWell(
-              onTap: () => editItem(context, ref, i.pool, item: i),
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          for (final l in list) _InstallmentRow(l, m.month, onSpent),
+        ],
+      ),
+    );
+  }
+}
+
+/// 할부 한 줄 — 이 달 것을 확인하면 그만큼 낸 것으로 친다.
+class _InstallmentRow extends ConsumerWidget {
+  final PoolLine l;
+  final DateTime month;
+  final SpentSetter onSpent;
+  const _InstallmentRow(this.l, this.month, this.onSpent);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final i = l.item;
+    final round = i.roundIn(month);
+    final paidNow = round != null && l.done;
+    final paid = round == null ? 0 : round - (paidNow ? 0 : 1);
+    return InkWell(
+      onTap: () => editItem(context, ref, i.pool, item: i),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  PoolDot(i.pool),
+                  const Gap(8),
+                  Expanded(
+                      child: Text(noDot(i.name),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _rowName)),
+                  const Gap(8),
+                  WonText(l.planned, unit: false, style: _rowName),
+                ]),
+                const Gap(7),
+                ProgressBar(
+                    value: paid / i.months!, color: i.pool.color, height: 5),
+                const Gap(6),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
+                  runSpacing: 2,
                   children: [
-                    Row(children: [
-                      PoolDot(i.pool),
-                      const Gap(8),
-                      Expanded(
-                          child: Text(noDot(i.name),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: _rowName)),
-                      const Gap(8),
-                      WonText(i.amount, unit: false, style: _rowName),
-                    ]),
-                    const Gap(7),
-                    ProgressBar(
-                        value: (i.roundIn(m.month) ?? 0) / i.months!,
-                        color: i.pool.color,
-                        height: 5),
-                    const Gap(6),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 12,
-                      runSpacing: 2,
-                      children: [
-                        Text('${monthLabel(i.endMonth!)}까지', style: kSub),
-                        if (i.roundIn(m.month) case final n?)
-                          Text('$n/${i.months}회', style: kSub),
-                        LabeledWon('남은 돈', i.remainingAmount(m.month)),
-                      ],
-                    ),
+                    Text('${monthLabel(i.endMonth!)}까지', style: kSub),
+                    if (round != null)
+                      Text('$round/${i.months}회', style: kSub),
+                    LabeledWon('남은 돈',
+                        i.remainingAmount(month) - (paidNow ? i.amount : 0)),
                   ],
                 ),
-              ),
+              ],
             ),
-        ],
+          ),
+          const Gap(4),
+          SpentCheck(l, onSpent: onSpent),
+        ]),
       ),
     );
   }

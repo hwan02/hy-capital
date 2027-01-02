@@ -1,3 +1,4 @@
+import '../../models/models.dart' show MoneyPool;
 import '../theme/app_theme.dart';
 import 'field_spec.dart';
 import 'package:flutter/material.dart';
@@ -50,21 +51,17 @@ const assetSpec = BuiltinSpec(
   ],
 );
 
-/// 돈 관리 — 나누기 묶음. 다른 주머니 이름을 고르면 «그리로 보내는 돈»이 된다(money_math.dart).
-const kMoneyGroups = [
-  '안전', '수익', '연금', '단기', '비상금', '보험', '생활비', '월세', '교육',
-  '세금', '사업확장', '고정비', '기타',
-];
-
 /// 돈 관리 — 나누기 항목 한 줄(시트 한 줄). 묶음 목록이 주머니마다 달라 그때그때 만든다.
+/// 묶음이 고정비인지 변동비인지는 MoneyKind(models.dart)가 정한다.
 BuiltinSpec moneyItemSpec({
   required Color accent,
   required List<String> groups,
   Map<String, String> groupLabels = const {},
+  String title = '항목',
 }) =>
     BuiltinSpec(
       table: 'budget_items',
-      title: '항목',
+      title: title,
       accent: accent,
       fields: [
         const FieldSpec(key: 'name', label: '항목', required: true),
@@ -82,12 +79,11 @@ BuiltinSpec moneyItemSpec({
 /// 돈 관리 — 할부. 개월 수가 있으면 끝나는 달과 남은 돈이 저절로 나온다.
 BuiltinSpec moneyInstallmentSpec({
   required Color accent,
-  List<String> parents = const [],
-  Map<String, String> parentLabels = const {},
+  String title = '할부',
 }) =>
     BuiltinSpec(
       table: 'budget_items',
-      title: '할부',
+      title: title,
       accent: accent,
       fields: [
         const FieldSpec(key: 'name', label: '무엇', required: true),
@@ -98,31 +94,36 @@ BuiltinSpec moneyInstallmentSpec({
         const FieldSpec(key: 'months', label: '몇 개월',
             type: FieldType.number, required: true),
         const FieldSpec(key: 'total', label: '총액', type: FieldType.money),
-        if (parents.isNotEmpty)
-          FieldSpec(key: 'parent_id', label: '어느 항목에서 나가나',
-              type: FieldType.select, options: parents,
-              optionLabels: parentLabels),
         const FieldSpec(key: 'pay_day', label: '나가는 날', type: FieldType.number),
         const FieldSpec(key: 'memo', label: '메모'),
       ],
     );
 
-/// 돈 관리 — 한 주머니의 한 달 수입.
+/// 돈 관리 — 한 주머니의 한 달 수입. 사업은 번 돈이 에비에서 저절로 와서 목표만 적는다.
 BuiltinSpec moneyIncomeSpec({
   required String title,
   required Color accent,
-  bool salary = false,
+  required MoneyPool pool,
 }) =>
     BuiltinSpec(
       table: 'salary_months',
       title: title,
       accent: accent,
       fields: [
-        FieldSpec(key: 'net', label: salary ? '실수령액' : '들어온 돈',
-            type: FieldType.money, required: true),
-        if (salary)
+        FieldSpec(
+            key: 'net',
+            label: switch (pool) {
+              MoneyPool.me => '실수령액',
+              MoneyPool.couple => '들어온 돈',
+              MoneyPool.biz => '목표 금액',
+            },
+            type: FieldType.money,
+            required: true),
+        if (pool == MoneyPool.me)
           const FieldSpec(key: 'gross', label: '세전', type: FieldType.money),
-        const FieldSpec(key: 'paid_on', label: '들어온 날', type: FieldType.date),
+        if (pool != MoneyPool.biz)
+          const FieldSpec(
+              key: 'paid_on', label: '들어온 날', type: FieldType.date),
         const FieldSpec(key: 'memo', label: '메모'),
       ],
     );

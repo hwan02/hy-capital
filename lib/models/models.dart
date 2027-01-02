@@ -2243,7 +2243,35 @@ enum MoneyPool {
       values.where((p) => p.label == label).firstOrNull;
 }
 
-/// 한 주머니의 한 달치 수입(내 월급이면 실수령액).
+/// 나가는 돈의 갈래(2027-01-02 «고정비 변동비로 해서 나누어줘»).
+///
+/// 갈래는 묶음이 정한다 — 표에 칸을 따로 두지 않는다. 한 묶음이 두 갈래에 걸치지
+/// 않아서 항목, 묶음, 갈래의 합이 늘 맞는다.
+enum MoneyKind {
+  fixed('고정비', ['월세', '보험', '교육', '고정비']),
+  variable('변동비', ['생활비', '단기', '세금', '기타']),
+
+  /// 쓴 돈이 아니라 내 것으로 남는 돈.
+  saving('저축과 투자', ['비상금', '연금', '안전', '수익', '사업확장', '저축']);
+
+  const MoneyKind(this.label, this.groups);
+  final String label;
+
+  /// 이 갈래의 묶음들. 맨 끝([rest])은 맞는 묶음이 없을 때 — 화면에는 «기타».
+  final List<String> groups;
+  String get rest => groups.last;
+
+  /// 할부는 고정비, 모르는 묶음은 변동비.
+  static MoneyKind ofGroup(String group) => group == '할부'
+      ? fixed
+      : values.where((k) => k.groups.contains(group)).firstOrNull ?? variable;
+
+  /// 묶음을 화면에 쓸 이름.
+  static String groupLabel(String group) =>
+      values.any((k) => k.rest == group) ? '기타' : group;
+}
+
+/// 한 주머니의 한 달치 수입(내 월급이면 실수령액). 사업은 번 돈이 아니라 목표 금액이다.
 class SalaryMonth {
   final String id;
   final MoneyPool pool;
@@ -2298,9 +2326,6 @@ class BudgetItem {
   /// 들어온 돈의 몇 %. 있으면 [amount] 대신 쓴다([planned]).
   final double? percent;
 
-  /// 이 할부가 «이미 나눈 항목 안에서» 나가면 그 항목 id. 합계에 다시 안 더한다.
-  final String? parentId;
-
   /// 첫 회차 달. 할부가 아니면 «이 달부터».
   final DateTime? startMonth;
 
@@ -2322,7 +2347,6 @@ class BudgetItem {
     this.memo,
     this.place,
     this.percent,
-    this.parentId,
     this.startMonth,
     this.months,
     this.total,
@@ -2341,6 +2365,10 @@ class BudgetItem {
     final to = MoneyPool.byLabel(category);
     return to == pool ? null : to;
   }
+
+  /// 고정비인가 변동비인가. 다른 주머니로 보내는 돈은 갈래가 없다 —
+  /// 받는 주머니가 나눌 때 정해진다.
+  MoneyKind? get kind => movesTo == null ? MoneyKind.ofGroup(groupOf) : null;
 
   /// [income] 이 들어온 달에 나눌 돈.
   double planned(double income) =>
@@ -2404,7 +2432,6 @@ class BudgetItem {
         memo: m['memo'],
         place: m['place'],
         percent: m['percent'] == null ? null : _d(m['percent']),
-        parentId: m['parent_id'],
         startMonth: _date(m['start_month']),
         months: m['months'] == null ? null : _i(m['months']),
         total: m['total'] == null ? null : _d(m['total']),
@@ -2426,6 +2453,11 @@ class BudgetSpend {
     required this.spent,
     this.memo,
   });
+
+  /// [memo] 가 이 글자면 «보낸 돈 적기»로 직접 적은 금액이다. 아니면 «확인»만 누른 것 —
+  /// 정한 돈을 그대로 보냈다는 뜻이라 금액을 고치면 같이 따라간다(money_edit.dart).
+  static const byHandMemo = '직접 적음';
+  bool get byHand => memo == byHandMemo;
 
   factory BudgetSpend.fromMap(Map<String, dynamic> m) => BudgetSpend(
         id: m['id'],
