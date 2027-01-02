@@ -31,76 +31,71 @@ class AssetsCard extends ConsumerWidget {
         ? null
         : assets.map((a) => a.updatedAt).reduce((x, y) => x.isAfter(y) ? x : y);
 
-    // ── 위: 순자산 + 비중 막대 ──
+    // ── 위: 자산, 부채, 순자산을 따로(2027-01-02 «자산 표시하고 순자산 표시 따로 따로») ──
     final top = LayoutBuilder(builder: (context, c) {
-      final head = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('순자산',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.label)),
-          const Gap(2),
-          WonText(net,
-              style: const TextStyle(
-                  fontSize: AppFont.hero, fontWeight: FontWeight.w900, height: 1.15)),
-          const Gap(4),
-          Wrap(spacing: 14, runSpacing: 4, children: [
-            LabeledWon('자산', gross),
-            LabeledWon('부채', debt, color: AppColors.rose),
-          ]),
-        ],
-      );
-      final bar = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              height: 18,
-              child: Row(children: [
-                for (final k in plusCats)
-                  Expanded(
-                    flex: (sum(k) / gross * 1000).round().clamp(1, 1000),
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 2),
-                      color: assetColor(k),
-                    ),
-                  ),
-              ]),
-            ),
-          ),
-          const Gap(10),
-          Wrap(spacing: 14, runSpacing: 6, children: [
-            for (final k in plusCats)
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                        color: assetColor(k), borderRadius: BorderRadius.circular(3))),
-                const Gap(6),
-                Text(noDot(k),
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: AppFont.label)),
-                const Gap(4),
-                Text('${(sum(k) / gross * 100).toStringAsFixed(0)}%',
-                    style: const TextStyle(
-                        fontSize: AppFont.label, fontWeight: FontWeight.w800)),
-              ]),
-          ]),
-        ],
-      );
-      if (gross <= 0) return head;
-      if (c.maxWidth < 640) {
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [head, const Gap(16), bar]);
-      }
-      return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        SizedBox(width: 260, child: head),
-        const Gap(24),
-        Expanded(child: bar),
-      ]);
+      final wide = c.maxWidth >= 560;
+      final stats = [
+        _Total('자산', gross, tall: wide),
+        _Total('부채', debt,
+            tall: wide, minus: debt > 0, color: AppColors.rose),
+        _Total('순자산', net, tall: wide),
+      ];
+      return wide
+          ? Row(children: [
+              for (final (n, t) in stats.indexed) ...[
+                if (n > 0) const Gap(12),
+                Expanded(child: t),
+              ],
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (n, t) in stats.indexed) ...[
+                if (n > 0) const Gap(8),
+                t,
+              ],
+            ]);
     });
+
+    // ── 자산이 무엇으로 이뤄졌나 ──
+    final bar = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            height: 18,
+            child: Row(children: [
+              for (final k in plusCats)
+                Expanded(
+                  flex: (sum(k) / gross * 1000).round().clamp(1, 1000),
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 2),
+                    color: assetColor(k),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+        const Gap(10),
+        Wrap(spacing: 14, runSpacing: 6, children: [
+          for (final k in plusCats)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                      color: assetColor(k), borderRadius: BorderRadius.circular(3))),
+              const Gap(6),
+              Text(noDot(k),
+                  style: const TextStyle(
+                      color: AppColors.textSecondary, fontSize: AppFont.label)),
+              const Gap(4),
+              Text('${(sum(k) / gross * 100).toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                      fontSize: AppFont.label, fontWeight: FontWeight.w800)),
+            ]),
+        ]),
+      ],
+    );
 
     // ── 아래: 분류별 칸 ──
     final tiles = [
@@ -155,11 +150,49 @@ class AssetsCard extends ConsumerWidget {
                 message: '계좌마다 잔액을 추가해 보세요')
           else ...[
             top,
+            if (gross > 0) ...[const Gap(16), bar],
             const Gap(20),
             grid,
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 자산, 부채, 순자산 중 하나 — 넓으면 세 칸을 나란히, 폰에서는 한 줄씩.
+class _Total extends StatelessWidget {
+  final String label;
+  final double value;
+  final bool tall, minus;
+  final Color color;
+  const _Total(this.label, this.value,
+      {required this.tall,
+      this.minus = false,
+      this.color = AppColors.textPrimary});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = Text(label,
+        style: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: AppFont.label,
+            fontWeight: FontWeight.w700));
+    final amount = WonText(value,
+        prefix: minus ? '−' : '',
+        style: TextStyle(
+            fontSize: tall ? AppFont.display : AppFont.title,
+            fontWeight: FontWeight.w900,
+            color: color));
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: tall ? 12 : 10),
+      decoration: BoxDecoration(
+          color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(12)),
+      child: tall
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [name, const Gap(2), amount])
+          : Row(children: [name, const Spacer(), amount]),
     );
   }
 }

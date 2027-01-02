@@ -14,18 +14,55 @@ import '../theme/app_theme.dart';
 import '../edit/plain_controller.dart';
 
 /// 천단위 콤마 자동 삽입 (정수만).
+///
+/// 커서는 고치던 숫자 옆에 그대로 둔다(2027-01-02 «맨 앞에 두고 지우고 입력했더니
+/// 맨 뒤에꺼가 바뀌는데»). 콤마가 늘거나 줄어도 «앞에 있는 숫자 개수»는 같다.
 class MoneyInputFormatter extends TextInputFormatter {
   const MoneyInputFormatter();
+
+  static final _notDigit = RegExp(r'[^\d]');
+  static String _digits(String s) => s.replaceAll(_notDigit, '');
 
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
-    final digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
-    if (digits.isEmpty) return const TextEditingValue(text: '');
+    final text = newValue.text;
+    final sel = newValue.selection;
+    // 커서 앞 숫자 개수. 커서를 모르면 맨 뒤.
+    int before(int offset) =>
+        _digits(offset < 0 ? text : text.substring(0, offset)).length;
+    var digits = _digits(text);
+    var base = before(sel.baseOffset), extent = before(sel.extentOffset);
+
+    // 콤마만 지운 것이면 그 옆 숫자를 지운다 — 안 그러면 콤마가 바로 다시 붙어서
+    // 아무리 눌러도 안 지워진다. 커서가 왼쪽으로 갔으면 백스페이스, 그대로면 Delete.
+    final was = oldValue.selection;
+    if (was.isValid &&
+        was.isCollapsed &&
+        sel.isCollapsed &&
+        text.length < oldValue.text.length &&
+        digits == _digits(oldValue.text)) {
+      final at = sel.baseOffset < was.baseOffset ? base - 1 : base;
+      if (at >= 0 && at < digits.length) {
+        digits = digits.replaceRange(at, at + 1, '');
+        base = extent = at;
+      }
+    }
+
     final formatted = moneyComma(digits);
+    // 숫자 [n]개 바로 뒤 자리.
+    int after(int n) {
+      var i = 0;
+      for (var left = n; left > 0; i++) {
+        if (formatted[i] != ',') left--;
+      }
+      return i;
+    }
+
     return TextEditingValue(
       text: formatted,
-      selection: TextSelection.collapsed(offset: formatted.length),
+      selection: TextSelection(
+          baseOffset: after(base), extentOffset: after(extent)),
     );
   }
 }

@@ -172,8 +172,6 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
       ],
     );
     if (_pool case final pool?) return PoolTab(m[pool], onSpent: _setSpent);
-    return OverviewTab(m,
-        onPool: (p) => setState(() => _pool = p),
-        onPickMonth: (d) => setState(() => _month = _monthOf(d)));
+    return OverviewTab(m, onPool: (p) => setState(() => _pool = p));
   }
 }

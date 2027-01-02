@@ -1096,43 +1096,6 @@ final moduleIncomeThisMonthProvider =
   return all[m0] ?? {'에비': 0, '배당': 0, '숏폼': 0, '토지': 0};
 });
 
-/// 에비에서 «투자한 돈»으로 따로 보여줄 지출 — 월별. {'2026-10-01': {'에비 부가세': …}}
-///
-/// 에비 거래 중 메모에 «부가세»가 들어간 줄의 변동비 → 「에비 부가세」.
-/// 월세는 넣지 않는다 — 투자한 돈이 아니라 에비 고정비다(순수익에서 빠진다).
-///
-/// 부가세는 에비 순수익에서 이미 빠져 있다. 자금 흐름에서 «투자한 돈»에
-/// 보여주는 만큼 «들어온 돈»의 에비에 다시 더해야 두 번 빠지지 않는다.
-// 이름은 자금 흐름에 손으로 넣던 이름(「에비 부가세」)에 맞춘다 — 같은 달에
-// 손으로도 넣으면 자동값 하나로 합쳐진다(이름이 다르면 두 번 잡혔다).
-const kAirbnbVatLabel = '에비 부가세';
-/// 이 달부터 자동으로 잡는다. 그 전 달은 손으로 넣은 기록 그대로.
-const kAirbnbAutoFrom = '2026-10-01';
-final airbnbOutflowByMonthProvider =
-    FutureProvider<Map<String, Map<String, double>>>((ref) async {
-  final sb = ref.watch(supabaseProvider);
-  final rows = await sb
-      .from('airbnb_transactions')
-      .select('txn_date,variable_cost,memo')
-      .ilike('memo', '%부가세%');
-  final out = <String, Map<String, double>>{};
-  for (final r in rows) {
-    final k = '${(r['txn_date'] as String).substring(0, 7)}-01';
-    // 9월까지는 자금 흐름에 손으로 다 넣었다 — 그 달들은 건드리지 않는다.
-    if (k.compareTo(kAirbnbAutoFrom) < 0) continue;
-    final n = (r['variable_cost'] as num?)?.toDouble() ?? 0;
-    if (n <= 0) continue;
-    final m = out.putIfAbsent(k, () => {});
-    m[kAirbnbVatLabel] = (m[kAirbnbVatLabel] ?? 0) + n;
-  }
-  return out;
-});
-
-/// 자금 흐름 자동 연동 라벨(이 라벨의 수동 입력은 자동값으로 대체).
-// 화면 이름은 «에비»로 통일했다(2026-10-12). 예전에 손으로 «에어비앤비»라고
-// 넣은 기록도 자동값으로 대체되도록 둘 다 둔다.
-const kAutoIncomeLabels = {'에비', '에어비앤비', '배당', '숏폼', '토지'};
-
 /// 월급 제외 현금흐름(이번 달) = 각 사업 엔진 이번 달 수익 합.
 final nonSalaryCashflowThisMonthProvider = FutureProvider<double>((ref) async {
   final Map<String, double> m =
@@ -1236,7 +1199,6 @@ void invalidateAll(WidgetRef ref) {
   ref.invalidate(airbnbTransactionsProvider);
   ref.invalidate(monthlyEntriesProvider);
   ref.invalidate(moduleIncomeByMonthProvider);
-  ref.invalidate(airbnbOutflowByMonthProvider);
   ref.invalidate(moduleIncomeThisMonthProvider);
   ref.invalidate(nonSalaryCashflowThisMonthProvider);
   ref.invalidate(planPhasesProvider);
@@ -1450,7 +1412,7 @@ final moneyUnlockedProvider =
     NotifierProvider<BoolFlag, bool>(() => BoolFlag(false));
 
 /// 돈 관리 금액을 가릴지. 기본은 «보임» — 어디에 얼마 갔나 보려고 여는 화면이고,
-/// 옮겨 온 자산 카드·거래 내역도 늘 보이던 것이다. 눈 아이콘 하나로 전부 가린다.
+/// 옮겨 온 자산 카드도 늘 보이던 것이다. 눈 아이콘 하나로 전부 가린다.
 final moneyMaskedProvider =
     NotifierProvider<BoolFlag, bool>(() => BoolFlag(false));
 

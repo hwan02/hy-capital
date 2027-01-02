@@ -35,8 +35,6 @@ class FakeDb {
     'assets': {'id', 'user_id', 'name', 'category', 'amount', 'memo',
       'sort_order', 'updated_at', 'due_on', 'pay_monthly', 'rate'},
     'salary_lock': {'user_id', 'pin_hash', 'salt'},
-    'flow_entries': {'id', 'user_id', 'entry_date', 'direction', 'label',
-      'amount', 'memo', 'paid', 'paid_at'},
   };
 
   Rec add(String table, Rec row) {
@@ -126,9 +124,6 @@ FakeDb sample() {
   asset('가상 대출', '부채', 1000,
       {'due_on': ymd(now.add(const Duration(days: 45))), 'pay_monthly': 200000, 'rate': 4.5});
   asset('기한 없는 빚', '부채', 300);
-  db.add('flow_entries', {
-    'entry_date': ymd(m0), 'direction': '나가는 돈', 'label': '가상 투자', 'amount': 700000, 'paid': false,
-  });
   return db;
 }
 
@@ -151,7 +146,6 @@ Future<void> open(WidgetTester t, FakeDb db, {double width = 1280, String? tab})
       moduleIncomeByMonthProvider.overrideWith((ref) async => {
             ymd(m0): {'에비': 330000.0, '배당': 0.0, '숏폼': 120000.0, '토지': 0.0},
           }),
-      airbnbOutflowByMonthProvider.overrideWith((ref) async => <String, Map<String, double>>{}),
     ],
     child: MaterialApp(home: Scaffold(body: MoneyScreen(tab: tab))),
   ));
@@ -225,7 +219,7 @@ void main() {
     await open(t, sample());
     expect(find.text('469만원'), findsWidgets); // 319 + 200 + 50 − 옮긴 100
     expect(find.text('부부공동으로'), findsOneWidget);
-    expect(find.text('내 월급에서'), findsOneWidget);
+    expect(find.text('내 월급에서'), findsNothing); // 2027-01-02 «이 말도 없애줘»
 
     // 수익 = 내 월급 60 + 부부공동 120. 펴면 어느 주머니의 무엇인지.
     expect(inRow('수익', find.text('180만')), findsOneWidget);
@@ -255,19 +249,15 @@ void main() {
     expect(find.text('순자산'), findsOneWidget); // 대시보드에서 옮겨 온 자산 카드
     expect(find.text('700만원'), findsOneWidget);
 
-    // 거래 내역은 접혀 있다가 펴진다.
-    expect(find.text('미납 1건'), findsOneWidget);
-    expect(find.text('가상 투자'), findsNothing);
-    await t.tap(find.text('거래 내역'));
-    await t.pumpAndSettle();
-    expect(find.text('가상 투자'), findsWidgets);
-    noDots();
-    expect(t.takeException(), isNull);
+    // 자산과 순자산은 따로, 거래 내역은 없다.
+    expect(find.text('자산'), findsNWidgets(2)); // 제목과 합계
+    expect(find.text('2000만원'), findsWidgets);
+    expect(find.text('거래 내역'), findsNothing);
 
     // 주머니 칸을 누르면 그 탭으로.
-    await t.tap(find.text('내 월급에서'));
+    await t.tap(find.text('부부공동으로'));
     await t.pumpAndSettle();
-    expect(find.text('경매 통장'), findsOneWidget);
+    expect(find.text('지수펀드'), findsOneWidget);
     expect(find.text('순자산'), findsNothing);
   });
 
@@ -390,9 +380,9 @@ void main() {
     expect(db.tables['budget_items']!.last['category'], '부부공동');
     await t.tap(find.text('부부공동').first);
     await t.pumpAndSettle();
-    expect(find.text('사업에서'), findsOneWidget);
-    expect(find.text('그 밖에'), findsOneWidget); // 200 − 100 − 10
-    expect(find.text('90만원'), findsOneWidget);
+    expect(find.text('200만원'), findsWidgets); // 온 돈은 이미 들어온 돈 안에
+    expect(find.textContaining('에서'), findsNothing);
+    expect(find.text('그 밖에'), findsNothing);
   });
 
   testWidgets('할부 추가 — 어느 항목에서 나가는지 고르면 그 밑에 붙고 합계는 그대로', (t) async {

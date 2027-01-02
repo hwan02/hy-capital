@@ -52,7 +52,6 @@ class _IncomeCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final paidOn = p.row?.paidOn;
-    final moved = p.received.values.fold(0.0, (s, v) => s + v);
     // 사업 주머니 — 에비·콘텐츠 메뉴에 적힌 이 달 실제 수익을 옆에 댄다.
     final earned = p.pool != MoneyPool.biz
         ? const <String, double>{}
@@ -60,10 +59,6 @@ class _IncomeCard extends ConsumerWidget {
                 p.month.toIso8601String().substring(0, 10)] ??
             const {};
     final from = [
-      for (final e in p.received.entries)
-        if (e.value > 0) LabeledWon('${e.key.label}에서', e.value),
-      if (moved > 0 && p.income - moved >= 1)
-        LabeledWon('그 밖에', p.income - moved),
       if ((earned['에비'] ?? 0) != 0)
         LabeledWon('에비가 번 돈', earned['에비']!),
       if ((earned['숏폼'] ?? 0) != 0)

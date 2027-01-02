@@ -1,5 +1,5 @@
 // 돈 관리 — 종합 탭. 세 주머니를 모아 «얼마 들어와서 어디로 가나»를 먼저 보고,
-// 그 밑에 할부와 빚의 기한, 자산, 거래 내역.
+// 그 밑에 할부와 빚의 기한, 자산.
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -13,7 +13,6 @@ import '../../core/widgets/common.dart';
 import '../../models/models.dart';
 import 'asset_editor.dart';
 import 'assets_card.dart';
-import 'ledger.dart';
 import 'money_edit.dart';
 import 'money_look.dart';
 import 'money_math.dart';
@@ -21,9 +20,7 @@ import 'money_math.dart';
 class OverviewTab extends StatelessWidget {
   final MoneyMonth m;
   final ValueChanged<MoneyPool> onPool;
-  final ValueChanged<DateTime> onPickMonth;
-  const OverviewTab(this.m,
-      {super.key, required this.onPool, required this.onPickMonth});
+  const OverviewTab(this.m, {super.key, required this.onPool});
 
   @override
   Widget build(BuildContext context) => Column(
@@ -52,8 +49,6 @@ class OverviewTab extends StatelessWidget {
           }),
           const Gap(14),
           const AssetsCard(),
-          const Gap(14),
-          LedgerSection(month: m.month, onPickMonth: onPickMonth),
         ],
       );
 }
@@ -144,8 +139,6 @@ class _PoolTile extends StatelessWidget {
     final moved = [
       for (final g in p.groups)
         if (g.movesTo case final to?) LabeledWon('${to.label}으로', g.planned),
-      for (final e in p.received.entries)
-        if (e.value > 0) LabeledWon('${e.key.label}에서', e.value),
     ];
     final name = Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(p.pool.icon, size: 16, color: color),
