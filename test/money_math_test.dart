@@ -73,6 +73,7 @@ void main() {
     expect(x.goal, 1300000);
     expect(x.income, 800000); // 배당은 사업이 아니다
     expect(x.lines.map((l) => l.planned), [560000, 80000, 160000]);
+    expect(x.lines.map((l) => l.goal), [910000, 130000, 260000]); // 130 을 다 벌면
     expect(x.left, 0);
     expect(x.guessed, isFalse);
 
@@ -89,7 +90,25 @@ void main() {
     expect(x[biz].goal, 1200000);
     expect(x[biz].row, isNull);
     expect(x[biz].income, 500000);
+    expect(x[biz].lines.first.goal, 840000); // 120 × 70%
     expect(x[me].goal, isNull);
+  });
+
+  test('줄마다 목표 — 사업의 % 항목만. 금액이 정해진 할부와 다른 주머니, 목표를 안 적은 달엔 없다', () {
+    final items = [
+      ...sheet,
+      it(couple, '수익', '적립', 0, percent: 5),
+      it(biz, '고정비', '강의 할부', 6, start: DateTime(2027, 1), months: 12),
+    ];
+    final x = calc(items, incomes, earned: earned);
+    expect({for (final l in x[biz].lines) l.item.name: l.goal},
+        {'확장': 910000, '부가세': 130000, '사업 비상금': 260000, '강의 할부': null});
+    for (final p in [me, couple]) {
+      expect(x[p].lines.map((l) => l.goal).nonNulls, isEmpty);
+    }
+    final none = calc(items, [inc(me, m, 300)], earned: earned)[biz];
+    expect(none.lines.map((l) => l.goal).nonNulls, isEmpty);
+    expect(none.lines.first.planned, 350000); // 번 돈은 그대로 나눈다
   });
 
   test('다른 주머니에서 사업으로 보낸 돈은 번 돈에 더해진다', () {

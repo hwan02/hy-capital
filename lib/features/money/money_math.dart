@@ -5,7 +5,8 @@
 //     다른 주머니에서 온 돈보다 적게 적혀 있으면 온 돈만큼은 들어온 것으로 본다.
 //   · 사업만은 적은 값이 «목표 금액»이다. 들어온 돈은 에비 순이익과 숏폼이 실제로 번 돈
 //     (2027-01-02 «사업은 들어온 돈이 아니고 목표 금액», «에비 금액을 써줘야지 순이익»).
-//     % 로 나누는 항목도 목표가 아니라 실제로 번 돈을 따라간다.
+//     % 로 나누는 항목도 실제로 번 돈을 따라가되, 목표 금액의 몫을 줄마다 같이 보인다
+//     (2027-01-02 번 돈의 몫만 보였더니 «목표금액 아닌가»).
 //   · 묶음 이름이 주머니 이름이면 «보내는 돈»이다(부부투자 → 부부공동). 받는 주머니가
 //     다시 나누므로 종합에서는 한 번만 센다.
 //   · 할부는 늘 따로 한 줄이고 확인도 따로 한다(2027-01-02 «할부도 체크표시 따로»).
@@ -37,7 +38,10 @@ class PoolLine {
 
   /// 이 달 «확인» 기록. null = 아직 안 보냈다.
   final BudgetSpend? record;
-  const PoolLine(this.item, this.planned, this.record);
+
+  /// 사업의 % 항목만 — 목표 금액을 다 벌었을 때 이 줄의 몫.
+  final double? goal;
+  const PoolLine(this.item, this.planned, this.record, {this.goal});
 
   double? get spent => record?.spent;
 
@@ -281,16 +285,23 @@ class MoneyMonth {
     final pools = <MoneyPool, PoolMonth>{};
     for (final p in MoneyPool.values) {
       final mine = items.where((i) => i.pool == p).toList();
+      final goal = p == MoneyPool.biz ? entered[p]!.$1 : null;
       pools[p] = PoolMonth(
         pool: p,
         month: m,
         row: rows[p],
         income: income[p]!,
         guessed: p != MoneyPool.biz && entered[p]!.$2,
-        goal: p == MoneyPool.biz ? entered[p]!.$1 : null,
+        goal: goal,
         earned: p == MoneyPool.biz ? earned : null,
         received: received[p]!,
-        groups: _groups(running[p]!, (i) => plan(i, income[p]!), spent),
+        groups: _groups([
+          for (final i in running[p]!)
+            PoolLine(i, plan(i, income[p]!), spent[i.id],
+                goal: goal == null || goal <= 0 || i.percent == null
+                    ? null
+                    : i.planned(goal)),
+        ]),
         // «시작 전»은 진짜 오늘 기준 — 지난 달을 볼 때 그 뒤에 시작한 항목이 쏟아지지 않게.
         upcoming: mine
             .where((i) =>
@@ -326,13 +337,10 @@ class MoneyMonth {
     return last == null ? (0, false) : (last.net, true);
   }
 
-  static List<PoolGroup> _groups(List<BudgetItem> running,
-      double Function(BudgetItem) plan, Map<String, BudgetSpend> spent) {
+  static List<PoolGroup> _groups(List<PoolLine> lines) {
     final by = <String, List<PoolLine>>{};
-    for (final i in running) {
-      by
-          .putIfAbsent(i.groupOf, () => [])
-          .add(PoolLine(i, plan(i), spent[i.id]));
+    for (final l in lines) {
+      by.putIfAbsent(l.item.groupOf, () => []).add(l);
     }
     return [
       // 묶음은 시트에 처음 나온 순서, 할부는 맨 끝.

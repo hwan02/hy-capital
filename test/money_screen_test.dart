@@ -368,7 +368,9 @@ void main() {
     expect(inCard('들어온 돈', find.text('50만원')), findsOneWidget); // 목표
     expect(inCard('들어온 돈', find.text('90%')), findsOneWidget);
     expect(find.byTooltip('들어온 돈 적기'), findsNothing);
-    expect(inRow('확장 자금', find.text('31.5만')), findsOneWidget); // 45 × 70%
+    expect(inRow('확장 자금', find.text('31.5만')), findsOneWidget); // 번 돈 45 × 70%
+    expect(inRow('확장 자금', find.text('목표')), findsOneWidget);
+    expect(inRow('확장 자금', find.text('35만')), findsOneWidget); // 목표 50 × 70%
 
     await tip(t, '목표 금액 적기');
     noDots();
@@ -379,6 +381,7 @@ void main() {
     expect(inCard('들어온 돈', find.text('90만원')), findsOneWidget);
     expect(inCard('들어온 돈', find.text('50%')), findsOneWidget);
     expect(inRow('확장 자금', find.text('31.5만')), findsOneWidget); // 나누기는 번 돈대로
+    expect(inRow('확장 자금', find.text('63만')), findsOneWidget); // 목표만 90 × 70%
 
     // 다음 달 — 목표는 이어지고, 번 돈은 아직 없다.
     await tip(t, '다음 달');

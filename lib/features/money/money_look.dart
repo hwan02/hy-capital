@@ -66,7 +66,9 @@ class LabeledWon extends StatelessWidget {
   final String label;
   final num value;
   final Color? color;
-  const LabeledWon(this.label, this.value, {super.key, this.color});
+  final bool unit;
+  const LabeledWon(this.label, this.value,
+      {super.key, this.color, this.unit = true});
 
   @override
   Widget build(BuildContext context) => Row(
@@ -75,6 +77,7 @@ class LabeledWon extends StatelessWidget {
           Text(label, style: kSub),
           const Gap(6),
           WonText(value,
+              unit: unit,
               style: TextStyle(
                   fontSize: AppFont.label,
                   fontWeight: FontWeight.w800,

@@ -435,6 +435,8 @@ class _FlowRow extends ConsumerWidget {
                                   fontWeight: FontWeight.w600)),
                           if ((l.item.place ?? '').isNotEmpty)
                             Text(noDot(l.item.place!), style: kFaint),
+                          if (l.goal case final goal?)
+                            LabeledWon('목표', goal, unit: false),
                           if (SentNote.on(l)) SentNote(l),
                         ],
                       ),

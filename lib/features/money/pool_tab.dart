@@ -508,14 +508,19 @@ class _LineRow extends ConsumerWidget {
                 child: Text(pct, textAlign: TextAlign.right, style: kFaint)),
           SizedBox(
               width: wide ? _amountW : null,
-              child: Align(
-                  alignment: Alignment.centerRight,
-                  widthFactor: wide ? null : 1,
-                  child: WonText(l.planned,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  WonText(l.planned,
                       unit: false,
                       style: const TextStyle(
                           fontSize: AppFont.body,
-                          fontWeight: FontWeight.w700)))),
+                          fontWeight: FontWeight.w700)),
+                  if (l.goal case final goal?)
+                    LabeledWon('목표', goal, unit: false),
+                ],
+              )),
           if (look == _Look.wide) ...[
             const Gap(22),
             Expanded(
